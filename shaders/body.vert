@@ -19,6 +19,8 @@ out vec3 bary;
 flat out float index;
 
 void main() {
+    // All vertices of an unrevealed instance lie past the clip plane.
+    if (tint.a <= 0.) { gl_Position=vec4(0.,0.,2.,1.); return; }
     mat3 m = transpose(mat3(row0.xyz, row1.xyz, row2.xyz));
     vec3 center = vec3(row0.w,row1.w,row2.w);
     vec3 scale2 = max(vec3(1e-12),vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
