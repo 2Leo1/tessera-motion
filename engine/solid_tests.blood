@@ -1,0 +1,77 @@
+namespace tessera.native
+
+priv fn frame_shape() -> tessera.Layer {
+    tessera.Layer {
+        id:"sign",shape:"solid",size:48.0,extrusion:0.23,color:"#ff0000",
+        contours:[
+            [-1.0,-1.0,0.0,1.0,-1.0,0.0,1.0,1.0,0.0,-1.0,1.0,0.0],
+            [-0.5,-0.5,0.0,0.5,-0.5,0.0,0.5,0.5,0.0,-0.5,0.5,0.0],
+        ],
+    }
+}
+
+test "saved contours survive an edit, cut a real hole and need no mesh file" {
+    let source=tessera.Project {
+        width:64,height:64,projection:"ortho",fit_aspect:16.0/9.0,
+        transparent:true,layers:[frame_shape()],
+    }
+    assert tessera.validate(source)==""
+    let bytes=tessera.compact.project(source)?
+    let loaded=std.json.decode_bytes<tessera.Project>(bytes)?
+    assert loaded.fit_aspect==source.fit_aspect
+    assert loaded.layers[0].contours.len()==2
+    assert loaded.layers[0].contours[1][0]==-0.5
+    assert loaded.assets.is_empty()
+    let r=init(move loaded,Options {})?
+    assert draw(mut r,0.0)
+    let rgba=pixels(r)
+    assert rgba[4*(64*32+4)+3]==0
+    assert rgba[4*(64*32+14)+3]==255
+    assert rgba[4*(64*32+32)+3]==0
+}
+
+test "authoring rejects invalid contours and impossible reference aspects" {
+    let project=tessera.Project { layers:[tessera.Layer { shape:"solid" }] }
+    assert tessera.validate(project)!=""
+    project.layers[0]=frame_shape()
+    project.fit_aspect=std.f64.INFINITY
+    assert tessera.validate(project)!=""
+    project.fit_aspect=0.0
+    project.layers[0].contours[0][2]=std.f32.INFINITY
+    assert tessera.validate(project)!=""
+    project.layers[0].contours[0]=[0.0,0.0]
+    assert tessera.validate(project)!=""
+}
+
+test "all three drawing gestures follow the clock, a zero speed freezes them" {
+    for name in ["turntable","breathe","drawOn"] {
+        let v=tessera.initial(tessera.Layer { motion:name.clone(),size:57.0 })
+        let first=Vec.filled<f32>(16,0.0)
+        let second=Vec.filled<f32>(16,0.0)
+        assert tessera.sample(v,[],mut first)==1
+        v[tessera.P_PROGRESS]=0.28
+        assert tessera.sample(v,[],mut second)==1
+        assert first[0]!=second[0]
+        v[tessera.P_SPEED]=0.0
+        assert tessera.sample(v,[],mut second)==1
+        for i in 0..16u64 { assert first[i]==second[i] }
+    }
+}
+
+test "drawing a tube extends its spine without scaling the profile diameter" {
+    let v=tessera.initial(tessera.Layer { motion:"drawOn",shape:"tube",size:120.0 })
+    let objects=Vec.filled<f32>(16,0.0)
+    let profile: Vec<f32>=[-1.0,0.0,0.0,1.0,0.0,0.0]
+    let mesh=Vec.filled<f32>(16*12*8,0.0)
+    for t in [0.0f32,0.285,0.75,1.0] {
+        v[tessera.P_PROGRESS]=t
+        assert tessera.sample(v,[],mut objects)==1 && objects[0]==120.0
+        let n=tessera.mesh.profile_layer(v,profile,0,mut mesh)
+        if t==0.0 || t==1.0 { assert n==0 }
+        else {
+            assert n==16*12
+            let tip=mesh[9*8]
+            if t==0.75 { assert tip==0.5 } else { assert tip.abs()<0.00001 }
+        }
+    }
+}

@@ -45,7 +45,16 @@ priv fn bell(x: f32, radius: f32) -> f32 {
     v * v * (3.0 - 2.0 * v)
 }
 
-/// Each gesture has a time domain, not an update step. Motions that respawn
+/// Reversible eased stroke with a brief hold at full extension. Phase and
+/// cycles follow every other motion, including reverse playback.
+pub fn draw_on(time: f32, amount: f32) -> f32 {
+    let u=wrap_unit(time)
+    let q=(u/0.57).min((1.0-u)/0.2).clamp(0.0,1.0)
+    let v=0.5-0.5*(q*std.f32.PI).cos()
+    1.0-amount.clamp(0.0,1.0)*(1.0-v)
+}
+
+/// Each gesture has a time domain. Motions that respawn
 /// copies hide the seam analytically, including when moving backwards.
 pub fn gesture(mut a: Pose, k: Index, id: u32, amount: f32, turns: f32) {
     if id == 0 || amount == 0.0 { return }
@@ -198,5 +207,13 @@ pub fn gesture(mut a: Pose, k: Index, id: u32, amount: f32, turns: f32) {
         a.x += amount * (f - k.u) * 2.0
         a.alpha *= cut
         a.ax += theta
+    } else if id == 24 {
+        a.ay += theta*amount
+    } else if id == 25 {
+        let inhale=0.5*(1.0-theta.cos())*amount
+        a.height*=(1.0+0.14*inhale).max(0.001)
+        a.width*=(1.0-0.11*inhale).max(0.001)
+    } else if id == 26 {
+        a.size*=draw_on(time,amount)
     }
 }

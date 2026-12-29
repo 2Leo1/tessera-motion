@@ -29,6 +29,8 @@
           const label=assets.title(layer);
           bytes+=label?.vertices.byteLength || 0;
           if(label?.fallbacks)warnings.add('letterFallback');
+        } else if (layer.shape==='solid') {
+          bytes+=assets.solids.get(layer.id)?.mesh.byteLength||0;
         } else if (layer.shape==='mesh') {
           bytes+=assets.vertices(layer.asset)?.byteLength || 0;
         }
@@ -86,7 +88,7 @@
           }
         }
         const animated=s.layer.shape==='text'&&s.layer.lettering!=='none';
-        const model=s.layer.shape==='mesh'||s.layer.shape==='letters';
+        const model=s.layer.shape==='mesh'||s.layer.shape==='letters'||s.layer.shape==='solid';
         const geomPtr = geo.buffer===buf ? geo.byteOffset : animated ? motion.types.ptr :
           model ? extra+texBytes : b+motion.meshAt;
         if(geo.buffer!==buf && !(model&&stagedMesh===geo)){

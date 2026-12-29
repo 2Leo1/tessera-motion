@@ -120,8 +120,8 @@ function pendingInput(){
 // The large immutable payloads of assets, drawings and envelopes are shared
 // by snapshots. Dragging a slider records a single edit and no image copies.
 function snapshot() {
-  const shapes=scene.layers.map(l=>[l.path,l.path2,l.trace]);
-  const flat={...scene,assets:[],analyzer:[],performance:[],layers:scene.layers.map(l=>({...l,path:[],path2:[],trace:[]}))};
+  const shapes=scene.layers.map(l=>[l.path,l.path2,l.trace,l.profile,l.contours]);
+  const flat={...scene,assets:[],analyzer:[],performance:[],layers:scene.layers.map(l=>({...l,path:[],path2:[],trace:[],profile:[],contours:[]}))};
   return {body:T.serialize(flat),shapes,assets:scene.assets,analyzer:scene.analyzer,performance:scene.performance,sel,frame,rev,
     sound:track?.buffer || null,soundName};
 }
@@ -130,12 +130,12 @@ function unpack(s) {
   raw.assets=s.assets;
   raw.analyzer=s.analyzer;
   raw.performance=s.performance;
-  raw.layers.forEach((l,i)=>{[l.path,l.path2,l.trace]=s.shapes[i];});
+  raw.layers.forEach((l,i)=>{[l.path,l.path2,l.trace,l.profile,l.contours]=s.shapes[i];});
   return raw;
 }
 function changed(a,b) {
   return a.body!==b.body || a.sound!==b.sound || a.assets!==b.assets || a.analyzer!==b.analyzer || a.performance!==b.performance ||
-    a.shapes.some((q,i)=>q[0]!==b.shapes[i]?.[0] || q[1]!==b.shapes[i]?.[1] || q[2]!==b.shapes[i]?.[2]);
+    a.shapes.some((q,i)=>q.some((v,j)=>v!==b.shapes[i]?.[j]));
 }
 // Limit history by retained bytes as well as action count. A ten-minute
 // recording and a ten-character title should not imply the same memory bill.
@@ -154,7 +154,11 @@ function rememberState(stack,state){
     account(s.performance,s.performance.length*8);
     if(s.sound)account(s.sound,s.sound.length*s.sound.numberOfChannels*4);
     for(const asset of s.assets)account(asset,asset.data.length*2);
-    for(const [a,b,c] of s.shapes){account(a,a.length*8);account(b,b.length*8);account(c,c.length*8);}
+    for(const [a,b,c,profile,contours] of s.shapes){
+      account(a,a.length*8);account(b,b.length*8);account(c,c.length*8);
+      account(profile,profile.length*8);account(contours,contours.length*24);
+      for(const path of contours)account(path,path.length*8);
+    }
     if(total>128*1024*1024){stack.splice(0,Math.min(i+1,stack.length-1));break;}
   }
 }

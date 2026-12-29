@@ -17,7 +17,7 @@ function commandSearch() {
     if(allowTransform(layer))ops.push(...alignKeys);
     if(layer.shape==='shader' && !layer.locked)ops.push('editShader');
     if(layer.shape==='image'&&!layer.locked)ops.push('warpEditor');
-    if(['tube','lathe'].includes(layer.shape)&&!layer.locked)ops.push('editDrawing');
+    if(['tube','lathe','solid'].includes(layer.shape)&&!layer.locked)ops.push('editDrawing');
     if(exportableMesh(layer))ops.push('exportMesh');
     if(T.canMap(layer)&&!layer.locked)ops.push('decalImage');
     if(['text','letters'].includes(layer.shape)&&!layer.locked)ops.push('typeIdeas');

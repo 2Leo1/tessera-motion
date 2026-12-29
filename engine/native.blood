@@ -341,7 +341,12 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
         }
         let end = if layer.end == 0.0 { project.duration } else { layer.end }
         let ranges: Vec<f32> = []
-        let model = if layer.shape == "letters" && active.render[i] {
+        let model = if layer.shape == "solid" && active.render[i] {
+            let at=models.len()
+            let mesh=pressed(layer,i,mut a)?
+            models.push(move mesh)
+            at
+        } else if layer.shape == "letters" && active.render[i] {
             let at = models.len()
             let mesh = title(layer, i)?
             retain(mut a,mesh.len()*4)?
@@ -514,7 +519,7 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
         else if used > 16 * 1024 { 3 }
         else if used > 16 * 96 { 0 }
         else { 1 }
-    if b.values[tessera.P_SHAPE] >= 24.0 {
+    if b.values[tessera.P_SHAPE] == 24.0 || b.values[tessera.P_SHAPE] == 25.0 {
         let closed=if plan.profile_closed { 1u32 } else { 0u32 }
         let n=tessera.mesh.profile_layer(b.values,plan.profile,closed,mut b.animated)
         if n==0 { b.values[tessera.P_SIZE]=0.0 }

@@ -199,6 +199,12 @@ function stageDown(e,g) {
     g.override=true;g.mode='perform';
     return true;
   }
+  // Opening Properties can move a small canvas between two taps. Let
+  // the second tap finish the edit on the title under the original point.
+  if(tool==='select'&&titleTap?.reflow&&sel===titleTap.id&&!e.altKey&&
+     performance.now()-titleTap.time<470&&Math.hypot(e.clientX-titleTap.x,e.clientY-titleTap.y)<8){
+    engine.pointer(0,0,false);enterTitle(selected());e.preventDefault();return false;
+  }
   let picked;
   try {
     picked=T.pick(engine,x,y,previewTime(),{slop:4*scene.width/viewW,skip:e.altKey?[sel]:[],
@@ -325,7 +331,7 @@ function stageFinish(g) {
       if(last&&l.id===last.id&&t-last.time<470&&Math.hypot(g.x-last.x,g.y-last.y)<8){
         enterTitle(l);return;
       }
-      titleTap={time:t,id:l.id,x:g.x,y:g.y};
+      titleTap={time:t,id:l.id,x:g.x,y:g.y,reflow:compact()&&!document.body.classList.contains('props')};
     }
     if (g.moved) refresh();
     else if (g.mode!=='handle'&&compact())document.body.classList.add('props');

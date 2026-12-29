@@ -404,6 +404,7 @@ function draw(){
   try{
     renderer=new T.Engine(frameCanvas,{layers:[]},{software:engine.kind==='software',trusted:shadeStore,preserve:true});
     const assets=renderer.assets,base=engine.assets;
+    assets.solids=new Map(base.solids);
     assets.files=new Map(base.files);assets.titles=new Map(base.titles);assets.atlases=new Map(base.atlases);
     selectLayers();
     observer=new ResizeObserver(()=>{if(!stopped)shape();});

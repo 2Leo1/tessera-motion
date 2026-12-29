@@ -9,7 +9,7 @@
   const layerDefaults = Object.freeze({...C.defaults,
     ...Object.fromEntries(numeric.map(k => [k, C.controls[k][0]]))});
   const projectDefaults = Object.freeze({
-    version: 1, name: 'Untitled', width: 1920, height: 1080, duration: 6, fps: 60, bpm: 120,
+    version: 1, name: 'Untitled', width: 1920, height: 1080, fit_aspect: 0, duration: 6, fps: 60, bpm: 120,
     background: '#0b0c10', projection: 'perspective',
     bloom: 0, fringe: 0, grain: 0, vignette: 0, mirror: 0, transparent: false
   });
@@ -111,6 +111,16 @@
       check(points.length%3 === 0, path+which, 'XYZ triples');
       a[which] = points.map(n => number(n, path+which, -1e6, 1e6));
     }
+    const rings=list(a.contours,path+'contours',4096);
+    check(a.shape!=='solid'||rings.length,path+'contours','at least one contour required');
+    let vertices=0;
+    a.contours=rings.map((ring,i)=>{
+      const name=path+'contours['+i+']';
+      const xyz=list(ring,name,8192*3);
+      vertices+=xyz.length/3;
+      check(xyz.length&&xyz.length%3===0&&vertices<=8192,name,'XYZ triples, up to 8192 points in total');
+      return xyz.map(v=>number(v,name,-1,1));
+    });
     const profile=list(a.profile,path+'profile',320*3);
     check(profile.length%3===0&&profile.length!==3,path+'profile','expected 2 to 320 XYZ triples or empty array');
     a.profile=profile.map((n,i)=>number(n,path+'profile['+i+']',-1,1));
@@ -181,6 +191,7 @@
     word(d.name, 'name');
     number(d.width,'width',16,8192,true);
     number(d.height,'height',16,8192,true);
+    if(d.fit_aspect!==0)number(d.fit_aspect,'fit_aspect',1/512,512);
     check(d.width*d.height <= 33554432,'resolution','up to 32 megapixels');
     number(d.duration,'duration',0.01,3600);
     number(d.fps,'fps',1,240,true);

@@ -2,7 +2,7 @@
 // uses the real renderer and Blood geometry, including the software path.
 function exportableMesh(layer) {
   const shape=C.shapes.indexOf(layer.shape);
-  return shape>=8&&shape<=17||[21,23,24,25].includes(shape);
+  return shape>=8&&shape<=17||[21,23,24,25,26].includes(shape);
 }
 function saveMesh(l) {
   if(!l||!exportableMesh(l))return;
@@ -50,7 +50,7 @@ function loftPreset(kind,index) {
   return paths;
 }
 function drawVolume(target=null,imported=null,fileName='') {
-  if(target&&(target.locked||!['tube','lathe'].includes(target.shape)))return;
+  if(target&&(target.locked||!['tube','lathe','solid'].includes(target.shape)))return;
   const tabNames={tube:L('Tube','Трубка'),lathe:L('Lathe','Вращение'),solid:L('Solid','Объём')};
   const stamps={
     tube:[L('Knot','Узел'),L('Coil','Пружина'),L('Wave','Волна')],
@@ -62,22 +62,23 @@ function drawVolume(target=null,imported=null,fileName='') {
     lathe:L('Draw one side of your object from top to bottom.','Нарисуй одну сторону предмета сверху вниз.'),
     solid:L('Draw a shape. Use “Add contour” to cut holes or add islands.','Нарисуй силуэт. Кнопка «Ещё контур» позволяет вырезать отверстия и добавить детали.')
   };
-  const modes=Object.keys(tabNames).filter(key=>!target||key!=='solid');
+  const modes=Object.keys(tabNames);
   let kind=target?.shape||(imported?'solid':'tube');
   let rx=kind==='lathe'?-14:-17,ry=kind==='solid'?-27:-21;
   let paths=[],title='',past=[],future=[],shelf={},pointer=null,add=false;
   let renderer=null,raf=0,stopped=false,pulse=0,pending=false,dirty=false,good=false;
-  let obj=null,drag=null,spin=false,live=null;
+  let drag=null,spin=false,live=null,head=0;
   const tabs=modes.map(key=>'<button type="button" data-volume="'+key+'">'+
     icon(({tube:'wave',lathe:'torus',solid:'cube3d'})[key],16)+tabNames[key]+'</button>').join('');
   const button=(id,label,sym,klass='soft')=>'<button type="button" id="loft-'+id+'" class="'+klass+'" title="'+esc(label)+'" aria-label="'+
     esc(label)+'">'+(sym?icon(sym,15):'')+(klass==='loft-icon'?'':esc(label))+'</button>';
   const prop=(id,label,value,min,max,step)=>'<label class="loft-prop" id="loft-'+id+'-row"><span>'+label+'</span>'+
-    '<output for="loft-'+id+'"></output><input type="range" class="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'" id="loft-'+id+'"></label>';
+    '<output for="loft-'+id+'"></output><input type="range" aria-label="'+esc(label)+'" class="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'" id="loft-'+id+'"></label>';
   const choice=(id,label,options)=>'<label class="loft-pick" id="loft-'+id+'-row"><span>'+esc(label)+'</span>'+dropdown('id="loft-'+id+'"',options,label)+'</label>';
   const colour=target?.color||'#ef9860';
-  const an=option('turn',L('Turntable','Оборот'),true)+option('grow',L('Draw on','Прорисовка'))+
-    option('breathe',L('Breathe','Дыхание'))+option('still',L('Still','Без движения'));
+  const motions=['turntable','drawOn','breathe','still'];
+  if(target&&!motions.includes(target.motion))motions.push(target.motion);
+  const an=motions.map(key=>option(key,optionLabel('motions',key),(target?.motion||'turntable')===key)).join('');
   function historyKey(e){
     if(!(e.ctrlKey||e.metaKey)||e.altKey||e.isComposing)return;
     const k=e.code==='KeyZ'?'z':e.code==='KeyY'?'y':e.key.toLowerCase();
@@ -92,17 +93,17 @@ function drawVolume(target=null,imported=null,fileName='') {
       '<canvas aria-label="'+L('Draw a profile','Нарисуй контур')+'" width="800" height="800" id="loft-draw"></canvas>'+
       '<div id="loft-stamps"></div></div>'+
       '<div class="loft-half"><div class="loft-label">'+icon('cube3d',15)+L('Drag to rotate','Вращай мышью')+'<span class="spacer"></span>'+
-      button('spin',L('Auto rotate','Автовращение'),'play','loft-icon')+button('reset',tr('reset'),'reset','loft-icon')+'</div>'+
+      button('spin',L('Preview motion','Просмотр движения'),'play','loft-icon')+button('reset',tr('reset'),'reset','loft-icon')+'</div>'+
       '<canvas aria-label="'+L('3D preview','Просмотр в 3D')+'" id="loft-view" width="720" height="720"></canvas>'+
       '<div class="loft-colour"><input id="loft-color" type="color" value="'+colour+'" aria-label="'+tr('color')+'">'+
       ['#f4af62','#f86343','#66dfc4','#518bff','#cd84f2','#fff4d8'].map(c=>
         '<button type="button" style="--swatch:'+c+'" aria-label="'+c+'" data-loft-color="'+c+'"></button>').join('')+
       '</div></div>'+
       '<div class="loft-options">'+choice('material',tr('material'),choices('materials',target?.material||'satin'))+
-      prop('pipe',tr('pipe'),target?.pipe??.21,.001,1,.001)+prop('depth',L('Thickness','Толщина'),.33,.01,2,.01)+
+      prop('pipe',tr('pipe'),target?.pipe??.21,.001,1,.001)+prop('depth',L('Thickness','Толщина'),target?.shape==='solid'?target.extrusion:.33,.01,2,.01)+
       prop('facets',tr('facets'),target?.facets??22,3,32,1)+prop('ripple',tr('ripple'),target?.ripple??0,-1,1,.01)+
       '<div id="loft-close-row">'+checkField('loft-closed',L('Close path','Замкнуть линию'))+'</div>'+
-      button('add',L('Add contour','Ещё контур'),'plus')+(target?'':choice('anim',L('Motion','Движение'),an))+
+      button('add',L('Add contour','Ещё контур'),'plus')+choice('anim',L('Motion','Движение'),an)+
       '<p class="muted" id="loft-hint"></p></div></div>'+
     '<div class="loft-footer">'+button('obj','OBJ','download')+'<span aria-live="polite" id="loft-info"></span><span class="spacer"></span>'+
     '<button data-go="close" type="button" class="soft">'+tr('cancel')+'</button>'+
@@ -187,34 +188,19 @@ function drawVolume(target=null,imported=null,fileName='') {
     }
     ctx.restore();
   }
-// Cache the baked OBJ across colour and rotation changes. Decode through
-  // the normal asset pipeline so framing matches the eventual saved project.
-  function solid(){
-    const depth=getVal('depth');
-    if(obj?.paths===paths&&obj.depth===depth)return obj;
-    const mesh=T.extrude(renderer.motion,paths,depth);
-    const data=T.toOBJ(mesh);
-    obj={paths,depth,data,mesh:T.decodeObj(data,renderer.motion)};
-    return obj;
-  }
   function prepared(){
     if(!paths.length)throw new Error(L('Draw a line or pick a preset.','Нарисуй линию или выбери образец.'));
-    if(kind==='solid'){
-      const model=solid();
-      renderer.assets.files.set('pressed',{kind:'obj',data:model.data,mesh:model.mesh});
-      return {shape:'mesh',asset:'pressed',...material()};
-    }
+    if(kind==='solid')return {shape:'solid',contours:paths.map(p=>p.points),extrusion:getVal('depth'),...material()};
     const config=settings();
     if(config.profile_closed&&config.profile.length<9)
       throw new Error(L('A loop needs at least three points.','Для петли нужно хотя бы три точки.'));
     return config;
   }
   function compile(){
-    const layer=prepared(),mesh=kind==='solid',bake=mesh?obj:null;
-    const draft=T.project({width:720,height:720,duration:6,background:'#10141b',vignette:.14,
-      assets:mesh?[{id:'pressed',kind:'obj',name:'shape.obj',data:bake.data}]:[],
-      layers:[{...layer,id:'sketch',name:title,size:mesh?451:486,rx,ry}]});
-    renderer.motion.set(draft);live=draft.layers[0];
+    const layer=prepared();
+    const draft=T.project({width:720,height:720,duration:4,background:'#10141b',vignette:.14,
+      layers:[{...layer,id:'sketch',name:title,size:486,rx,ry}]});
+    renderer.motion.set(draft);renderer.assets.prepareType(draft,renderer.motion);live=draft.layers[0];
     const shot=renderer.motion.sample(live.id,0);
     const tris=T.geometry(renderer.motion,renderer.assets,shot,'auto').length/24;
     if(!tris)throw new Error(L('Draw a longer line.','Проведи линию подлиннее.'));
@@ -231,10 +217,11 @@ function drawVolume(target=null,imported=null,fileName='') {
       try{
         if(dirty)compile();
         if(good&&live){
-          if(spin&&pulse&&!drag)ry=(ry+delta*.033)%360;
+          if(spin&&pulse&&!drag)head=(head+delta/1000)%4;
           live.rx=rx;live.ry=ry;
+          live.motion=head||spin?get('anim').value:'still';
           renderer.motion.patch(live);
-          renderer.render(0);
+          renderer.render(head);
         }
       }catch(err){
         live=null;
@@ -281,10 +268,6 @@ function drawVolume(target=null,imported=null,fileName='') {
     get('pipe-row').hidden=get('close-row').hidden=!tube;
     get('facets-row').hidden=get('ripple-row').hidden=solid;
     get('depth-row').hidden=get('add').hidden=!solid;
-    if(!target){
-      get('anim').querySelector('[value="grow"]').disabled=solid;
-      if(solid&&get('anim').value==='grow')get('anim').value='turn';
-    }
     get('stamps').innerHTML=stamps[kind].map((s,i)=>'<button type="button" class="soft" data-loft-stamp="'+i+'">'+s+'</button>').join('');
     for(const b of $all('[data-loft-stamp]',dialog))b.onclick=()=>{
       const i=+b.dataset.loftStamp;
@@ -294,7 +277,8 @@ function drawVolume(target=null,imported=null,fileName='') {
     past=previous?.past||[];future=previous?.future||[];
     if(previous){change(previous);update();}
     else if(!restore&&target){
-      const shape=target.profile.length?[{points:target.profile,closed:target.profile_closed}]:loftBuiltin(target);
+      const shape=solid?target.contours.map(points=>({points,closed:true})):
+        target.profile.length?[{points:target.profile,closed:target.profile_closed}]:loftBuiltin(target);
       use(shape,target.name,false);
     }else if(imported){
       const list=solid?imported.map(p=>({points:flat(p),closed:true})):representative(imported);
@@ -382,47 +366,30 @@ function drawVolume(target=null,imported=null,fileName='') {
     pending=true;request();
   };
   view.onlostpointercapture=view.onpointercancel=view.onpointerup=e=>{if(drag?.id===e.pointerId)drag=null;};
-function applyDrawing(){
+  function applyDrawing(){
     if(!good||pointer||dirty)return;
-    const mode=get('anim')?.value;
-    const config=prepared(),mesh=kind==='solid',dt=scene.duration;
-    const name=title||tabNames[kind];
-    const keys=[];
-    if(!target){
-      if(scene.layers.length>=1024)throw new Error(L('Layer limit reached','Все 1024 слоя заняты'));
-      if(mesh&&scene.assets.length>=256)throw new Error(L('Asset limit is 256','Лимит в 256 ресурсов'));
-      const key=(field,time,value,ease='sine')=>keys.push({field,time:time*dt,value,ease});
-      if(mode==='turn'){key('ry',0,ry,'linear');key('ry',1,ry+360,'linear');}
-      if(mode==='grow'){key('growth',0,0);key('growth',.57,1);key('growth',.8,1);key('growth',1,0);}
-      if(mode==='breathe'){key('sy',0,1);key('sy',.45,1.14);key('sy',1,1);
-        key('sx',0,1);key('sx',.45,.89);key('sx',1,1);}
-    }
+    const mode=get('anim').value;
+    const config=prepared(),name=title||tabNames[kind];
+    if(!target&&scene.layers.length>=1024)throw new Error(L('Layer limit reached','Все 1024 слоя заняты'));
     if(paths[0]?.builtin)config.profile=[];
     dismiss(false);
     edit(()=>{
       if(target){
-        // Keep links, bindings, keys and the user's transform intact.
-        Object.assign(target,config);
+        // Keep links, bindings, manual keys and the user's transform intact.
+        Object.assign(target,config,{motion:mode});
       }else{
-        if(mesh){
-          const id=uid('asset');
-          config.asset=id;
-          const asset={id,kind:'obj',name:name+'.obj',data:obj.data};
-          scene.assets=[...scene.assets,asset];
-          engine.assets.files.set(id,{...asset,mesh:obj.mesh});
-        }
-        addLayer({name,rx,ry,keys,...config,size:.64*Math.min(scene.width,scene.height),
+        addLayer({name,rx,ry,...config,motion:mode,size:.64*Math.min(scene.width,scene.height),
           screen:!!engine.motion.cameras.length});
-        if(mode==='grow')frame=frameFor(.37*dt);
+        if(mode==='drawOn')frame=frameFor(.37*scene.duration);
       }
-      if(!mesh)expanded.add('drawing3d');
+      expanded.add('drawing3d');
     });
     if(!target&&mode!=='still'&&!hiddenMotion)start();
   }
   get('apply').onclick=()=>{try{applyDrawing();}catch(err){report(err);}};
   get('obj').onclick=()=>{
     try{
-      const data=kind==='solid'?solid().data:T.toOBJ(T.profileMesh(renderer.motion,settings()));
+      const data=T.toOBJ(kind==='solid'?renderer.assets.solids.get('sketch').mesh:T.profileMesh(renderer.motion,settings()));
       download((title||tabNames[kind])+'.obj',data,'text/plain');
     }catch(err){report(err);}
   };
@@ -449,7 +416,11 @@ function applyDrawing(){
   get('clear').onclick=()=>use([],tabNames[kind]);
   get('undo').onclick=()=>back();get('redo').onclick=()=>back(false);
   get('spin').onclick=()=>enableSpin(!spin);
-  get('reset').onclick=()=>{rx=kind==='lathe'?-14:-17;ry=kind==='solid'?-27:-21;enableSpin(false);pending=true;request();};
+  get('anim').onchange=()=>{
+    head=0;pending=true;
+    enableSpin(!hiddenMotion&&get('anim').value!=='still');request();
+  };
+  get('reset').onclick=()=>{head=0;rx=kind==='lathe'?-14:-17;ry=kind==='solid'?-27:-21;enableSpin(false);pending=true;request();};
   document.addEventListener('keydown',historyKey,true);
   try{
     renderer=new T.Engine(view,{layers:[]},{software:engine.kind==='software',preserve:true});

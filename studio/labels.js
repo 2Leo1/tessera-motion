@@ -126,16 +126,16 @@ const optionRU={
   simulations:'Нет|Шарики|Бильярд|Ткань на ветру|Струна|Косяк рыб|Гравитация',
   entrances:'Нет|Печать|Подъём|Створки|Орбита|Сборка|Волна|Молния|Пролёт|Рулетка',
   units:'Буквы|Слова|Строки',
-  shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера|Объёмный текст|Трубка|Тело вращения',
+  shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера|Объёмный текст|Трубка|Тело вращения|Объёмный контур',
   layouts:'Одна точка|Кольцо|Сетка|Линия|Спираль|Филлотаксис|Сфера|Тор|Винтовая линия|Волна|Лиссажу|Сердце|Облако|По контуру|Трилистник|Роза|Тоннель|Мёбиус|Куб|Маятники|Ракушка|Двойная спираль|Кольца Хопфа|Бабочка|Галактика|Гильберт|Снежинка|Корона|Вихрь|Папоротник',
-  motions:'Покой|Орбита|Пульс|Кувырок|Волна|Скручивание|Стая|Рябь|Качели|Фонтан|Взрыв|Трепет|Сгиб|Прилив|Механизм|Прыжки|Пролёт|Погоня|Лента|Рассеивание|Сердцебиение|Вихрь|Проявление|Конвейер',
+  motions:'Покой|Орбита|Пульс|Кувырок|Волна|Скручивание|Стая|Рябь|Качели|Фонтан|Взрыв|Трепет|Сгиб|Прилив|Механизм|Прыжки|Пролёт|Погоня|Лента|Рассеивание|Сердцебиение|Вихрь|Проявление|Конвейер|Оборот|Дыхание|Прорисовка',
   eases:'Равномерно|Плавно|Ступень|Разгон|Торможение|Разгон и стоп|Инерция|Отскок|Пружина|Синус|Экспонента|4 шага|8 шагов|Шёлк|Упруго|Щелчок|Кривая Безье',
   signals:'Доля BPM|Бас|Середина|Верх|Громкость|Курсор X|Курсор Y|Нажатие|Синус|Треугольник|Пила|Прямоугольник|Шум|Метки',
   materials:'Плоский|Сатин|Хром|Стекло|Каркас|Нормали|Тушь',connections:'Нет|Цепочка|Петля|Лучи|Через шаг|Сетка|Стежки',
   blends:'Обычное|Сложение|Умножение|Экран',modes:'Вручную|Цикл|Волна|Каскад|Случайно',
   palettes:'Градиент|Чередование|Полосы|Пульс|Случайная|Спектр|Сплошной'
 };
-const optionEN={tube:'Tube',lathe:'Lathe',luma:'Luminance',alphaInvert:'Inverted alpha',lumaInvert:'Inverted luminance',inDepth:'Front to back',outward:'From center',sequence:'By index',cloth:'Wind cloth',school:'Fish school',string:'Plucked string',glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
+const optionEN={solid:'Solid drawing',drawOn:'Draw on',turntable:'Turntable',breathe:'Breathe',tube:'Tube',lathe:'Lathe',luma:'Luminance',alphaInvert:'Inverted alpha',lumaInvert:'Inverted luminance',inDepth:'Front to back',outward:'From center',sequence:'By index',cloth:'Wind cloth',school:'Fish school',string:'Plucked string',glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
   heartbeats:'Heartbeat',normal:'Normal',inOut:'Ease in & out',in:'Ease in',out:'Ease out',expo:'Exponential',step4:'4 steps',
   step8:'8 steps',snap:'Snap',quint:'Smoother',pointerX:'Pointer X',pointerY:'Pointer Y',low:'Bass',mid:'Mids',high:'Treble',
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};
@@ -160,6 +160,6 @@ function label(id){return tr(id)+(keys[id]?'  '+keys[id]:'');}
 function attr(id){return 'title="'+esc(label(id))+'" aria-label="'+esc(tr(id))+'"';}
 function btn(action,glyph,sz=17){return '<button type="button" data-go="'+action+'" '+attr(action)+'>'+icon(glyph,sz)+'</button>';}
 const glyphs={letters:'letters',camera:'camera',disc:'circle',ring:'torus',rect:'tile',star:'spark',hexagon:'grid',heart:'flower',triangle:'pyramid',diamond:'diamond',
-  tube:'wave',lathe:'torus',cube:'box',mesh:'box',sphere:'sphere',cone:'pyramid',octahedron:'diamond',icosahedron:'box',torus:'torus',cylinder:'torus',knot:'orbit',
+  tube:'wave',lathe:'torus',solid:'cube3d',cube:'box',mesh:'box',sphere:'sphere',cone:'pyramid',octahedron:'diamond',icosahedron:'box',torus:'torus',cylinder:'torus',knot:'orbit',
   mobius:'wave',surface:'grid',text:'text',shader:'shader',image:'image'};
 function glyph(l){return l.size===0 && l.links!=='none' ? 'line' : glyphs[l.shape]||'circle';}

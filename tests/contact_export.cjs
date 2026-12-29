@@ -61,6 +61,14 @@ scenes.push(volume({}),volume({shape:'lathe',facets:32}),volume({profile:custom,
 const masked=volume({enabled:false,pipe:.42});
 masked[0].layers.push({id:'cut',shape:'rect',size:210,color:'#da6f42',matte:'volume'});
 scenes.push(masked);
+const contours=[
+  [-1,-.8,0,.92,-.9,0,.65,.1,0,.76,.9,0,-.8,.7,0],
+  [-.52,.23,0,.3,.44,0,.25,-.53,0,-.14,-.2,0]
+];
+scenes.push(volume({shape:'solid',contours,extrusion:.37,motion:'turntable',opacity:.88},1.53),
+  volume({shape:'solid',contours,extrusion:1.26,motion:'breathe',ry:19,rx:-6},1.79),
+  volume({shape:'tube',motion:'drawOn',pipe:.23},.91),
+  volume({shape:'lathe',motion:'drawOn',speed:-2.0},.17));
 const decode=buf=>PNG.sync.read(buf).data;
 function err(a,b){
   assert.equal(a.length,b.length);

@@ -69,6 +69,7 @@
       this.labelPixels=0;
       this.titles=new Map();
       this.atlases=new Map();
+      this.solids=new Map();
     }
     load(scene,motion) {
       const revision=++this.revision, current=new Map(), pending=[];
@@ -128,9 +129,28 @@
       return task;
     }
     prepareType(scene,motion) {
-      const current=new Map(),atlases=new Map();
+      const current=new Map(),atlases=new Map(),solids=new Map(),compiled=new Map();
       let bytes=0,scratch=0;
       for(const l of scene.layers){
+        if(l.shape==='solid'){
+          const key=JSON.stringify([l.extrusion,l.contours]);
+          let item=compiled.get(key);
+          if(!item){
+            item=this.solids.get(l.id);
+            if(!item||item.key!==key){
+              const mesh=T.extrude(motion,l.contours,l.extrusion);
+              for(let j=0;j<mesh.length;j+=8){
+                mesh[j]*=.5;mesh[j+1]*=.5;mesh[j+2]*=.5;
+              }
+              item={key,mesh};
+            }
+            bytes+=item.mesh.byteLength;
+            if(bytes>192*1024*1024)throw new RangeError('Geometry · 192 MiB');
+            compiled.set(key,item);
+          }
+          solids.set(l.id,item);
+          continue;
+        }
         const solid=l.shape==='letters';
         if(!solid && !(l.shape==='text' && l.lettering!=='none'))continue;
         const key=solid?T.typeKey(l):T.atlasKey(l);
@@ -151,6 +171,7 @@
       T.reserveType(motion,scratch);
       this.titles=current;
       this.atlases=atlases;
+      this.solids=solids;
     }
     title(layer) {
       return this.titles.get(T.typeKey(layer));
@@ -206,6 +227,7 @@
       }
     }
     if (shape === 21) return assets.vertices(layer.asset);
+    if (shape === 26) return assets.solids.get(layer.id)?.mesh;
     if (shape === 23) return T.animateType(motion,assets.title(layer),values);
     if (shape===24 || shape===25) {
       const row=motion.byId.get(layer.id);

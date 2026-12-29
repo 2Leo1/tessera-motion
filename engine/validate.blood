@@ -7,6 +7,10 @@ pub fn validate(project: Project) -> str {
     if !fits(project.name, 512) { return "name exceeds 512 characters" }
     if project.width < 16 || project.width > 8192 { return "width must be 16 to 8192" }
     if project.height < 16 || project.height > 8192 { return "height must be 16 to 8192" }
+    if project.fit_aspect!=0.0 && (!project.fit_aspect.is_finite() ||
+        project.fit_aspect<1.0/512.0 || project.fit_aspect>512.0) {
+        return "fit_aspect must be zero or a canvas aspect ratio"
+    }
     if project.width * project.height > 33554432 { return "canvas exceeds 33,554,432 pixels" }
     if !project.duration.is_finite() || project.duration < 0.01 || project.duration > 3600.0 {
         return "duration must be 0.01 to 3600 seconds"
@@ -144,6 +148,19 @@ priv fn layer_issue(layer: Layer) -> str {
     }
     if !layer.end.is_finite() || layer.end > 1000000000.0 || (layer.end != 0.0 && layer.end <= layer.start) {
         return "end must be 0 or later than start"
+    }
+    if layer.contours.len()>4096 || (layer.shape=="solid" && layer.contours.is_empty()) {
+        return "a solid requires 1 to 4096 contours"
+    }
+    let coords=0u64
+    for ring in layer.contours {
+        coords+=ring.len()
+        if ring.is_empty() || ring.len()%3!=0 || coords>8192*3 {
+            return "contours require XYZ triples, up to 8192 points in total"
+        }
+        for v in ring {
+            if !v.is_finite() || v.abs()>1.0 { return "contour coordinate out of range" }
+        }
     }
     if layer.profile.len()%3 != 0 || layer.profile.len()>3*320u64 || layer.profile.len()==3 {
         return "profile expects 2 to 320 triples or an empty array"

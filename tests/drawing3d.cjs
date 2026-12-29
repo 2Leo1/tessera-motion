@@ -97,6 +97,7 @@ async function test(browser,soft){
     const before=await scene();
     await start();await checkUI();
     assert.equal(await btn('closed').isChecked(),true);
+    for(const id of ['pipe','depth','facets','ripple'])assert.ok(await btn(id).getAttribute('aria-label'));
     await shot('knot');await download(btn('obj'));
     const img=()=>btn('view').evaluate(c=>c.toDataURL());
     const model=await img();
@@ -115,12 +116,12 @@ async function test(browser,soft){
     assert.equal(await btn('closed').isChecked(),false);
     await change('pipe',.125);await change('ripple',.14);
     await btn('material').selectOption('chrome');
-    await btn('anim').selectOption('grow');await ready();
+    await btn('anim').selectOption('drawOn');await ready();
     await btn('apply').click();await step();
     const after=await scene(),layer=after.layers.at(-1);
     assert.equal(layer.shape,'tube');assert.equal(layer.material,'chrome');
     assert.equal(layer.pipe,.125);assert.equal(layer.ripple,.14);
-    assert.ok(layer.profile.length>=15);assert.equal(layer.keys.filter(k=>k.field==='growth').length,4);
+    assert.ok(layer.profile.length>=15);assert.equal(layer.motion,'drawOn');
     const control=q('details[data-group="drawing3d"]');
     assert.ok(await control.isVisible());
     await download(control.locator('[data-go=exportMesh]'));
@@ -129,7 +130,7 @@ async function test(browser,soft){
     await move('draw',[[.64,.1],[.68,.22],[.69,.46],[.92,.68],[.73,.91]]);
     await btn('apply').click();await step();
     const vase=(await scene()).layers.at(-1);
-    assert.equal(vase.shape,'lathe');assert.equal(vase.id,layer.id);
+    assert.equal(vase.motion,'drawOn');assert.equal(vase.shape,'lathe');assert.equal(vase.id,layer.id);
     assert.deepEqual(vase.keys,layer.keys);assert.notDeepEqual(vase.profile,layer.profile);
     await p.evaluate(()=>Tessera.studio.undo());await step();
     assert.deepEqual(await scene(),after);
@@ -145,9 +146,16 @@ async function test(browser,soft){
     await btn('redo').click();await ready();assert.equal(await download(btn('obj')),two);
     await btn('anim').selectOption('still');await btn('apply').click();await step();
     const withSolid=await scene();
-    assert.equal(withSolid.assets.length,1);assert.equal(withSolid.assets[0].data,two);
-    assert.equal(withSolid.layers.at(-1).shape,'mesh');
+    assert.equal(withSolid.assets.length,0);
+    assert.equal(withSolid.layers.at(-1).shape,'solid');
+    assert.equal(withSolid.layers.at(-1).contours.length,2);
     await open(withSolid);assert.deepEqual(await scene(),withSolid);
+    await go('editDrawing');await ready();
+    assert.equal(await btn('anim').inputValue(),'still');
+    assert.equal(await download(btn('obj')),two);
+    await change('depth',.63);await btn('apply').click();await step();
+    assert.equal((await scene()).layers.at(-1).extrusion,.63);
+    assert.deepEqual((await scene()).layers.at(-1).contours,withSolid.layers.at(-1).contours);
     const f=path.join(dir,browser+'-volume.tessera');
     fs.writeFileSync(f,T.serialize(withSolid));execFileSync(cli,['validate',f]);
     const png=execFileSync(cli,['frame',f,'-','--time','1.65']);
@@ -157,7 +165,7 @@ async function test(browser,soft){
     await q('#outline-3d').click();await ready();
     assert.equal(await tab('solid').getAttribute('aria-pressed'),'true');
     await change('depth',.76);await shot('imported');
-    await btn('apply').click();await step();assert.equal((await scene()).assets.length,2);
+    await btn('apply').click();await step();assert.equal((await scene()).layers.at(-1).contours.length,2);
     phase='mobile';
     await p.setViewportSize({width:375,height:720});await start();
     for(const k of ['tube','lathe','solid']){

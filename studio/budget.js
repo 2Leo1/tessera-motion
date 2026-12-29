@@ -55,7 +55,7 @@
       // For active lettering use the actual deformed vertices, without a
       // second pass over every particle in JS or allocations in the sampler.
       let x=1,y=1,z=solid?1:0,ptr=0,len=0;
-      if(n&&(shape>=23 || (shape===18 && v[P.lettering]) || (shape===19 && layer.warp.length))){
+      if(n&&(shape>=23&&shape<=25 || (shape===18 && v[P.lettering]) || (shape===19 && layer.warp.length))){
         if(geometry.buffer===motion.e.memory.buffer){
           ptr=geometry.byteOffset;len=geometry.length;
         }else if(shape===23){

@@ -38,6 +38,17 @@ priv fn preflight(move root: std.json.Cursor, mut used: u64) fails { Invalid, st
                         cap_items(move f.value,1024,std.mem.size_of<tessera.Binding>(),"too many bindings",mut used)?
                     } else if f.key_eq("mods") {
                         cap_items(move f.value,16,std.mem.size_of<tessera.Modifier>(),"too many modifiers",mut used)?
+                    } else if f.key_eq("contours") {
+                        let contours=f.value
+                        let count=0u64
+                        let data=0u64
+                        while contours.next_elem()? is .Some(points) {
+                            count+=1
+                            if count>4096 { fail Invalid { message:"solid exceeds 4096 contours" } }
+                            cap_items(move points,24576,4,"solid exceeds 8192 points",mut data)?
+                            if data>24576*4 { fail Invalid { message:"solid exceeds 8192 points" } }
+                        }
+                        account(mut used,count*std.mem.size_of<Vec<f32>>()+data)?
                     } else if f.key_eq("profile") {
                         cap_items(move f.value,960,4,"profile exceeds 320 points",mut used)?
                     } else if f.key_eq("path") || f.key_eq("path2") || f.key_eq("trace") {

@@ -1,0 +1,30 @@
+namespace tessera.native
+
+// Tessellate a drawing once while compiling the scene. The result is a
+// static, thread-safe triangle list shared by all worker surfaces.
+// A full contour spans [-1,+1] while the standard layer size is a diameter.
+priv fn pressed(layer: tessera.Layer, index: u64, mut a: Allocation) -> Vec<f32> fails { Invalid } {
+    let count=0u64
+    for path in layer.contours { count+=path.len() }
+    let xyz=Vec.with_capacity<f32>(count)
+    let ends=Vec.with_capacity<u32>(layer.contours.len())
+    for path in layer.contours {
+        for v in path { xyz.push(v) }
+        ends.push((xyz.len()/3).to_u32())
+    }
+    let empty: Vec<f32>=[]
+    let n=tessera.relief.extrude(xyz,ends,layer.extrusion,mut empty)
+    if n<=0 { fail Invalid { message:"layers[$index] invalid 3D contour (error $n)" } }
+    retain(mut a,n.to_u64()*32)?
+    let mesh=Vec.filled<f32>(8*n.to_u64(),0.0)
+    if tessera.relief.extrude(xyz,ends,layer.extrusion,mut mesh)!=n {
+        fail Invalid { message:"layers[$index] contour tessellation failed" }
+    }
+    for i in 0..n.to_u64() {
+        let j=8*i
+        mesh[j]*=0.5
+        mesh[j+1]*=0.5
+        mesh[j+2]*=0.5
+    }
+    mesh
+}

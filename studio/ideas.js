@@ -93,6 +93,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
           if(tag!=='example'){
             renderer.assets.files=engine.assets.files;
             renderer.assets.titles=engine.assets.titles;
+            renderer.assets.solids=engine.assets.solids;
             renderer.assets.atlases=engine.assets.atlases;
           }
         }

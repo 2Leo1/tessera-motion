@@ -80,7 +80,14 @@ function projectSettings() {
   form(tr('settings'),formRow(tr('title'),stringField('project-title',scene.name))+s,()=>{
     const width=+el('w').value,height=+el('h').value,duration=+el('len').value;
     if(width*height>33554432) throw new Error(L('Use 32 megapixels or fewer','Максимум 32 мегапикселя'));
-    const scale=el('rescale').checked?Math.min(width/scene.width,height/scene.height):1;
+    // Letterboxed margins are not new content. Fit from the aspect ratio
+    // of the original design even after a save, reopen or third resize.
+    const changedSize=width!==scene.width||height!==scene.height;
+    const fit=el('rescale').checked;
+    const aspect=scene.fit_aspect||scene.width/scene.height;
+    const ref=(w,h)=>Math.min(w,h*aspect);
+    const scale=fit&&changedSize ? ref(width,height)/ref(scene.width,scene.height):1;
+    const fit_aspect=!changedSize?scene.fit_aspect:fit&&aspect!==width/height?aspect:0;
     const time=el('retime').checked?duration/scene.duration:1;
     const old=seconds();
     edit(()=>{
@@ -109,7 +116,7 @@ function projectSettings() {
           throw new RangeError(L('This gesture cannot be stretched that far','Невозможно растянуть жест на такое время'));
         scene.performance=next;
       }
-      Object.assign(scene,{name:el('project-title').value.trim()||'Untitled',width,height,duration,
+      Object.assign(scene,{name:el('project-title').value.trim()||'Untitled',width,height,fit_aspect,duration,
         fps:+el('fps-value').value,bpm:+el('bpm').value,background:el('bg').value,
         transparent:el('alpha').checked,projection:el('projection').value});
       frame=frameFor(old*time);

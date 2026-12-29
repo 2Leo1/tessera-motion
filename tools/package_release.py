@@ -31,11 +31,11 @@ VERSION = "0.1.0"
 WINDOWS = "windows-x86_64"
 WASM = b"\0asm\x01\0\0\0"
 DEMO = "examples/02-china-blue.tessera"
-GUIDES = ("studio.md", "studio-ru.md", "montage.md", "montage-ru.md", "timeline.md",
+GUIDES = ("studio.md", "studio-ru.md", "drawing.md", "drawing-ru.md", "montage.md", "montage-ru.md", "timeline.md",
           "pins.md", "pins-ru.md", "time-brush.md", "time-brush-ru.md", "sound.md", "contact.md", "alpha.md", "paths.md", "routes.md", "mattes.md", "lab.md", "kinetic.md",
           "shaders.md", "obj.md", "modifiers.md", "type.md", "finish.md", "native-parallel.md")
 SHOWCASE = "examples/film/signal-garden.tessera"
-SDK_SECTIONS = {"native-parallel.md": "Blood SDK", "obj.md": "SDK", "contact.md": "Blood API", "alpha.md": "Reuse the pixels",
+SDK_SECTIONS = {"drawing.md": "Developer API", "native-parallel.md": "Blood SDK", "obj.md": "SDK", "contact.md": "Blood API", "alpha.md": "Reuse the pixels",
                 "finish.md": "Blood API", "kinetic.md": "Blood API",
                 "paths.md": "Work with Blood", "lab.md": "Blood and WebAssembly",
                 "routes.md": "Browser example", "sound.md": "Check the adapter",

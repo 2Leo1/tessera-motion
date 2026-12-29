@@ -55,6 +55,7 @@ pub struct Layer {
     pub profile: Vec<f32> = []
     pub profile_closed: bool = false
     pub shared_depth: bool = false
+    pub contours: Vec<Vec<f32>> = []
     pub trace: Vec<f32> = []
     pub trace_mode: str = "spring"
     pub trace_loop: bool = false
@@ -499,6 +500,9 @@ pub fn motions_id(key: str) -> i32 {
     if key == "vortex" { return 21 }
     if key == "draw" { return 22 }
     if key == "conveyor" { return 23 }
+    if key == "turntable" { return 24 }
+    if key == "breathe" { return 25 }
+    if key == "drawOn" { return 26 }
     -1
 }
 
@@ -549,6 +553,7 @@ pub fn shapes_id(key: str) -> i32 {
     if key == "letters" { return 23 }
     if key == "tube" { return 24 }
     if key == "lathe" { return 25 }
+    if key == "solid" { return 26 }
     -1
 }
 

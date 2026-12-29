@@ -26,7 +26,7 @@ function choices(group,value,array=C[group]) {
 function field(name,title=name,glyph='') {
   const l=selected(),g=C.selectors[name];
   let values=C[g];
-  if (name==='shape') values=values.filter(v=>!['image','mesh','camera'].includes(v)||v===l.shape);
+  if (name==='shape') values=values.filter(v=>!['image','mesh','solid','camera'].includes(v)||v===l.shape);
   const none=name==='target' && l.morph==='manual' && !l.mix && (l.target===l.layout || !manualMorph.has(l.id)) && !l.keys.some(k=>k.field==='mix');
   const ops=(name==='target'?option('',tr('none'),none):'')+choices(g,none?'':l[name],values);
   return row(title,dropdown('data-pick="'+name+'"',ops,tr(title),glyph),'',name);
@@ -178,7 +178,9 @@ function inspect() {
   if (!l) {
     panel.innerHTML='<div class="empty"><div class="row"><h3>'+L('Start with a layer','Начни со слоя')+'</h3>'+
       btn('collapse','close')+'</div>'+
-      command('newType','text')+command('newParticles','spark')+command('new3d','box')+
+      command('pen','pen',L('Draw a flight path','Нарисовать полёт'))+command('newDrawing','cube3d')+
+      command('newType','text')+command('timeBrush','timeBrush',L('Paint a wave','Нарисовать волну'))+
+      command('newParticles','spark')+command('new3d','box')+
       command('layer','plus',L('More layers…','Другие слои…'))+'</div>';
     return;
   }
@@ -204,11 +206,12 @@ function inspect() {
     group('motion',field('motion','motionName','wave')+sliders('radius','amount','speed','phase','turns','spin')),
     group('stack',stackList(l)),group('bindingTitle',bindingList(l)),group('timing',timingRows(l)),group('fx',fxControls(),true)
   ]:[
-    group('geometry',geometry+(exportableMesh(l)&&!['tube','lathe'].includes(l.shape)?command('exportMesh','download'):'')+sharedControls(l)),
-    ['lathe','tube'].includes(l.shape)?group('drawing3d',command('editDrawing','pen')+
+    group('geometry',geometry+(exportableMesh(l)&&!['tube','lathe','solid'].includes(l.shape)?command('exportMesh','download'):'')+sharedControls(l)),
+    ['lathe','tube','solid'].includes(l.shape)?group('drawing3d',command('editDrawing','pen')+
       (l.shape==='tube'?slider('pipe')+(l.profile.length>=9?row('profile_closed','<input type="checkbox" aria-label="'+
         tr('profile_closed')+'" data-meta="profile_closed" '+(l.profile_closed?'checked':'')+'>'):''):'')+
-      sliders('growth','ripple','facets','speed','phase')+command('exportMesh','download')):'',
+      (l.shape==='solid'?slider('sz',L('Thickness ×','Толщина ×')):sliders('growth','ripple','facets'))+
+      field('motion','motionName','wave')+sliders('speed','phase')+command('exportMesh','download')):'',
     l.shape==='image'?group('warpTitle',warpPanel(l)):'', type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     l.simulation!=='none'?group('physics',labPanel(l)):'',
     l.trace.length?group('timeBrush',tracePanel(l)):'',
