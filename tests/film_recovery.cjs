@@ -59,7 +59,7 @@ async function test(browser){
     step='demo, new and undo';
     await reload();
     await p.click('[data-go=scenes]');await p.click('#gallery-film');
-    assert.equal((await state()).frames,2072);
+    assert.equal((await state()).frames,2304);
     assert.equal((await read()).name,'Signal garden');
     await p.waitForTimeout(1100);
     assert.deepEqual(await draft(),original);

@@ -1,10 +1,13 @@
 function gallery(insert=null){
   const kind={
+    'Golden current':tr('contactTitle'),
     'Solar silk':L('Particles','Частицы'),'China blue':'3D','Undercurrent':tr('newShader'),
     'Synapse':tr('links'),'Cathode':L('Type','Текст'),'Shift register':'2D','Pollen press':'2D',
     'Signal mono':L('3D type','3D-текст'),'Deep listening':L('Interactive','Курсор'),'Aeolian engine':tr('physics'),'Snow line':L('Mask','Маска'),'Moon jelly':L('Instrument','Инструмент')
   };
   const hints={
+    'Golden current':L('Select a water layer and adjust Contact trail to change the koi’s wake.',
+      'Выбери слой воды. В «Следе влияния» можно изменить шлейф за рыбой.'),
     'China blue':L('Porcelain · Try 12 copies in Geometry.','Porcelain · Измени число копий на 12.'),
     'Cathode':L('Replace SIGNAL with your own word.','Замени SIGNAL своим словом.'),
     'Signal mono':L('Headline · Edit the 3D title in Text.','Headline · Замени заголовок в разделе «Текст».'),
@@ -17,7 +20,7 @@ function gallery(insert=null){
     'Pollen press':L('Butterfly · Drag a diamond to retime the flight.','Butterfly · Сдвинь ромб на дорожке, чтобы изменить время полёта.')
   };
   const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
-  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
     caption:insert?L('Adds a new clip after the selection.','Новый клип появится после выделенного.'):null,
     activate:async (_,i)=>{
       const project=LIBRARY[i];
@@ -40,6 +43,8 @@ function remix(l) {
 }
 function newItem(type) {
   const r=Math.min(scene.width,scene.height);
+  const bg=parseInt(scene.background.slice(1),16);
+  const darkInk=!scene.transparent&&.2126*(bg>>16)+.7152*((bg>>8)&255)+.0722*(bg&255)>145;
   const shapeDefaults={
     newCamera:{shape:'camera',color:'#b5a7fa',start:scene.layers.some(l=>l.shape==='camera')?seconds():0},
     newShape:{shape:'disc',size:r*.19,color:'#ffa15e'},
@@ -47,7 +52,7 @@ function newItem(type) {
       rx:-7,ry:24,rz:-7,color:'#ff9057',shine:.8,keys:[
         {field:'ry',time:0,value:24,ease:'sine'},{field:'ry',time:scene.duration*.5,value:-24,ease:'sine'},
         {field:'ry',time:scene.duration,value:24,ease:'sine'}]},
-    newType:{shape:'text',size:r*.165,text:'TESSERA',color:'#f8f2e7'},
+    newType:{shape:'text',size:r*.165,text:'TESSERA',color:darkInk?'#191c24':'#f8f2e7'},
     newParticles:{shape:'disc',layout:'phyllotaxis',count:1100,radius:r*.34,size:r*.009,
       motion:'vortex',turns:2.4,color:'#83e9ff',end_color:'#ff8a62',glow:.35,shift:1,palette:'pulse'},
     new3d:{shape:'cube',size:r*.34,material:'satin',tilt:18,turn:25,motion:'tumble',color:'#ff9c65'},

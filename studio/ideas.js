@@ -1,7 +1,7 @@
 // Static examples ship as tiny renders from the same projects. Decode these
 // without asking for a second GPU context. One live canvas moves with focus.
 function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption=null}={}){
-  let frameId=0,timer=0,stopped=false,renderer=null,active=-1,current=-1,hoveredAt=0,lastPaint=0;
+  let frameId=0,timer=0,stopped=false,preparing=false,renderer=null,active=-1,current=-1,hoveredAt=0,lastPaint=0;
   const cards=items.map((item,i)=>'<button data-'+tag+'="'+i+'"><canvas class="still" width="416" height="234"></canvas><span>'+
     esc(item.name)+(item.note?'<small>'+esc(item.note)+'<i> · '+esc(item.detail)+'</i></small>':'')+'</span></button>').join('');
   modal(title,tabs+(info?'<p class="card-info">'+esc(info)+'</p>':'')+'<div class="cards">'+cards+'</div>',true,()=>{
@@ -10,6 +10,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
     clearTimeout(timer);
     cancelAnimationFrame(frameId);
     if(renderer) {
+      renderer.assets.revision++;
       const gl=renderer.backend.gl;
       renderer.dispose();
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -51,7 +52,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
   canvas.className='live';
   canvas.setAttribute('aria-hidden','true');
   function wake(){
-    if(!stopped&&!frameId)frameId=requestAnimationFrame(paint);
+    if(!stopped&&!preparing&&!frameId)frameId=requestAnimationFrame(paint);
   }
   function mark(i){
     if(hiddenMotion || stopped)return;
@@ -68,7 +69,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
     active=-1;
     canvas.remove();
   }
-  function paint(now){
+  async function paint(now){
     frameId=0;
     if(stopped)return;
     const live=!queue.length;
@@ -87,7 +88,13 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
         }
         if(current!==i){
           renderer.motion.set(model);
-          renderer.assets.prepareType(model,renderer.motion);
+          if(tag==='example'&&model.assets.length){
+            preparing=true;
+            try{await renderer.assets.load(model,renderer.motion);}
+            finally{preparing=false;}
+            if(stopped)return;
+            if(live&&i!==active){current=-1;wake();return;}
+          }else renderer.assets.prepareType(model,renderer.motion);
           const f=Math.min(out.width/model.width,out.height/model.height);
           renderer.resize(Math.max(1,Math.round(model.width*f)),Math.max(1,Math.round(model.height*f)));
           current=i;

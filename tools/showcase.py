@@ -18,6 +18,7 @@ CUTS = [
     (4,   65, 110, 2, 1, 21, 'lattice'),
     (3,   76, 136, 2, 1, 18, 'dissolve'),
     (12,   0, 266, 7, 4, 31, 'curtain'),
+    (13,   0, 263, 3, 2, 31, 'iris'),
     (1,   48, 147, 2, 1, 24, 'dissolve'),
     (10,   6, 164, 3, 2,  0, 'dissolve'),
     (2,   16, 125, 2, 1, 28, 'iris'),
@@ -25,7 +26,7 @@ CUTS = [
     (7,   60, 162, 2, 1, 22, 'lattice'),
     (11,  51, 298, 4, 3, 24, 'push'),
     (9,  304, 126, 5, 4, 28, 'dissolve'),
-    (13,   0, 240, 1, 1, 26, 'iris'),
+    (0,    0, 240, 1, 1, 26, 'iris'),
 ]
 GESTURE = [
     0, 0, 0, 0, .66, -.36, .12, 0, 1.09, -.12, -.46, 1,
@@ -42,13 +43,16 @@ def read(path):
 
 
 def assemble(library, compact=False):
-    scenes = {i + 1: raw for i, raw in enumerate(library)}
-    scenes[13] = read(FILM / 'end-slate.tessera')
+    selected = {row[0] for row in CUTS}
+    scenes = {i + 1: raw for i, raw in enumerate(library) if i + 1 in selected}
+    scenes[0] = read(FILM / 'end-slate.tessera')
+    if selected != set(scenes):
+        raise ValueError('Gallery is missing an edited source')
     tracks = {9: GESTURE, 12: read(FILM / 'jelly-gesture.json')}
     sources = []
     for i, p in scenes.items():
         doc = {'id': f'scene-{i}'}
-        if compact and i != 13:
+        if compact and i:
             doc['library'] = i - 1
             if i in tracks:
                 doc['performance'] = tracks[i]
