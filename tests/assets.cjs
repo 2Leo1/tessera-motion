@@ -55,6 +55,16 @@ async function check(browser){
       verify(total===2&&models===1&&first===frame(),'recompile keeps decoded data and pixels');
 
       const assets=engine.assets,motion=engine.motion;
+      const pending=new T.Assets();
+      const obsolete=pending.load({layers:[],assets:[a,b]},motion);
+      const replacement=pending.load({layers:[],assets:[c]},motion);
+      await Promise.all([obsolete,replacement]);
+      verify(peak===1&&pending.files.has('c')&&!pending.files.has('a'),'overlapping edits remain sequential');
+      const broken=pending.load({layers:[],assets:[{...a,data:'data:image/png;base64,AAAA'}]},motion);
+      const recovered=pending.load({layers:[],assets:[b]},motion);
+      const updates=await Promise.allSettled([broken,recovered]);
+      verify(updates[0].status==='rejected'&&updates[1].status==='fulfilled'&&pending.files.has('b'),
+        'a failed decode does not block the next one');
       const old=assets.load({layers:[],assets:[c,{...b,id:'d'}]},motion);
       const fresh=assets.load(engine.scene,motion);
       await Promise.all([old,fresh]);
@@ -84,6 +94,41 @@ async function check(browser){
       await ledger.load({layers:[],assets:[]},motion);
       verify(ledger.decodedBytes===0&&ledger.files.size===0,'release unused assets');
       verify(inflight===0&&peak===1,'decode queue drained');
+      // Consecutive echoes and aliases can reuse the WASM tile. Switching
+      // between an image and a mapped model must refresh its contents.
+      const model={shape:'mesh',asset:'m',decal:'a',size:30,echoes:3,shutter:.3};
+      await engine.open({...raw,layers:[model,{...model,asset:'m2',decal:'a2'},
+        {shape:'image',asset:'b',size:20},model]});
+      let textures=0,meshes=0;
+      const uint=Uint8Array.prototype.set,float=Float32Array.prototype.set;
+      Uint8Array.prototype.set=function(data,offset){
+        if(this.buffer===motion.e.memory.buffer&&data instanceof Uint8ClampedArray)textures++;
+        return uint.call(this,data,offset);
+      };
+      Float32Array.prototype.set=function(data,offset){
+        if(this.buffer===motion.e.memory.buffer&&data===engine.assets.vertices('m'))meshes++;
+        return float.call(this,data,offset);
+      };
+      try{
+        const stats=engine.render(.6);
+        verify(stats.batches===13&&textures===3&&meshes===2,'software tile reuse '+[stats.batches,textures,meshes]);
+      }finally{
+        Uint8Array.prototype.set=uint;
+        Float32Array.prototype.set=float;
+      }
+
+      // A caption track should not force the software renderer to shape
+      // every future or hidden label when allocating the current frame.
+      await engine.open({width:96,height:64,layers:[
+        ...Array.from({length:6},(_,i)=>({shape:'text',text:'subtitle'+i,start:i,end:i+1,size:16})),
+        {id:'mask',shape:'text',text:'M',enabled:false,size:32},
+        {shape:'disc',size:45,matte:'mask',start:1,end:2},
+        {shape:'text',text:'hidden',enabled:false}
+      ]});
+      engine.render(0);
+      verify(engine.assets.labels.size===1,'only the current caption');
+      engine.render(1);
+      verify(engine.assets.labels.size===3,'next caption and hidden matte on the cut');
       engine.dispose();
       return {images:total,peak,models};
     });

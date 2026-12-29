@@ -13,8 +13,16 @@
       const {width:w,height:h}=this.canvas, scene=motion.scene, warnings=new Set();
       const pixels=w*h;
       // The software path has a bounded, reusable framebuffer plus one sprite scratch tile.
+      // Match the half-open interval used by tm_frame. Long caption tracks
+      // should only populate the font cache for this moment's visible labels
+      // and the hidden sources that actually provide their mattes.
+      const active=layer=>time>=layer.start && time<(layer.end||scene.duration);
+      const sources=motion.hasMasks?new Set():null;
+      if(sources)for(const {layer,mask} of motion.byId.values()){
+        if(mask && layer.enabled && active(layer))sources.add(mask.layer.id);
+      }
       let scratch=0;
-      for (const layer of scene.layers) if (layer.enabled||motion.hasMasks) {
+      for (const layer of scene.layers) if ((layer.enabled||sources?.has(layer.id))&&active(layer)) {
         const image=assets.mapped(layer);
         let bytes=image?image.width*image.height*4:0;
         if (layer.shape==='letters') {
@@ -30,7 +38,7 @@
       // The completed depth buffer is available as post-processing scratch.
       // Only the largest layer and one resolved mask coexist with the
       // framebuffer. Grading borrows the same space after the last layer.
-      const total=pixels*4+Math.max(pixels*4+scratch+(motion.hasMasks?5*pixels:0),finish);
+      const total=pixels*4+Math.max(pixels*4+scratch+(sources?.size?5*pixels:0),finish);
       if (motion.extra < total) motion.set(scene,total);
       if (scene.transparent) warnings.add('gpuAlpha');
       const b=motion.ptr, ptr=b+motion.scratch, buf=motion.e.memory.buffer;
@@ -40,7 +48,7 @@
       new Uint32Array(buf,ptr,pixels).fill((255<<24)|((bg&255)<<16)|(bg&65280)|(bg>>16));
       const extra=ptr+pixels*8,before=extra+scratch,coverage=before+4*pixels;
       let masking=false,kind=0,strength=0;
-      const masks=motion.hasMasks?{
+      const masks=sources?.size?{
         begin:(mode,amount,reuse,layer)=>{
           budget?.mask(layer,reuse);
           masking=!reuse;kind=mode;strength=amount;
@@ -53,6 +61,9 @@
             throw new Error('Matte resolve');
         }
       }:null;
+      // Consecutive exposures borrow the same tile. Its layout is
+      // [texture][static mesh], so changing textures invalidates both.
+      let stagedTexture=null,stagedMesh=null;
       const stats=motion.each(time,s => {
         if (s.layer.shape==='shader') { warnings.add('gpuShader'); return; }
         if (!masking && s.values[T.P.glow]>0) warnings.add('gpuFX');
@@ -62,20 +73,26 @@
         const texture=assets.mapped(s.layer);
         const texBytes=texture?texture.width*texture.height*4:0;
         if (!texture && (s.layer.shape==='image' || s.layer.shape==='text')) return;
-        if (texture) {
-          let data=this.images.get(texture);
-          if (!data) {
-            data=texture.getContext('2d').getImageData(0,0,texture.width,texture.height).data;
-            this.images.set(texture,data);
+        if (texture!==stagedTexture) {
+          stagedMesh=null;
+          stagedTexture=texture;
+          if(texture){
+            let data=this.images.get(texture);
+            if (!data) {
+              data=texture.getContext('2d').getImageData(0,0,texture.width,texture.height).data;
+              this.images.set(texture,data);
+            }
+            new Uint8Array(buf,extra,data.length).set(data);
           }
-          new Uint8Array(buf,extra,data.length).set(data);
         }
         const animated=s.layer.shape==='text'&&s.layer.lettering!=='none';
+        const model=s.layer.shape==='mesh'||s.layer.shape==='letters';
         const geomPtr = geo.buffer===buf ? geo.byteOffset : animated ? motion.types.ptr :
-          (s.layer.shape==='mesh'||s.layer.shape==='letters') ? extra+texBytes : b+motion.meshAt;
-        if(geo.buffer!==buf){
+          model ? extra+texBytes : b+motion.meshAt;
+        if(geo.buffer!==buf && !(model&&stagedMesh===geo)){
           if(animated)motion.types.source=null;
           new Float32Array(buf,geomPtr,geo.length).set(geo);
+          if(model)stagedMesh=geo;
         }
         const raster=masking?motion.e.tm_matte:motion.e.tm_raster;
         if (!raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),

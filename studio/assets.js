@@ -119,7 +119,13 @@
         }
         commit();
       };
-      return decode();
+      // Rapid consecutive edits can replace a pending import. Let an
+      // already-running decode settle before beginning its replacement.
+      const task=this.loading?this.loading.then(decode,decode):decode();
+      this.loading=task;
+      const settled=()=>{if(this.loading===task)this.loading=null;};
+      task.then(settled,settled);
+      return task;
     }
     prepareType(scene,motion) {
       const current=new Map(),atlases=new Map();
