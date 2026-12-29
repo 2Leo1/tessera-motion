@@ -520,6 +520,13 @@ body.recording #performance-hint::before{background:#ff657d}
 @media(max-width:510px){#gallery-new span{display:none}}
 @keyframes teach{0%,55%{outline-color:#ffa95380;background:#ffb36b16}100%{outline-color:transparent}}
 #inspector .teaching{border-radius:4px;outline:1px solid transparent;outline-offset:3px;animation:teach 4s ease-out}
+#begin{margin-left:9px;padding:0 12px}
+#begin i,.first-tools>svg{color:var(--amber)}
+#inspector .empty button.first-tools{height:auto;min-height:60px;text-align:left;padding:10px 12px}
+.first-tools span{display:grid;gap:3px;white-space:normal;line-height:1.35}
+.first-tools small{font-weight:400;font-size:12px;color:var(--soft)}
+@media(max-width:1110px){#begin span{display:none}#begin{padding:0 7px;margin-left:4px}}
+@media(max-width:740px){#begin{display:none}}
 
 /* A short lens control doubles as a way back to the full project. */
 #sheet{overflow-anchor:none}
@@ -989,6 +996,7 @@ dialog.wide.loft-dialog{width:min(1110px,96vw,calc(190dvh - 202px));max-height:9
       <span class="divider"></span>
       <button data-go="undo" data-icon="undo"></button><button data-go="redo" data-icon="redo"></button>
       <button data-go="find" data-icon="search"></button>
+      <button id="begin" class="soft" data-go="begin" hidden><i data-icon="plus"></i><span data-l="begin"></span></button>
     </div>
     <div id="source-actions" hidden>
       <button data-go="cancelSource" data-icon="close"></button>
@@ -5663,6 +5671,7 @@ const iconPath = {
 const icon=(name,size=18,solid=false)=>'<svg aria-hidden="true" focusable="false" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="'+(solid?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(name==='more'?3.6:1.75)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+(iconPath[name]||iconPath.circle)+'"/></svg>';
 
 const dictionary={
+  begin:'New scene|Новая сцена',
   filmDemo:'Play the sample film|Открыть демофильм',
   story:'Montage|Монтаж',applySource:'Update film|В монтаж',cancelSource:'Discard scene edits|Отменить правки сцены',
   restoreFilm:'Recover montage|Вернуть монтаж',
@@ -5896,6 +5905,7 @@ function topState() {
   el('filename').textContent=scene.name || L('Untitled','Без названия');
   el('res').textContent=scene.width+' × '+scene.height;
   el('fps').textContent=scene.fps+' fps';
+  el('begin').hidden=rev!==0||dirty||editingSource||scene.name!==LIBRARY[0].name;
   el('dirty').classList.toggle('changed',dirty);
   el('dirty').title=dirty?tr('changed'):'';
   byAction('undo').disabled=!previous.length;
@@ -6407,10 +6417,14 @@ function sharedControls(l){
 function inspect() {
   const l=selected();
   if (!l) {
+    const start=(key,symbol,title,hint)=>'<button type="button" class="soft first-tools" data-go="'+key+'">'+
+      icon(symbol,17)+'<span>'+esc(title)+'<small>'+esc(hint)+'</small></span></button>';
     panel.innerHTML='<div class="empty"><div class="row"><h3>'+L('Start with a layer','Начни со слоя')+'</h3>'+
       btn('collapse','close')+'</div>'+
-      command('pen','pen',L('Draw a flight path','Нарисовать полёт'))+command('newDrawing','cube3d')+
-      command('newType','text')+command('timeBrush','timeBrush',L('Paint a wave','Нарисовать волну'))+
+      start('pen','pen',L('Fly a comet','Запустить комету'),L('Draw its flight path on the canvas.','Нарисуй путь на холсте.'))+
+      start('newType','text',L('Animate a title','Оживить надпись'),L('Type a few words and pick an entrance.','Введи текст и выбери эффект.'))+
+      start('newDrawing','cube3d',L('Draw in 3D','Рисовать в 3D'),L('Turn a stroke into a sculpture.','Преврати линию в объём.'))+
+      command('timeBrush','timeBrush',L('Paint a wave','Нарисовать волну'))+
       command('newParticles','spark')+command('new3d','box')+
       command('layer','plus',L('More layers…','Другие слои…'))+'</div>';
     return;
@@ -13090,7 +13104,7 @@ async function action(key,target) {
     case 'language':
       lang=lang==='en'?'ru':'en';pref('language',lang);translate();refresh();return;
     case 'help':return quickGuide();
-    case 'fresh':return replaceScene({name:L('Untitled','Без названия'),layers:[]});
+    case 'begin':case 'fresh':return replaceScene({name:L('Untitled','Без названия'),layers:[]});
     case 'open':return chooseFile('open');
     case 'restore':return replaceScene(pref(storageKey));
     case 'save':return save();
@@ -13214,6 +13228,24 @@ dialog.addEventListener('click',e=>{
   const b=dialog.getBoundingClientRect();
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dismiss();
 });
+// Some hosts filter out a decimal comma even when the editor uses Russian.
+// Insert a dot before their number editor drops it. Keeping the native input
+// preserves keyboard stepping, caret position and the browser's undo stack.
+function decimalEdit(event,text){
+  if(!event.cancelable||!event.target.matches?.('input[type=number]')||!text?.includes(','))return;
+  event.preventDefault();
+  if(!/^[+-]?\d*,\d*(?:[eE][+-]?\d+)?$/.test(text))return;
+  // setRangeText is unavailable on number fields.
+  if(!document.execCommand?.('insertText',false,text.replace(',','.')))
+    status(L('Use a decimal point in this browser.','В этом браузере используй десятичную точку.'));
+}
+document.addEventListener('paste',e=>decimalEdit(e,e.clipboardData?.getData('text/plain').trim()),true);
+document.addEventListener('beforeinput',e=>{
+  if(!e.isComposing)decimalEdit(e,e.data);
+},true);
+document.addEventListener('keydown',e=>{
+  if(e.key===','&&!e.isComposing&&!e.metaKey&&!e.ctrlKey&&!e.altKey)decimalEdit(e,',');
+},true);
 document.addEventListener('keydown',e=>{
   if(e.isComposing || dialog.open || montage.open || busy || performanceTake)return;
   let key=e.key.toLowerCase();

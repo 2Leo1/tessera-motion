@@ -176,10 +176,14 @@ function sharedControls(l){
 function inspect() {
   const l=selected();
   if (!l) {
+    const start=(key,symbol,title,hint)=>'<button type="button" class="soft first-tools" data-go="'+key+'">'+
+      icon(symbol,17)+'<span>'+esc(title)+'<small>'+esc(hint)+'</small></span></button>';
     panel.innerHTML='<div class="empty"><div class="row"><h3>'+L('Start with a layer','Начни со слоя')+'</h3>'+
       btn('collapse','close')+'</div>'+
-      command('pen','pen',L('Draw a flight path','Нарисовать полёт'))+command('newDrawing','cube3d')+
-      command('newType','text')+command('timeBrush','timeBrush',L('Paint a wave','Нарисовать волну'))+
+      start('pen','pen',L('Fly a comet','Запустить комету'),L('Draw its flight path on the canvas.','Нарисуй путь на холсте.'))+
+      start('newType','text',L('Animate a title','Оживить надпись'),L('Type a few words and pick an entrance.','Введи текст и выбери эффект.'))+
+      start('newDrawing','cube3d',L('Draw in 3D','Рисовать в 3D'),L('Turn a stroke into a sculpture.','Преврати линию в объём.'))+
+      command('timeBrush','timeBrush',L('Paint a wave','Нарисовать волну'))+
       command('newParticles','spark')+command('new3d','box')+
       command('layer','plus',L('More layers…','Другие слои…'))+'</div>';
     return;

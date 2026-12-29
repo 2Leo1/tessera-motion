@@ -1,4 +1,5 @@
 const dictionary={
+  begin:'New scene|Новая сцена',
   filmDemo:'Play the sample film|Открыть демофильм',
   story:'Montage|Монтаж',applySource:'Update film|В монтаж',cancelSource:'Discard scene edits|Отменить правки сцены',
   restoreFilm:'Recover montage|Вернуть монтаж',

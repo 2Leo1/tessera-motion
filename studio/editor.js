@@ -66,6 +66,7 @@ function topState() {
   el('filename').textContent=scene.name || L('Untitled','Без названия');
   el('res').textContent=scene.width+' × '+scene.height;
   el('fps').textContent=scene.fps+' fps';
+  el('begin').hidden=rev!==0||dirty||editingSource||scene.name!==LIBRARY[0].name;
   el('dirty').classList.toggle('changed',dirty);
   el('dirty').title=dirty?tr('changed'):'';
   byAction('undo').disabled=!previous.length;

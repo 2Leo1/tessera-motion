@@ -32,7 +32,7 @@ async function action(key,target) {
     case 'language':
       lang=lang==='en'?'ru':'en';pref('language',lang);translate();refresh();return;
     case 'help':return quickGuide();
-    case 'fresh':return replaceScene({name:L('Untitled','Без названия'),layers:[]});
+    case 'begin':case 'fresh':return replaceScene({name:L('Untitled','Без названия'),layers:[]});
     case 'open':return chooseFile('open');
     case 'restore':return replaceScene(pref(storageKey));
     case 'save':return save();
@@ -156,6 +156,24 @@ dialog.addEventListener('click',e=>{
   const b=dialog.getBoundingClientRect();
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dismiss();
 });
+// Some hosts filter out a decimal comma even when the editor uses Russian.
+// Insert a dot before their number editor drops it. Keeping the native input
+// preserves keyboard stepping, caret position and the browser's undo stack.
+function decimalEdit(event,text){
+  if(!event.cancelable||!event.target.matches?.('input[type=number]')||!text?.includes(','))return;
+  event.preventDefault();
+  if(!/^[+-]?\d*,\d*(?:[eE][+-]?\d+)?$/.test(text))return;
+  // setRangeText is unavailable on number fields.
+  if(!document.execCommand?.('insertText',false,text.replace(',','.')))
+    status(L('Use a decimal point in this browser.','В этом браузере используй десятичную точку.'));
+}
+document.addEventListener('paste',e=>decimalEdit(e,e.clipboardData?.getData('text/plain').trim()),true);
+document.addEventListener('beforeinput',e=>{
+  if(!e.isComposing)decimalEdit(e,e.data);
+},true);
+document.addEventListener('keydown',e=>{
+  if(e.key===','&&!e.isComposing&&!e.metaKey&&!e.ctrlKey&&!e.altKey)decimalEdit(e,',');
+},true);
 document.addEventListener('keydown',e=>{
   if(e.isComposing || dialog.open || montage.open || busy || performanceTake)return;
   let key=e.key.toLowerCase();

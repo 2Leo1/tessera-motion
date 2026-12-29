@@ -43,6 +43,7 @@ def main():
     for tool in ("catalog", "showcase"):
         run(tool, py, ROOT / f"tools/{tool}.py", "--check")
     run("packaging", py, TESTS / "package_release.py")
+    run("developer kit", py, TESTS / "kit.py", *(["--complete"] if args.long and args.all else []))
     for name in ("native", "alpha_native", "sequence_native", "parallel"):
         extra = ["--long"] if name in ("sequence_native", "parallel") and args.long else []
         run(name, py, TESTS / f"{name}.py", cli, *extra)
