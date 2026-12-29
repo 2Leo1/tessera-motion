@@ -145,7 +145,8 @@ function beginGrip(e,g,kind,info){
   return true;
 }
 function liveTransform(keyed){
-  if(keyed){engine.motion.set(scene);arrange();}else engine.motion.patch(selected());
+  if(keyed){if(!engine.motion.patchKeyValue(selected()))arrange();}
+  else engine.motion.patch(selected());
   updateControls();invalidate();
 }
 function moveGrip(e,g,pt){

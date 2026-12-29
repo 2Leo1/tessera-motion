@@ -412,7 +412,7 @@ panel.addEventListener('input',e=>{
       if (d.fx==='mirror') scene[d.fx]=Math.round(scene[d.fx]);
       for (const b of $all('[data-fx="'+d.fx+'"]',panel)) if (b!==a)b.value=String(scene[d.fx]);
     } else {
-      if (setField(d.field,a.valueAsNumber)) { engine.motion.set(scene);arrange(); }
+      if (setField(d.field,a.valueAsNumber)) { if(!engine.motion.patchKeyValue(l))arrange(); }
       else engine.motion.patch(l);
     }
     updateControls();

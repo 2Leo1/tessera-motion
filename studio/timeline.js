@@ -340,18 +340,19 @@ function arrange(){
   position(false,true);
 }
 function position(reveal=false,force=false){
-  const t=cursorTime();
-  el('clock').textContent=timeAtFrame(Math.round(t*scene.fps));
-  el('clock').title=tr('time')+' · '+Number(t.toFixed(6))+' s';
-  document.querySelector('.duration').textContent=timeAtFrame(frames());
-  const ruler=el('ruler');
-  const x=ruler.offsetLeft+ruler.offsetWidth*t/scene.duration;
-  el('playhead').style.left=x+'px';
+  // Read geometry before dirtying the clock, labels or playhead.
+  const t=cursorTime(),ruler=el('ruler'),left=ruler.offsetLeft;
+  const x=left+ruler.offsetWidth*t/scene.duration;
   if((playing||selectedKey||reveal)&&timelineZoom>1){
-    const padding=Math.min(32,(sheet.clientWidth-ruler.offsetLeft)/5);
-    if(x-sheet.scrollLeft>=sheet.clientWidth-4||x-sheet.scrollLeft<ruler.offsetLeft-1)
-      sheet.scrollLeft=Math.max(0,x-ruler.offsetLeft-padding);
+    const width=sheet.clientWidth,offset=sheet.scrollLeft;
+    const padding=Math.min(32,(width-left)/5);
+    if(x-offset>=width-4||x-offset<left-1)sheet.scrollLeft=Math.max(0,x-left-padding);
   }
+  const clock=el('clock'),duration=document.querySelector('.duration'),end=timeAtFrame(frames());
+  clock.textContent=timeAtFrame(Math.round(t*scene.fps));
+  clock.title=tr('time')+' · '+Number(t.toFixed(6))+' s';
+  if(duration.textContent!==end)duration.textContent=end;
+  el('playhead').style.left=x+'px';
   el('playhead').style.visibility='';
   if(force||reveal)paintTimeline(force);
 }

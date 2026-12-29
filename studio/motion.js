@@ -182,6 +182,22 @@
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
       }
     }
+    // Update an existing key during a drag. A fresh key changes the
+    // packed layout and adds a marker to the timeline.
+    patchKeyValue(layer) {
+      const row=this.byId.get(layer.id),tracks=T.tracks(layer);
+      if(!row||row.layer!==layer||tracks.length!==row.len){
+        this.set(this.scene);
+        return false;
+      }
+      if(layer.keys.some(k=>k.field==='count'&&k.value>this.capacity)){
+        this.set(this.scene);
+      }else{
+        this.patch(layer);
+        if(this.byId.get(layer.id)===row)this.f64.set(tracks,row.tracks/8);
+      }
+      return true;
+    }
     patchModifiers(layer) {
       const row=this.byId.get(layer.id);
       if(!row || layer.mods.length>16)throw new RangeError('Modifier stack');

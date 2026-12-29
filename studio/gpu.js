@@ -149,7 +149,6 @@
       this.screen = g.createVertexArray();
       this.lines = g.createVertexArray();
       this.instances = g.createBuffer();
-      this.capacity = 0;
       this.base = link(g, glsl['body.vert'],glsl['body.frag'].replace('#include "materials.glsl"',glsl['materials.glsl']));
       this.strokes = link(g,glsl['line.vert'],glsl['line.frag']);
       this.post = link(g,glsl['quad.vert'],glsl['post.frag']);
@@ -206,11 +205,9 @@
     upload(view) {
       const g=this.gl;
       g.bindBuffer(g.ARRAY_BUFFER,this.instances);
-      if (view.byteLength > this.capacity) {
-        this.capacity = Math.max(4096,2**Math.ceil(Math.log2(view.byteLength)));
-        g.bufferData(g.ARRAY_BUFFER,this.capacity,g.STREAM_DRAW);
-      }
-      g.bufferSubData(g.ARRAY_BUFFER,0,view);
+      // A complete new store lets the driver keep earlier draws in flight.
+      // Reusing offset zero with bufferSubData can stall each layer.
+      g.bufferData(g.ARRAY_BUFFER,view,g.STREAM_DRAW);
     }
     geometry(verts) {
       const g=this.gl;
