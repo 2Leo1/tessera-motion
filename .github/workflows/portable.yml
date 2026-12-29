@@ -108,6 +108,10 @@ jobs:
             build/tessera
             build/tessera.exe
             build/tessera-*.tar.gz
+            build/libtessera.so
+            build/libtessera.dylib
+            build/tessera.dll
+            build/tessera.lib
             build/manifest.json
             build/orbit.tessera
             build/preview.png

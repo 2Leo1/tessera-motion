@@ -45,7 +45,7 @@ Use `python` in place of `python3` on Windows if needed. The command downloads o
 - Use `--output DIRECTORY` for an independent build directory.
 - Add `--wasm` to compile the web kernel and run the Node test. This needs Node 20+, a WebAssembly-capable Clang and `wasm-ld`. The environment variables `BLOOD_WASM_CC` and `BLOOD_WASM_LD` can point to those tools separately from the native compiler.
 
-The normalized Unix archive preserves permissions and omits machine-specific ownership and modification times. The manifest records the compiler and actual test environment. Runner images and linkers change over time, so compare executable checksums against the manifest from the same build.
+The normalized Unix archive preserves permissions and omits machine-specific ownership and modification times. The manifest records the compiler and actual test environment. The build also runs the [C](abi.md) and [Python](python.md) interfaces against the compiled library and compares their output to the CLI. The corresponding library is `libtessera.dylib`, `libtessera.so` or `tessera.dll` with `tessera.lib`. Runner images and linkers change over time, so compare executable checksums against the manifest from the same build.
 
 ## Manual verification on GitHub
 

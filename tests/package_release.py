@@ -42,6 +42,8 @@ def packed_scene(scene):
 
 
 def write_studio(root):
+    for name in release.NATIVE_KIT:
+        put(root / name, "In-process API example")
     scenes = []
     for n in range(1, 10):
         scene = {"version": 1, "name": f"Scene {n}", "layers": [{"shape": "disc"}]}
@@ -94,6 +96,10 @@ def write_ci(directory, host, *, binary=None, mode=0o755, extra=None):
     folder = directory / f"tessera-{host}"
     exe = "tessera.exe" if host == "windows-x86_64" else "tessera"
     files = {exe: binary or fake_executable(host), "orbit.tessera": b"{}", "preview.png": b"placeholder"}
+    lib = release.libraries(host)[0]
+    files[lib] = fake_executable(host) + b"tessera_open\0tessera_render_frame\0tessera_abi_version\0tessera_close\0"
+    if exe == "tessera.exe":
+        files["tessera.lib"] = b"!<arch>\ntessera_open"
     if host == "linux-x86_64":
         files["engine.wasm"] = release.WASM
     if exe == "tessera":
@@ -164,7 +170,13 @@ def inspect(test, destination, source, artifacts, commit):
         executables = {"Tessera/tessera", "Tessera/tessera.exe"} & files.keys()
         if target == "Portable":
             test.assertFalse(executables)
+            test.assertFalse(any(name.startswith("Tessera/native/") for name in files))
         else:
+            for name in release.libraries(target):
+                test.assertEqual(files["Tessera/native/" + name],
+                                 (artifacts / f"tessera-{target}" / name).read_bytes())
+            for name in release.NATIVE_KIT:
+                test.assertEqual(files["Tessera/native/" + Path(name).name], (source / name).read_bytes())
             exe = "tessera.exe" if target == "windows-x86_64" else "tessera"
             test.assertEqual(executables, {"Tessera/" + exe})
             test.assertEqual(files["Tessera/" + exe], (artifacts / f"tessera-{target}" / exe).read_bytes())

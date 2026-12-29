@@ -23,7 +23,7 @@ Expect `blood 0.0.26`. Keep compiler state outside the checkout. If you override
 
 On Windows, follow the [upstream Windows guide](https://github.com/anomalyco/blood/blob/v0.0.26/docs/windows-bootstrap.md). Use an x64 Visual C++ developer prompt with the Windows SDK, Clang and `lld-link`. Use `python` and `build\tessera.exe` in the commands below. Where the POSIX examples group a directory change in parentheses, run the inner command in that folder, then return to the root.
 
-## Build the editor and CLI
+## Build the editor, CLI and native library
 
 Native builds need Clang 16+ and the host linker. The [WebAssembly target](https://github.com/anomalyco/blood/blob/v0.0.26/docs/targets.md) needs Clang with the `wasm32` target and `wasm-ld`. When both are on `PATH` you can usually go straight to the build.
 
@@ -41,7 +41,7 @@ The [build script](../tools/build.py) selects `BLOOD_WASM_CC` for the web step o
 python3 tools/build.py --native
 ```
 
-Open `build/Tessera.html` directly in a modern browser. The build also writes `build/tessera.js` for [web hosts](engine.md), `build/engine.wasm` for kernel tests and `build/tessera` for CPU rendering. The JS library already contains the WebAssembly bytes.
+Open `build/Tessera.html` directly in a modern browser. The build also writes `build/tessera.js` for [web hosts](engine.md), `build/engine.wasm` for kernel tests and `build/tessera` for CPU rendering. The JS library already contains the WebAssembly bytes. For [Python](python.md) and [C](abi.md) hosts, the native step also builds `libtessera.dylib`, `libtessera.so` or `tessera.dll` with its import library, plus `build/tessera_generated.h` for compatibility tests.
 
 The portable HTML also embeds a small [Blood decoder](../engine/library/library.blood) built as `build/library.wasm`. It expands the rendering kernel once at startup. The first example is ready to open immediately. Other examples are compressed individually when that saves space. Browsing poster thumbnails needs no scene decoding. Previewing a card or opening a project decodes its scene on demand. All of this works offline. The standalone `tessera.js` SDK embeds the original kernel and has no gallery dependency.
 

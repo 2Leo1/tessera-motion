@@ -6,6 +6,8 @@ import subprocess
 import sys
 import time
 
+from shared_lib import library_name
+
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 BROWSERS = ("chromium", "firefox", "webkit")
@@ -37,13 +39,20 @@ def main():
 
     py = sys.executable
     cli = ROOT / "build" / ("tessera.exe" if os.name == "nt" else "tessera")
-    for item in (cli, ROOT / "build/Tessera.html", ROOT / "build/tessera.js"):
+    lib = ROOT / "build" / library_name()
+    header = ROOT / "build/tessera_generated.h"
+    for item in (cli, lib, header, ROOT / "build/Tessera.html", ROOT / "build/tessera.js"):
         if not item.is_file():
             raise SystemExit(f"Missing {item.name}. Run python3 tools/build.py --native first.")
     for tool in ("catalog", "showcase"):
         run(tool, py, ROOT / f"tools/{tool}.py", "--check")
     run("packaging", py, TESTS / "package_release.py")
     run("developer kit", py, TESTS / "kit.py", *(["--complete"] if args.long and args.all else []))
+    run("C API", py, TESTS / "abi.py", "--library", lib, "--cli", cli, "--header", header)
+    run("Python API", py, TESTS / "python_api.py", "--library", lib, "--cli", cli)
+    if args.long:
+        hosts = [arg for browser in browsers for arg in ("--browser", browser)]
+        run("guide examples", py, TESTS / "doc_examples.py", *hosts)
     for name in ("native", "alpha_native", "sequence_native", "parallel"):
         extra = ["--long"] if name in ("sequence_native", "parallel") and args.long else []
         run(name, py, TESTS / f"{name}.py", cli, *extra)

@@ -25,8 +25,10 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
-from native_artifacts import HOSTS, executable_host
+from native_artifacts import HOSTS, executable_host, check_library, libraries
 
+NATIVE_KIT = ("bindings/c/tessera.h", "bindings/c/hello.c", "bindings/python/tessera.py",
+              "bindings/python/tide.py", "docs/abi.md", "docs/python.md", "docs/python-ru.md")
 VERSION = "0.1.0"
 WINDOWS = "windows-x86_64"
 WASM = b"\0asm\x01\0\0\0"
@@ -118,7 +120,8 @@ def native_builds(directory, commit, version):
         check(manifest["cpu"] == cpu and isinstance(manifest["blood"], str) and manifest["blood"].startswith("blood "),
               f"{host} unexpected CPU or compiler")
         exe = "tessera.exe" if host == WINDOWS else "tessera"
-        names = [exe, "orbit.tessera", "preview.png"]
+        libs = libraries(host)
+        names = [exe, "orbit.tessera", "preview.png", *libs]
         checksums = manifest["sha256"]
         check(isinstance(checksums, dict), f"{host} invalid checksum list")
         if host == "linux-x86_64" or "engine.wasm" in checksums:
@@ -148,7 +151,11 @@ def native_builds(directory, commit, version):
         check(executable_host(binary) == host, f"{host} wrong executable type or architecture")
         markers = (b"Draw Tessera animations on the CPU", b"tessera frame", b"\0" + version.encode() + b"\0")
         check(all(marker in binary for marker in markers), f"{host} unexpected Tessera executable")
-        builds[host] = {exe: binary}
+        check_library(host, files[libs[0]])
+        if host == WINDOWS:
+            check(files["tessera.lib"].startswith(b"!<arch>\n") and b"tessera_open" in files["tessera.lib"],
+                  "Invalid Windows import library")
+        builds[host] = {exe: binary, **{"native/" + name: public(name, files[name]) for name in libs}}
     return builds
 
 
@@ -310,6 +317,8 @@ def first_steps(target, version, files):
         commands = f"    {command} help\n    {command} frame {DEMO} still.png --time 2"
         en = f"Optional CPU renderer • {platforms[target][0]}\nOpen {terminal} in the Tessera folder and try\n{commands}"
         ru = f"Рендер на процессоре • {platforms[target][1]}\nОткрой {terminal} в папке Tessera и попробуй\n{commands}"
+        en += "\nOpen native/python.md or native/abi.md to use the renderer inside a program."
+        ru += "\nКак использовать движок в коде — native/python-ru.md и native/abi.md."
     help_en = " Read docs/studio.md for more." if "docs/studio.md" in files else ""
     help_ru = " Подробнее в docs/studio-ru.md." if "docs/studio-ru.md" in files else ""
     text = f"""TESSERA   /   {version}   /   {target}                         Русский ниже
@@ -417,6 +426,10 @@ def package(directory, commit, version, output, root=ROOT):
     check(re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", version, re.ASCII), "Expected version MAJOR.MINOR.PATCH")
     shared = common_files(root)
     builds = native_builds(directory, commit, version)
+    kit = {"native/" + Path(name).name: public(name, read(root, name)) for name in NATIVE_KIT}
+    check(len(kit) == len(NATIVE_KIT), "Conflicting SDK filenames")
+    for native in builds.values():
+        native.update(kit)
     unlinked(output).parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         stage = Path(temp) / "dist"

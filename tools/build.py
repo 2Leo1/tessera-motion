@@ -146,13 +146,15 @@ def studio():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--skip-wasm',action='store_true',help='Use existing build/engine.wasm and build/library.wasm')
-    parser.add_argument('--native',action='store_true',help='Build the native renderer as well')
+    parser.add_argument('--native',action='store_true',help='Build the native CLI and embedding library too')
     args=parser.parse_args()
     OUT.mkdir(exist_ok=True)
     run([sys.executable,str(ROOT/'tools/catalog.py'),'--check'],cwd=ROOT)
     if args.native:
         cli = OUT/('tessera.exe' if os.name=='nt' else 'tessera')
         run(['blood','build','tessera.main','-o',str(cli)])
+        from shared_lib import build_library
+        build_library(OUT)
     if not args.skip_wasm:
         build_wasm()
     studio()

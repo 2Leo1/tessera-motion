@@ -1,4 +1,4 @@
-"""Build, test and package the native Tessera CLI on the current host with Python 3.12+."""
+"""Build, test and package the native Tessera CLI and library on the current host."""
 
 import argparse
 from decimal import Decimal
@@ -18,6 +18,8 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+
+from shared_lib import build_library
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -186,7 +188,7 @@ def build(args, tmp):
     still = out / "preview.png"
     run([exe, "example", scene, "--force"], env, tmp)
     run([exe, "frame", scene, still, "--scale", "0.5", "--time", "1.25", "--force"], env, tmp)
-    files = [exe, scene, still]
+    files = [exe, scene, still, *build_library(out, compiler=compiler, env=env, verify=True)]
     if args.wasm:
         wasm_env = env.copy()
         wasm_env.pop("BLOOD_CPU", None)
