@@ -1,0 +1,269 @@
+namespace atelier
+
+// HELIOTROPE
+// Run `blood run --offline` here. Open atelier.tessera in Studio.
+// Select Porcelain. In 3D drawing, try Diameter 0.095 and Undulation 0.35.
+// To change the glaze, switch Texture from Indigo to Lagoon or Persimmon.
+
+priv const GLAZE: str = "Indigo"
+priv const FLOOR: f32 = 416.0
+priv const RIBS: f32 = 30.0
+priv const DIAMETER: f32 = 0.196
+priv const UNDULATION: f32 = 0.17
+priv const TRAVEL: f32 = 101.0
+
+priv struct Glaze {
+    deep: str
+    body: str
+    light: str
+    edge: str
+}
+
+priv fn scene() -> tessera.Project fails { tessera.native.Invalid } {
+    let film = tessera.Project {
+        name: "Heliotrope", width: 1920, height: 1080, fps: 60, duration: 8.0,
+        background: "#0d132a", vignette: 0.44, grain: 0.085, bloom: 0.19,
+    }
+    finish(mut film, "Indigo", Glaze {
+        deep: "#0a183d", body: "#424889", light: "#e2f5fc", edge: "#f18424",
+    })?
+    finish(mut film, "Lagoon", Glaze {
+        deep: "#0c233c", body: "#2d827a", light: "#fffadc", edge: "#ee8f42",
+    })?
+    finish(mut film, "Persimmon", Glaze {
+        deep: "#3a0820", body: "#ce3520", light: "#ff914b", edge: "#ffeda9",
+    })?
+    finish(mut film, "Champagne", Glaze {
+        deep: "#4b251c", body: "#ce8245", light: "#ffd58a", edge: "#fff9d6",
+    })?
+    let brush = wash()?
+    studio(mut film, brush)?
+    film.assets.push(move brush)
+    sun(mut film)
+    shell(mut film, true)
+    shell(mut film, false)
+    film
+}
+
+// Each rate counts full turns of the film clock. Offset the centre, angle
+// and light by slightly different phases to keep the pauses alive.
+priv fn wave(mut l: tessera.Layer, field: str, amount: f32, phase: f32) {
+    l.bindings.push(tessera.Binding {field: field.clone(), source: "sine", amount, phase})
+}
+
+priv fn point(mut l: tessera.Layer, x: f32, y: f32, z: f32) {
+    l.profile.push(x)
+    l.profile.push(y)
+    l.profile.push(z)
+}
+
+priv fn drift(mut item: tessera.Layer, sign: f32) {
+    item.x += 9.0
+    item.y += if sign > 0.0 { -17.0 } else { 2.0*FLOOR+17.0 }
+    wave(mut item, "x", TRAVEL, 0.98)
+    wave(mut item, "y", 20.0*sign, 0.26)
+}
+
+// One continuous oval bent out of its plane. Every copy shares the same
+// depth buffer. Growth trims by arc length, so the ribs open at the tips.
+priv fn shell(mut film: tessera.Project, mirror: bool) {
+    let sign: f32 = if mirror { -1.0 } else { 1.0 }
+    let label = if mirror { "Reflection" } else { "Porcelain" }
+    let body = tessera.Layer {
+        id: label.clone(), name: label.clone(),
+        folder: "Shell", shape: "tube", profile_closed: true, material: "satin",
+        layout: "ring", radius: 223.0, count: RIBS, fan: 1.0, size: 451.0, sy: 0.48,
+        pipe: DIAMETER, ripple: UNDULATION, facets: 16.0, speed: 2.0,
+        rx: -11.0*sign, tilt: 26.0*sign, turn: -17.0, roll: -5.0*sign,
+        color: "#ffffff", end_color: "#fffdf6", palette: "pulse", turns: 2.0,
+        decal: GLAZE, shine: 0.45,
+    }
+    // In the mirror the profile, Y position and rotations about X and Z
+    // reverse. A simpler unpainted silhouette suffices on the smoked floor.
+    if mirror {
+        body.facets = 6.0
+        body.opacity = 0.25
+        body.shine = 0.26
+        body.color = "#f9e3dd"
+        body.end_color = "#b4bae1"
+        body.decal = ""
+    }
+    let steps = if mirror { 42u32 } else { 84u32 }
+    for i in 0..steps {
+        let (s,c) = (std.f32.TAU*i.to_f32()/steps.to_f32()).sin_cos()
+        point(mut body, -0.78*c, sign*s*(0.14+0.56*s), 0.69*s)
+    }
+    drift(mut body, sign)
+    wave(mut body, "rx", 28.0*sign, 0.78)
+    wave(mut body, "ry", 30.0, 0.09)
+    wave(mut body, "turn", 18.0, 0.75)
+    wave(mut body, "roll", 33.0*sign, 0.25)
+    wave(mut body, "tilt", 17.0*sign, 0.03)
+    wave(mut body, "radius", 36.0, 0.75)
+    wave(mut body, "sy", 0.21, 0.25)
+    wave(mut body, "size", 37.0, 0.25)
+    body.key("rz", 0.0, 16.0*sign.to_f64(), "linear")
+    body.key("rz", film.duration, -344.0*sign.to_f64(), "linear")
+    body.key("growth", 1.4, 1.0, "sine")
+    body.key("growth", 3.8, 0.47, "sine")
+    body.key("growth", 4.2, 0.47, "sine")
+    body.key("growth", 6.6, 1.0, "sine")
+    film.add(move body)
+}
+
+// Revolve the arc twice to hold the spinning ember in a clear glass bead.
+priv fn bead(name: str, color: str, diameter: f32) -> tessera.Layer {
+    let l = tessera.Layer {
+        name: name.clone(), shape: "lathe", material: "satin",
+        size: diameter, facets: 32.0, color: color.clone(), shine: 1.53,
+    }
+    for i in 0..43u32 {
+        let (s,c) = (std.f32.PI*i.to_f32()/42.0).sin_cos()
+        point(mut l, s.max(0.0), -c, 0.0)
+    }
+    l
+}
+
+priv fn sun(mut film: tessera.Project) {
+    let aura = spot("Halo", "#ae4323", 0.0, 0.0, 668.0, 625.0, 0.61)
+    let ember = bead("Ember", "#fb5835", 143.0)
+    ember.decal = "Persimmon"
+    ember.rz = -10.0
+    ember.rx = -10.0
+    wave(mut ember, "rz", 44.0, 0.68)
+    wave(mut ember, "rx", 28.0, 0.32)
+    let glass = bead("Glass", "#ffad79", 188.0)
+    glass.material = "glass"
+    glass.shine = 1.42
+    glass.opacity = 0.72
+    let glow = spot("Bounce", "#fb6419", 12.0, 12.0, 300.0, 235.0, 0.105)
+    glow.blend = "screen"
+    let base = film.layers.len()
+    film.add(move aura)
+    film.add(move ember)
+    film.add(move glass)
+    film.add(move glow)
+    for i in base..film.layers.len() {
+        film.layers[i].folder = "Sun"
+        drift(mut film.layers[i], 1.0)
+    }
+}
+
+// Small in-memory paintings keep the project independent of external files.
+priv fn paint(id: str, move art: tessera.Project) -> tessera.Asset
+    fails { tessera.native.Invalid } {
+    let r = tessera.native.init(move art, tessera.native.Options {samples: 2})?
+    if !tessera.native.draw(mut r, 0.0) {
+        fail tessera.native.Invalid {message: "Could not render $id"}
+    }
+    let pixels = std.enc.base64_str(tessera.native.png(r), .Standard)
+    tessera.Asset {
+        id: id.clone(), name: id.clone(), kind: "image", data: "data:image/png;base64,$pixels",
+    }
+}
+
+priv fn wash() -> tessera.Asset fails { tessera.native.Invalid } {
+    let soft = tessera.Project {width: 128, height: 128, transparent: true}
+    for i in 1..128u32 {
+        let d = 128.0-i.to_f32()
+        soft.add(tessera.Layer {size: d, color: "#ffffff", opacity: 0.052*(1.0-d/128.0)})
+    }
+    paint("Falloff", move soft)?
+}
+
+priv fn spot(name: str, color: str, x: f32, y: f32, w: f32, h: f32, opacity: f32) -> tessera.Layer {
+    tessera.Layer {
+        name: name.clone(), folder: "Studio", shape: "image", asset: "Falloff",
+        size: w, sy: h/w, x, y, color: color.clone(), opacity,
+    }
+}
+
+// Paint the two ends of the light change at 1/15 resolution. The dark
+// and light backgrounds share one soft brush. Only the mix is animated.
+priv fn paper(mut film: tessera.Project, brush: tessera.Asset, name: str, light: f32)
+    fails { tessera.native.Invalid } {
+    let card = tessera.Project {width: 128, height: 72, background: film.background.clone()}
+    card.assets.push(tessera.Asset {
+        id: brush.id.clone(), name: brush.name.clone(), kind: "image", data: brush.data.clone(),
+    })
+    card.add(spot("Sky", "#365576", -309.0, -245.0, 2773.0, 1802.0, 0.73))
+    let edge = spot("Edge", "#3b93ac", 830.0, -36.0, 1824.0, 1550.0, 0.19)
+    edge.blend = "screen"
+    card.add(move edge)
+    card.add(spot("Daybreak", "#fff9da", 370.0, -22.0, 3130.0, 2160.0, 0.48+0.44*light))
+    let sky = spot("Skylight", "#75d1de", -720.0, -214.0, 1560.0, 857.0, 0.24)
+    sky.blend = "screen"
+    card.add(move sky)
+    card.add(spot("Window", "#fffef8", -483.0, -245.0, 2280.0, 1593.0, 0.28+0.27*light))
+    card.add(spot("Horizon", "#efbeac", -174.0, 180.0, 4220.0, 979.0, 0.29+0.19*light))
+    card.add(spot("Dawn", "#ff9f3c", 70.0, -12.0, 1481.0, 1209.0, 0.28+0.19*light))
+    card.add(spot("Cove", "#16345f", -410.0, 355.0, 2120.0, 460.0, 0.28-0.18*light))
+    card.add(spot("Sea", "#e59f6b", 68.0, 453.0, 2843.0, 532.0, 0.43+0.13*light))
+    for l in mut card.layers {
+        l.x /= 15.0
+        l.y /= 15.0
+        l.size /= 15.0
+    }
+    film.assets.push(paint(name, move card)?)
+    let layer = tessera.Layer {
+        name: name.clone(), folder: "Studio", shape: "image", asset: name.clone(),
+        size: 1920.0, sy: 0.5625, color: "#ffffff",
+    }
+    if light > 0.0 { layer.sweep("opacity", 0.0, film.duration, 0.0, 1.0) }
+    film.add(move layer)
+}
+
+priv fn studio(mut film: tessera.Project, brush: tessera.Asset) fails { tessera.native.Invalid } {
+    paper(mut film, brush, "Night", -1.0)?
+    paper(mut film, brush, "Morning", 1.0)?
+    let floor = spot("Pool", "#ff852f", 43.0, 433.0, 1584.0, 128.0, 0.22)
+    floor.blend = "screen"
+    wave(mut floor, "opacity", 0.21, 0.76)
+    film.add(move floor)
+    let light = spot("Glint", "#ffa037", 15.0, 503.0, 1075.0, 92.0, 0.25)
+    light.blend = "add"
+    wave(mut light, "opacity", 0.25, 0.71)
+    film.add(move light)
+    let shadow = spot("Shadow", "#040318", 48.0, FLOOR, 1270.0, 112.0, 0.53)
+    wave(mut shadow, "sx", 0.21, 0.31)
+    wave(mut shadow, "opacity", 0.13, 0.21)
+    wave(mut shadow, "x", TRAVEL, 0.98)
+    film.add(move shadow)
+}
+
+// A column of narrow stripes becomes a gradient along the UV length of
+// each rib. The two stripes are the gilding at the bend in the porcelain.
+priv fn ribbon(mut t: tessera.Project, from: str, to: str, y0: f32, y1: f32) {
+    t.add(tessera.Layer {
+        shape: "rect", size: 32.0, sy: 1.0/32.0,
+        layout: "line", count: y1-y0, radius: (y1-y0-1.0)*0.5,
+        rz: 90.0, roll: -90.0, y: (y1+y0)*0.5-192.0,
+        color: from.clone(), end_color: to.clone(),
+    })
+}
+
+priv fn finish(mut film: tessera.Project, name: str, g: Glaze)
+    fails { tessera.native.Invalid } {
+    let t = tessera.Project {width: 32, height: 384, background: g.deep.clone()}
+    ribbon(mut t, g.deep, g.body, 0.0, 94.0)
+    ribbon(mut t, g.body, g.light, 94.0, 155.0)
+    ribbon(mut t, g.light, g.light, 155.0, 180.0)
+    ribbon(mut t, g.edge, g.edge, 180.0, 182.0)
+    ribbon(mut t, g.light, g.light, 182.0, 185.0)
+    ribbon(mut t, g.edge, "#fff5cc", 185.0, 190.0)
+    ribbon(mut t, "#fff5cc", g.edge, 190.0, 198.0)
+    ribbon(mut t, g.deep, g.body, 198.0, 199.0)
+    ribbon(mut t, g.light, g.body, 199.0, 274.0)
+    ribbon(mut t, g.body, g.deep, 274.0, 384.0)
+    film.assets.push(paint(name, move t)?)
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let film = scene() catch {
+        tessera.native.Invalid {message, ..} => {
+            std.sys.Stdio.eprintln("Could not build the sculpture. $message")
+            return 2
+        },
+    }
+    film.save_cli("atelier.tessera")
+}

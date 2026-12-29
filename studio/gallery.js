@@ -1,5 +1,6 @@
 function gallery(insert=null){
   const kind={
+    'Heliotrope':tr('drawing3d'),
     'Cat & Clockwork':tr('timeBrush'),
     'Kingfisher':tr('warpTitle'),
     'Golden current':tr('contactTitle'),
@@ -8,6 +9,8 @@ function gallery(insert=null){
     'Signal mono':L('3D type','3D-текст'),'Deep listening':L('Interactive','Курсор'),'Aeolian engine':tr('physics'),'Snow line':L('Mask','Маска'),'Moon jelly':L('Instrument','Инструмент')
   };
   const hints={
+    'Heliotrope':L('Porcelain · Try Diameter 0.095 and Undulation 0.35. Choose another glaze under Color & light → Texture.',
+      'Porcelain · Поставь «Диаметр» на 0,095, «Волнение» на 0,35. В «Цвет и свет» → «Текстура» есть другие глазури.'),
     'Cat & Clockwork':L('Press W to repaint the footlights. Reduce the throw to 45 px for a gentler wave.',
       'Нажми W и нарисуй другую волну огней рампы. Уменьши размах до 45 пкс для плавного движения.'),
     'Kingfisher':L('Open Motion pins → Animate picture, then move an arrow on either wing.',
@@ -34,6 +37,7 @@ function gallery(insert=null){
   // Land directly on an editable layer instead of the last decorative mark.
   const lesson={
     'Golden current':['Gilding','contactTitle','contact_time'],
+    'Heliotrope':['Porcelain','drawing3d','pipe'],
     'Cat & Clockwork':['Footlights','timeBrush','trace_lift'],
     'Kingfisher':['Wingbeat','warpTitle','warpEditor'],
     'Undercurrent':['Crest','motion','speed'],
@@ -49,7 +53,7 @@ function gallery(insert=null){
     'Deep listening':['Corona','geometry','size']
   };
   const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
-  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Cat & Clockwork'?.275:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Heliotrope'?.4:raw.name==='Cat & Clockwork'?.275:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
     caption:insert?L('Adds a new clip after the selection.','Новый клип появится после выделенного.'):null,
     activate:async (_,i)=>{
       const project=LIBRARY[i];

@@ -1,0 +1,5 @@
+Package {
+    name: "atelier"
+    entry: "atelier.main"
+    deps: [Dep { name: "tessera" }]
+}
