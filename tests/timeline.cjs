@@ -91,12 +91,14 @@ async function test(name){
       return {ms:Math.round(performance.now()-start),n};
     });
     assert.ok(stats.n>1&&stats.n<300,JSON.stringify(stats));
+    await p.locator('[data-go=scenes]:visible').first().focus();
     await p.keyboard.press(']');
     await p.keyboard.press(']');
     await p.keyboard.press(']');
     await p.keyboard.press('[');
     assert.equal(await q('.key.chosen').getAttribute('data-keyindex'),'1');
     assert.match(await q('#clock').getAttribute('title'),/0\.002/);
+    assert.ok(await p.evaluate(()=>document.activeElement?.matches('.key.chosen')));
     await p.keyboard.press('Enter');
     assert.equal(await q('#key-time').inputValue(),'0.002');
     await p.keyboard.press('Escape');

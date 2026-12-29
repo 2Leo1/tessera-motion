@@ -299,6 +299,7 @@ function stepKey(dir){
   jump(frameFor(next.time),true,true);
   arrange();
   revealLayer();
+  el('bars').querySelector('.track.active .key.chosen')?.focus({preventScroll:true});
 }
 function revealLayer(){
   const row=el('bars').querySelector('.track.active');

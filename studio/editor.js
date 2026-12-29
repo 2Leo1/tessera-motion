@@ -88,7 +88,7 @@ function translate() {
   playButton();
 }
 function updateDirty() {
-  dirty=rev!==knownClean;
+  dirty=rev!==knownClean || !!batch?.inputPending;
   topState();
 }
 function stash(force=false) {
@@ -101,9 +101,18 @@ function stash(force=false) {
       'Сохрани проект в файл. Для черновика мало места или хранилище недоступно.'),5000);
   }
 }
-function queueDraft(){
+function queueDraft(force=false){
   clearTimeout(saveTimer);
-  if (dirty) saveTimer=setTimeout(stash,850);
+  if (dirty||force) saveTimer=setTimeout(()=>stash(force),700);
+}
+// Text, number and scrub inputs may remain focused until the page closes.
+// Persist the current model after a quiet interval, keeping one undo record
+// for the whole gesture. An input may be the first change in a saved file.
+function pendingInput(){
+  if(!batch||busy)return;
+  batch.inputPending=true;
+  if(!dirty)updateDirty();
+  queueDraft();
 }
 // The large immutable payloads of assets, drawings and envelopes are shared
 // by snapshots. Dragging a slider records a single edit and no image copies.
@@ -149,7 +158,10 @@ function commit() {
   if (!batch) return;
   const old=batch;
   batch=null;
-  if (!changed(old,snapshot())) return;
+  if (!changed(old,snapshot())) {
+    if(old.inputPending){updateDirty();queueDraft(true);}
+    return;
+  }
   rememberState(previous,old);
   future.length=0;
   rev=++revisionCount;
@@ -187,6 +199,8 @@ async function restore(s) {
     if ((track?.buffer || null)!==s.sound) setAudio(s.sound,s.soundName);
     selectedKey=null;
     updateDirty();
+    // Undoing back to the saved revision must replace a newer stale draft.
+    if(!dirty)stash(true);
     queueDraft();
     refresh();
   } finally { busy=false; }

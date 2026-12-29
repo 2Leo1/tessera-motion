@@ -181,6 +181,7 @@ document.addEventListener('keydown',e=>{
     if(l){
       const i=clamp(scene.layers.indexOf(l)+(key==='arrowup'?1:-1),0,scene.layers.length-1);
       select(scene.layers[i].id);revealLayer();
+      el('bars').querySelector('.track.active .name')?.focus({preventScroll:true});
     }
     return;
   }
@@ -223,6 +224,8 @@ document.addEventListener('keydown',e=>{
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });
 document.addEventListener('keyup',e=>{if(e.code==='Space')spaceHeld=false;});
+// This listener runs after the property and modifier input handlers.
+panel.addEventListener('input',pendingInput);
 let returnFromHidden=false;
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){returnFromHidden=playing;pause();stash();}
@@ -230,8 +233,10 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',()=>stash());
 window.addEventListener('beforeunload',event=>{
-  if(!dirty || location.hash.includes('test'))return;
-  stash();event.preventDefault();event.returnValue='';
+  if(!dirty)return;
+  stash();
+  if(location.hash.includes('test'))return;
+  event.preventDefault();event.returnValue='';
 });
 function observe() {
   let prev=0;
