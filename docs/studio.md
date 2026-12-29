@@ -4,6 +4,12 @@
 
 Download [Tessera.html](../portable/Tessera.html) and open it in a browser. Studio works offline. If the menus are in Russian, choose **Tessera → English**. On a small screen, tap **Properties** for the selected layer’s controls.
 
+You can also start with your own picture. Choose **Layer → Animate a new image…**, pick a file and drag an arrow across the detail you want to move. The [kingfisher exercise](pins.md) shows how to move a wing while holding the head still.
+
+## Position objects on the canvas
+
+Press <kbd>E</kbd> and select an object. Drag any corner to scale, the circular arrow to rotate, the cube to tilt in 3D or the center pin to move. Mint guides align edges and centers. Hold <kbd>Ctrl</kbd> or <kbd>⌘</kbd> to bypass snapping. <kbd>Shift</kbd> locks the drag axis or turns in 15° steps. Arrow keys nudge by one pixel, or ten with Shift. For precise placement try the seven alignment buttons in **Transform**. Press <kbd>V</kbd> to hide the handles.
+
 ## Make a scene your own
 
 1. Click **Scenes → China blue**. Click the **Porcelain** layer in the timeline.

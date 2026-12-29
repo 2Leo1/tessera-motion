@@ -1,11 +1,14 @@
 function gallery(insert=null){
   const kind={
+    'Kingfisher':tr('warpTitle'),
     'Golden current':tr('contactTitle'),
     'Solar silk':L('Particles','Частицы'),'China blue':'3D','Undercurrent':tr('newShader'),
     'Synapse':tr('links'),'Cathode':L('Type','Текст'),'Shift register':'2D','Pollen press':'2D',
     'Signal mono':L('3D type','3D-текст'),'Deep listening':L('Interactive','Курсор'),'Aeolian engine':tr('physics'),'Snow line':L('Mask','Маска'),'Moon jelly':L('Instrument','Инструмент')
   };
   const hints={
+    'Kingfisher':L('Open Motion pins → Animate picture, then move an arrow on either wing.',
+      'Открой «Точки движения» → «Оживить картинку» и передвинь стрелку на крыле.'),
     'Golden current':L('Select a water layer and adjust Contact trail to change the koi’s wake.',
       'Выбери слой воды. В «Следе влияния» можно изменить шлейф за рыбой.'),
     'China blue':L('Porcelain · Try 12 copies in Geometry.','Porcelain · Измени число копий на 12.'),
@@ -74,7 +77,7 @@ function newItem(type) {
 function layerMenu(target) {
   const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newParticles','spark'],['newLab','orbit'],['newContact','spark'],['newLines','line'],
     ...(selected()&&!selected().locked&&selected().shape!=='camera'?[['mattes','layers']]:[]),
-    ['newShader','shader'],['newFilter','layers'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newSvg','path'],['newMesh','stack']];
+    ['newShader','shader'],['newFilter','layers'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newPins','pins'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
 }
 function layerOptions(target) {
