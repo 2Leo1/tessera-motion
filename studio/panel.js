@@ -4,7 +4,7 @@ const manualMorph=new Set();
 const ranges={x:[-960,960],y:[-540,540],z:[-1200,1200],size:[0,520],scale:[0,3],sx:[.01,5],sy:[.01,5],sz:[.01,5],
   arc_y:[-.6,.6],arc_z:[-.8,.8],radius:[0,960],count:[1,480],turns:[.1,12],speed:[-4,4],amount:[-2,2],spin:[-4,4],twist:[-8,8],
   phase:[0,1],shift:[-3,3],hue:[-180,180],stroke:[0,18],echoes:[0,12],shutter:[0,1.5],skip:[1,48],
-  trace_span:[0,5],trace_length:[.01,3],trace_lift:[-480,480],
+  nib:[.001,.25],trace_span:[0,5],trace_length:[.01,3],trace_lift:[-480,480],
   contact_radius:[1,720],focus_x:[-960,960],focus_y:[-540,540],reach:[1,1200],magnet:[-1,1],p1:[0,1],p2:[0,1],p3:[0,1],p4:[0,1]};
 for(const k of ['rx','ry','rz','tilt','turn','roll'])ranges[k]=[-180,180];
 function group(id,content,all=false) {
@@ -26,7 +26,7 @@ function choices(group,value,array=C[group]) {
 function field(name,title=name,glyph='') {
   const l=selected(),g=C.selectors[name];
   let values=C[g];
-  if (name==='shape') values=values.filter(v=>!['image','mesh','solid','camera'].includes(v)||v===l.shape);
+  if (name==='shape') values=values.filter(v=>!['image','mesh','solid','sketch','camera'].includes(v)||v===l.shape);
   const none=name==='target' && l.morph==='manual' && !l.mix && (l.target===l.layout || !manualMorph.has(l.id)) && !l.keys.some(k=>k.field==='mix');
   const ops=(name==='target'?option('',tr('none'),none):'')+choices(g,none?'':l[name],values);
   return row(title,dropdown('data-pick="'+name+'"',ops,tr(title),glyph),'',name);
@@ -35,6 +35,7 @@ function rangeFor(k,value) {
   const [,low,high]=C.controls[k];
   let [a,b]=ranges[k] || [low,high];
   if (k==='trace_start')b=scene.duration;
+  if(k==='pose')b=Math.max(2,selected()?.cels.length+(selected()?.loop_cels?1:0)||2);
   if (k==='count') b=value>8192?65536:value>2048?16384:value>480?4096:480;
   return [Math.max(low,Math.min(a,value)),Math.min(high,Math.max(b,value))];
 }
@@ -182,6 +183,7 @@ function inspect() {
       btn('collapse','close')+'</div>'+
       start('pen','pen',L('Fly a comet','Запустить комету'),L('Draw its flight path on the canvas.','Нарисуй путь на холсте.'))+
       start('newType','text',L('Animate a title','Оживить надпись'),L('Type a few words and pick an entrance.','Введи текст и выбери эффект.'))+
+      start('newInk','nib',L('Animate a drawing','Оживить рисунок'),L('Draw two poses and blend them.','Нарисуй две позы и соедини их.'))+
       start('newDrawing','cube3d',L('Draw in 3D','Рисовать в 3D'),L('Turn a stroke into a sculpture.','Преврати линию в объём.'))+
       command('timeBrush','timeBrush',L('Paint a wave','Нарисовать волну'))+
       command('newParticles','spark')+command('new3d','box')+
@@ -211,6 +213,8 @@ function inspect() {
     group('stack',stackList(l)),group('bindingTitle',bindingList(l)),group('timing',timingRows(l)),group('fx',fxControls(),true)
   ]:[
     group('geometry',geometry+(exportableMesh(l)&&!['tube','lathe','solid'].includes(l.shape)?command('exportMesh','download'):'')+sharedControls(l)),
+    l.shape==='sketch'?group('inkTitle',command('editInk','nib',tr('editInk')+' · '+l.cels.length)+
+      (l.cels.length>1?slider('pose'):'')+sliders('nib','pointed','growth')):'',
     ['lathe','tube','solid'].includes(l.shape)?group('drawing3d',command('editDrawing','pen')+
       (l.shape==='tube'?slider('pipe')+(l.profile.length>=9?row('profile_closed','<input type="checkbox" aria-label="'+
         tr('profile_closed')+'" data-meta="profile_closed" '+(l.profile_closed?'checked':'')+'>'):''):'')+
@@ -231,7 +235,7 @@ function inspect() {
     group('links',field('links')+sliders('stroke','skip','reveal','bevel')),
     group('advanced',sliders('turns','flatness','depth','scatter','phase','spread','pulse','taper','mix')+
       row('Seed','<input type="number" class="value full" data-meta="seed" min="0" max="4294967295" aria-label="Seed" value="'+l.seed+'">')),
-    group('pose',sliders('sx','sy','sz','tilt','turn','roll','spin','fan','twist')),
+    group('instancePose',sliders('sx','sy','sz','tilt','turn','roll','spin','fan','twist')),
     group('trailTitle',row('loop','<label class="screen-check"><input type="checkbox" data-meta="wrap_trails" '+(l.wrap_trails?'checked':'')+'>'+
       esc(L('Wrap trails','Замкнуть следы'))+'</label>')+sliders('shutter','falloff','magnet','reach','focus_x','focus_y')),
     group('path',command('pen','pen',tr('draw'))+command('sculpt','spark')+

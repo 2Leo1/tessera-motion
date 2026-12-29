@@ -99,7 +99,7 @@
       this.eventTime = NaN;
       this.audioAt = chunk(4*scene.analyzer.length);
       this.cuesAt = chunk(8*scene.cues.length);
-      let capacity = 1, needLinks = false;
+      let capacity = 1, needLinks = false, meshFloats=8*limit;
       const records = [];
       let lastSpace=0,depthGroup=0;
       for (const layer of scene.layers) {
@@ -112,6 +112,10 @@
           profile:chunk(4*layer.profile.length), profileLen:layer.profile.length, profileData:layer.profile,
           trace:chunk(4*layer.trace.length), traceLen:layer.trace.length, traceData:layer.trace,
           path2:chunk(4*layer.path2.length), points2:layer.path2.length, mods:chunk(16*12*4), modLen:mods.length, parent:null};
+        if(layer.shape==='sketch'){
+          row.drawing=T.sketchPack(this.e,layer.cels,chunk);
+          meshFloats=Math.max(meshFloats,row.drawing.capacity);
+        }
         this.byId.set(layer.id,row);
         if (layer.shape==='camera') this.cameras.unshift(row);
         records.push({row,tracks,mods});
@@ -125,7 +129,8 @@
       this.capacity = capacity;
       this.dstAt = chunk(capacity*inst*4);
       this.linksAt = chunk(needLinks ? 2*capacity*inst*4 : 0);
-      this.meshAt = chunk(8*limit*4);
+      this.meshFloats=meshFloats;
+      this.meshAt = chunk(4*meshFloats);
       this.extra = extra;
       this.scratch = chunk(extra);
       if (this.bytes < offset) {
@@ -150,6 +155,7 @@
         this.f32.set(layer.path,row.path/4);
         this.f32.set(layer.trace,row.trace/4);
         this.f32.set(layer.profile,row.profile/4);
+        if(row.drawing)T.writeSketch(this.f32,row.drawing);
         this.f32.set(mods,row.mods/4);
         this.f32.set(layer.path2,row.path2/4);
       }
@@ -184,6 +190,7 @@
           row.run.key !== runKey(layer) || row.space!==shareSpace(layer) ||
           row.brush !== this.byId.get(layer.contact) ||
           row.mask !== this.byId.get(layer.matte) || row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
+          (layer.shape==='sketch'?row.drawing?.data!==layer.cels:!!row.drawing) ||
           row.profileLen!==layer.profile.length || row.profileData!==layer.profile ||
           layer.path2.length !== row.points2 || row.traceData !== layer.trace || row.traceLen !== layer.trace.length ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {

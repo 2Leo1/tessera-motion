@@ -1,0 +1,88 @@
+dialog.wide.ipad-dialog{
+  --drawing:min(620px,max(368px,calc(96dvh - 301px)));
+  width:min(96vw,calc(var(--drawing) + 282px));max-height:96dvh;
+  padding:13px 17px 0;
+}
+.ipad-dialog [hidden]{display:none!important}
+.ipad-tools,.ipad-footer,.ipad-colours,.ipad-transport,.ipad-list,.ipad-actions,.ipad-studies>div,#ipad-strip{
+  display:flex;align-items:center;min-width:0;gap:6px
+}
+.ipad-tools{margin:8px 0 11px;padding:7px 0;border-block:1px solid var(--line);gap:4px}
+.ipad-tools button{padding:0 10px;font-weight:510}
+.ipad-work{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:16px;align-items:start}
+.ipad-left{min-width:0}
+.ipad-bed{position:relative;overflow:hidden;border-radius:8px;background:#101218;box-shadow:0 0 0 1px #ffffff12}
+#ipad-draw{aspect-ratio:1;width:100%;height:auto;display:block;touch-action:none;cursor:crosshair}
+#ipad-touch{pointer-events:none;position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+ border:1px solid #fff9;box-shadow:0 0 0 1px #0005,inset 0 0 0 1px #0005}
+#ipad-prompt{position:absolute;left:8%;width:84%;top:50%;transform:translateY(-50%);
+  pointer-events:none;font-size:14px;text-align:center;color:#b5bac6}
+#ipad-prompt.light-paper{color:#484354}
+.ipad-transport{margin:5px 0;gap:11px}
+#ipad-seek{flex:1}
+#ipad-return{position:absolute;right:9px;top:9px;min-height:26px;padding:0 10px;font-size:12px;
+  color:var(--text);background:#292c32df;border:1px solid #fff3;backdrop-filter:blur(4px)}
+#ipad-return:hover{color:var(--amber)}
+#ipad-strip .ipad-cel.here{box-shadow:inset 0 0 0 2px var(--amber)}
+#ipad-strip.playing .ipad-cel:not(.here){box-shadow:inset 0 0 0 1px var(--line)}
+#ipad-strip.playing .ipad-cel:not(.here) span{color:#d1d1d5;background:#1f2126cb}
+#ipad-strip.playing .ipad-cel.here span{color:#100e0b;background:var(--amber)}
+#ipad-play{border-radius:100%;background:var(--field);color:var(--text);min-width:29px;min-height:29px}
+#ipad-time{min-width:58px;font-size:12px;color:var(--soft);text-align:right}
+.ipad-actions{margin-top:5px}
+.ipad-actions button{font-size:12px;padding:0 5px}
+.ipad-actions button svg,.ipad-options>.ipad-block>span{color:var(--dim)}
+.ipad-list{gap:8px}
+#ipad-strip{flex:1;padding:2px 1px;overflow-x:auto;scrollbar-width:thin}
+#ipad-strip .ipad-cel,#ipad-add{
+  box-sizing:border-box;min-width:51px;height:51px;padding:0;position:relative;overflow:hidden;
+  box-shadow:inset 0 0 0 1px var(--line)
+}
+#ipad-strip .ipad-cel{background:var(--ip-paper)}
+.ipad-cel span{position:absolute;left:2px;bottom:2px;color:#d1d1d5;background:#1f2126cb;padding:0 4px;border-radius:3px;font:10px/14px var(--mono)}
+.ipad-cel canvas{width:50px;height:50px}
+#ipad-strip .ipad-cel[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--amber)}
+.ipad-cel[aria-pressed=true] span{color:#100e0b;background:var(--amber)}
+#ipad-add{min-width:38px}
+.ipad-block{display:grid;gap:14px;padding:16px 0;border-top:1px solid var(--line);color:var(--soft)}
+.ipad-block:first-child{padding-top:2px;border:0}
+.ipad-block:last-child{padding-bottom:3px}
+.ipad-colours{justify-content:space-between}
+.ipad-colours input[type=color]{width:34px;height:27px}
+.ipad-colours button{background:var(--colour);min-width:21px;min-height:21px;width:21px;height:21px;border-radius:50%;padding:0;box-shadow:inset 0 0 0 1px #fff3}
+.ipad-colours button:hover:not(:disabled){background:var(--colour);outline:2px solid #fffa;outline-offset:2px}
+.ipad-prop,.ipad-select{font-size:12px;display:grid;gap:5px;align-items:center}
+.ipad-select{grid-template-columns:minmax(37px,max-content) minmax(0,1fr);gap:10px}
+.ipad-select select{width:100%;min-width:0;background:var(--field);font-size:12px;text-overflow:ellipsis}
+.ipad-prop{grid-template-columns:1fr auto}
+.ipad-prop input{grid-column:1/-1}
+.ipad-prop output{font:12px var(--mono);color:var(--text)}
+.ipad-options .check{font-size:12px}
+#ipad-hint{margin:0;color:var(--dim);font-size:12px;line-height:1.55;min-height:3em}
+.ipad-studies{font-size:12px;gap:9px}
+.ipad-studies button{min-width:0;width:33.33%;font-size:11px;background:var(--field);display:grid;justify-items:center;gap:5px;padding:5px 2px}
+.ipad-studies canvas{width:42px}
+.ipad-footer{position:sticky;bottom:0;padding:10px 0;background:var(--panel);border-top:1px solid var(--line);gap:8px;z-index:1}
+#ipad-info{font-size:12px;color:var(--soft)}
+#ipad-info.bad{color:#ffbcab}
+@media(max-height:814px) and (min-width:681px){
+  .ipad-block{padding:11px 0;gap:9px}
+  .ipad-tools{margin:4px 0 9px;padding:4px 0}
+  .ipad-footer{padding:6px 0}
+}
+@media(max-width:680px){
+  dialog.wide.ipad-dialog{width:min(490px,97vw);padding:10px 12px 0;min-width:min(320px,97vw)}
+  .ipad-work{grid-template-columns:1fr;gap:6px}
+  .ipad-tools{gap:2px}
+  .ipad-tools .divider,.ipad-tools button span{display:none}
+  .ipad-tools button{padding:0 7px;min-width:29px}
+  .ipad-actions button{font-size:11px;gap:4px}
+  .ipad-brush{grid-template-columns:1fr 1fr;gap:12px}
+  .ipad-brush .ipad-colours,.ipad-brush #ipad-row-radius,.ipad-brush #ipad-row-smooth{grid-column:1/-1}
+  .ipad-colours{justify-content:center;gap:13px}
+  .ipad-block{gap:10px;padding:10px 0}
+  .ipad-studies button{padding:6px 0}
+  #ipad-info{font-size:11px}
+  .ipad-footer{gap:4px;padding-block:8px}
+  .ipad-footer button{font-size:12px;padding-inline:8px}
+}

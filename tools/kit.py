@@ -15,7 +15,7 @@ FOLDER = "Tessera-Developer-Kit"
 # Other workspace members can be personal projects. Publish only the reviewed demos.
 DEMOS = ("atelier", "automata", "frames", "hello", "orrery", "reel")
 MODULES = """scene collections budget motion obj assets gpu engine drawing trace svg
-             profile type typography sequence cuts movie""".split()
+             profile sketch type typography sequence cuts movie""".split()
 PRIVATE = re.compile(
     rb"[/\\](?:Users|home|root|Volumes|private|tmp|\.ssh|\.codex|\.studio|\.git)[/\\]|/var/folders/"
     rb"|\bAKIA[A-Z0-9]{16}\b|\bsk-[a-z0-9_-]{20,}|\b[a-z0-9._%+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b"

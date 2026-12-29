@@ -228,6 +228,7 @@
     }
     if (shape === 21) return assets.vertices(layer.asset);
     if (shape === 26) return assets.solids.get(layer.id)?.mesh;
+    if (shape === 27) return T.sketchGeometry(motion,layer);
     if (shape === 23) return T.animateType(motion,assets.title(layer),values);
     if (shape===24 || shape===25) {
       const row=motion.byId.get(layer.id);

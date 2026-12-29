@@ -69,6 +69,21 @@ scenes.push(volume({shape:'solid',contours,extrusion:.37,motion:'turntable',opac
   volume({shape:'solid',contours,extrusion:1.26,motion:'breathe',ry:19,rx:-6},1.79),
   volume({shape:'tube',motion:'drawOn',pipe:.23},.91),
   volume({shape:'lathe',motion:'drawOn',speed:-2.0},.17));
+const drawings=[
+  {strokes:[[-.65,-.61,.3,.2,-.55,.7,.92,.44,.95],[-.9,.45,.75,.2,.7,.28],[.77,-.67,1]]},
+  {strokes:[[.42,-.39,.9,-.66,-.2,.8,-.81,.96,.6],[.74,.61,.8,.42,.71,.67]]},
+  {strokes:[[-.8,-.8,.7,0,-.8,1,.75,-.12,.92,.71,.7,1,-.8,-.8,.7]]}
+];
+const sketch={shape:'sketch',cels:drawings,nib:.16,pointed:.46,material:'flat',rx:0,ry:0};
+const drawn=volume({...sketch,enabled:false,pose:1.75});
+drawn[0].layers.push({id:'cut',shape:'rect',size:196,color:'#56c3ad',matte:'volume'});
+const inkStart=scenes.length;
+scenes.push(volume(sketch),volume({...sketch,pose:1.35}),volume({...sketch,pose:1.35,hold_cels:true}),
+  volume({...sketch,pose:3.37,loop_cels:true,match_strokes:false,rz:14,opacity:.67}),
+  volume({...sketch,pose:2.33,ry:19,rx:-28,material:'satin',opacity:.8,echoes:3,shutter:.65},.52),
+  volume({...sketch,pose:3,motion:'drawOn',pointed:.9},.73),volume({...sketch,growth:0}),
+  volume({...sketch,material:'chrome',keys:[{time:0,value:1,field:'pose'},{time:4,value:3,field:'pose'}]},2.67),
+  drawn);
 const decode=buf=>PNG.sync.read(buf).data;
 function err(a,b){
   assert.equal(a.length,b.length);
@@ -87,7 +102,13 @@ const refs=scenes.map(([scene,time],i)=>{
   fs.writeFileSync(src,JSON.stringify(scene));
   return decode(execFileSync(cli,['frame',src,'-','--time',String(time)]));
 });
-for(let i=volumeStart;i<refs.length;i++)assert.ok(refs[i].some((v,j)=>j%4===3&&v>0),'volume frame '+i+' rendered nothing');
+for(let i=volumeStart;i<refs.length;i++){
+  const drawn=refs[i].some((v,j)=>j%4===3&&v>0);
+  assert.equal(drawn,i!==inkStart+6,'unexpected alpha coverage in geometry frame '+i);
+}
+assert.deepEqual(refs[inkStart],refs[inkStart+2],'held cel must remain stationary');
+assert(err(refs[inkStart],refs[inkStart+1]).mean>1,'pose must change visible ink');
+assert(refs.at(-1).some((v,i)=>i%4===3&&v),'ink remains a live matte');
 assert.ok(refs[0].some((v,i)=>i%4===3&&v>0&&v<255),'test needs partial alpha');
 assert.ok(refs.slice(1,6).every(b=>err(refs[0],b).mean>.1),'each response must affect the native scene');
 assert.ok(refs.slice(traceStart+1,pictureStart).every(b=>err(refs[traceStart],b).mean>.1),
@@ -165,7 +186,7 @@ async function check(browser){
     const [download]=await Promise.all([p.waitForEvent('download'),p.click('#form button[type=submit]')]);
     assert.ok(err(refs[0],decode(fs.readFileSync(await download.path()))).largest<=1.5);
     assert.deepEqual(faults,[]);
-    console.log('PASS',browser,'software PNG workflow, six transparent transitions, time brush, motion pins and 3D drawings');
+    console.log('PASS',browser,'software PNG workflow, six transparent transitions, time brush, motion pins, 3D drawings and ink');
   }finally{await b.close();}
 }
 (async()=>{for(const n of process.argv.slice(2).length?process.argv.slice(2):['chromium'])await check(n);})()

@@ -47,7 +47,7 @@ const dictionary={
   restart:'Start over|Начать заново',changed:'Unsaved changes|Есть изменения',help:'Quick guide|Как работать',
   markers:'Rhythm marker|Отметка ритма',added:'Marker added|Метка добавлена',runner:'Press Space or tap to pause|Пробел или касание для паузы'
 };
-const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',handles:'E',organize:'L',timeBrush:'W',newDrawing:'D',hand:'H',take:'R',perform:'I',story:'B',pen:'P',text:'T',focus:'F',cue:'M'};
+const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',handles:'E',organize:'L',timeBrush:'W',newDrawing:'D',newInk:'K',hand:'H',take:'R',perform:'I',story:'B',pen:'P',text:'T',focus:'F',cue:'M'};
 if(!navigator.platform.includes('Mac'))Object.keys(keys).forEach(k=>keys[k]=keys[k].replace('⌘','Ctrl'));
 const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 let lang=location.hash.includes('ru')?'ru':'en';
@@ -77,12 +77,13 @@ Object.assign(dictionary,{
   lock:'Lock|Закрепить',unlock:'Unlock|Открепить',locked:'Locked|Закреплён',shape:'Shape|Форма',material:'Material|Материал',
   blend:'Blend|Наложение',palette:'Palette|Палитра',end_color:'To|До',links:'Links|Связи',count:'Copies|Копии',
   target:'Morph to|В форму',morph:'Transition|Переход',advanced:'Details|Параметры',colorTitle:'Color & light|Цвет и свет',
-  pose:'Each copy|Каждая копия',trailTitle:'Trails & field|Следы и поле',bindingTitle:'Signals|Сигналы',bind:'Link a signal|Привязать сигнал',
+  instancePose:'Each copy|Каждая копия',trailTitle:'Trails & field|Следы и поле',bindingTitle:'Signals|Сигналы',bind:'Link a signal|Привязать сигнал',
   source:'Source|Источник',field:'Property|Свойство',gain:'Amount|Сила',rate:'Cycles|Циклы',edit:'Edit|Изменить',
   parent:'Follow|Следовать',pin:'Particle|Частица',path:'Guide path|Траектория',track:'Follow path|По пути',draw:'Draw path|Нарисовать',stamp:'Turn into particles|Собрать из частиц',
   sweep:'Order|Порядок',sculpt:'Particle morph…|Морфинг частиц…',stampA:'From text|Из текста',stampB:'To text|В текст',stampImage:'Image to particles|Фото из частиц',
   clearPath:'Clear path|Убрать путь', font:'Font|Шрифт',contents:'Text|Текст',shader:'Shader|Шейдер',
   shared_depth:'Shared depth|Общая глубина',depthHint:'Use one depth buffer across adjacent layers in the same space|Учитывать глубину между соседними слоями в одной системе координат',
+  newInk:'Animate a drawing…|Оживить рисунок…',editInk:'Edit drawings…|Править рисунки…',inkTitle:'Drawings|Рисунки',
   newDrawing:'Draw in 3D…|Рисунок в 3D…',drawing3d:'3D drawing|Рисунок в 3D',profile_closed:'Close path|Замкнуть',
   editDrawing:'Edit drawing…|Изменить рисунок…',exportMesh:'Save mesh as OBJ|Сохранить модель OBJ',
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',
@@ -127,7 +128,7 @@ const optionRU={
   simulations:'Нет|Шарики|Бильярд|Ткань на ветру|Струна|Косяк рыб|Гравитация',
   entrances:'Нет|Печать|Подъём|Створки|Орбита|Сборка|Волна|Молния|Пролёт|Рулетка',
   units:'Буквы|Слова|Строки',
-  shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера|Объёмный текст|Трубка|Тело вращения|Объёмный контур',
+  shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера|Объёмный текст|Трубка|Тело вращения|Объёмный контур|Рисунок от руки',
   layouts:'Одна точка|Кольцо|Сетка|Линия|Спираль|Филлотаксис|Сфера|Тор|Винтовая линия|Волна|Лиссажу|Сердце|Облако|По контуру|Трилистник|Роза|Тоннель|Мёбиус|Куб|Маятники|Ракушка|Двойная спираль|Кольца Хопфа|Бабочка|Галактика|Гильберт|Снежинка|Корона|Вихрь|Папоротник',
   motions:'Покой|Орбита|Пульс|Кувырок|Волна|Скручивание|Стая|Рябь|Качели|Фонтан|Взрыв|Трепет|Сгиб|Прилив|Механизм|Прыжки|Пролёт|Погоня|Лента|Рассеивание|Сердцебиение|Вихрь|Проявление|Конвейер|Оборот|Дыхание|Прорисовка',
   eases:'Равномерно|Плавно|Ступень|Разгон|Торможение|Разгон и стоп|Инерция|Отскок|Пружина|Синус|Экспонента|4 шага|8 шагов|Шёлк|Упруго|Щелчок|Кривая Безье',
@@ -136,7 +137,7 @@ const optionRU={
   blends:'Обычное|Сложение|Умножение|Экран',modes:'Вручную|Цикл|Волна|Каскад|Случайно',
   palettes:'Градиент|Чередование|Полосы|Пульс|Случайная|Спектр|Сплошной'
 };
-const optionEN={solid:'Solid drawing',drawOn:'Draw on',turntable:'Turntable',breathe:'Breathe',tube:'Tube',lathe:'Lathe',luma:'Luminance',alphaInvert:'Inverted alpha',lumaInvert:'Inverted luminance',inDepth:'Front to back',outward:'From center',sequence:'By index',cloth:'Wind cloth',school:'Fish school',string:'Plucked string',glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
+const optionEN={sketch:'Ink drawing',solid:'Solid drawing',drawOn:'Draw on',turntable:'Turntable',breathe:'Breathe',tube:'Tube',lathe:'Lathe',luma:'Luminance',alphaInvert:'Inverted alpha',lumaInvert:'Inverted luminance',inDepth:'Front to back',outward:'From center',sequence:'By index',cloth:'Wind cloth',school:'Fish school',string:'Plucked string',glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
   heartbeats:'Heartbeat',normal:'Normal',inOut:'Ease in & out',in:'Ease in',out:'Ease out',expo:'Exponential',step4:'4 steps',
   step8:'8 steps',snap:'Snap',quint:'Smoother',pointerX:'Pointer X',pointerY:'Pointer Y',low:'Bass',mid:'Mids',high:'Treble',
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};
@@ -161,6 +162,6 @@ function label(id){return tr(id)+(keys[id]?'  '+keys[id]:'');}
 function attr(id){return 'title="'+esc(label(id))+'" aria-label="'+esc(tr(id))+'"';}
 function btn(action,glyph,sz=17){return '<button type="button" data-go="'+action+'" '+attr(action)+'>'+icon(glyph,sz)+'</button>';}
 const glyphs={letters:'letters',camera:'camera',disc:'circle',ring:'torus',rect:'tile',star:'spark',hexagon:'grid',heart:'flower',triangle:'pyramid',diamond:'diamond',
-  tube:'wave',lathe:'torus',solid:'cube3d',cube:'box',mesh:'box',sphere:'sphere',cone:'pyramid',octahedron:'diamond',icosahedron:'box',torus:'torus',cylinder:'torus',knot:'orbit',
+  sketch:'nib',tube:'wave',lathe:'torus',solid:'cube3d',cube:'box',mesh:'box',sphere:'sphere',cone:'pyramid',octahedron:'diamond',icosahedron:'box',torus:'torus',cylinder:'torus',knot:'orbit',
   mobius:'wave',surface:'grid',text:'text',shader:'shader',image:'image'};
 function glyph(l){return l.size===0 && l.links!=='none' ? 'line' : glyphs[l.shape]||'circle';}

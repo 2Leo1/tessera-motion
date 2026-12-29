@@ -1,5 +1,9 @@
 /* Tessera line icons. Each symbol shares a 24-unit grid. */
 const iconPath = {
+  nib:"M4 20l5-12 9-5 3 3-5 9-12 5zM4 20l7-7m0-2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3M14 5l5 5M12 21h9",
+  erase:"M14 20H7l-4-4a2 2 0 0 1 0-3L13 3a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9M7 9l8 8M12 20h9",
+  pull:"M4 6C8 3 16 3 20 6M4 12C9 11 8 8 12 8c5 0 3 5 8 5M4 19c6 0 4-6 8-6s3 7 8 7",
+  inbetween:"M3 8l4 4-4 4-2-4zM21 8l2 4-2 4-4-4zM12 6l4 6-4 6-4-6z",
   search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zM15 15l6 6",
   letters:"M2 5l14-2v5l-5 .7v11L6.5 21V9.5L2 10zM16 3l5 3v5l-5 .8V20l-5-.3M16 8l5 3M2 10l4.5 2",
   perform:"M4 13c-1-2-2-5 0-7s6-2 8-1c3 2 3 6 6 6 2 0 3-1 3-3M5 10l2 11 3-4 4 4 2-2-4-4 4-2z",

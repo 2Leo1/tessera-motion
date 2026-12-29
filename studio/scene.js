@@ -111,6 +111,25 @@
       check(points.length%3 === 0, path+which, 'XYZ triples');
       a[which] = points.map(n => number(n, path+which, -1e6, 1e6));
     }
+    const cels=list(a.cels,path+'cels',32);
+    check(a.shape!=='sketch'||cels.length,path+'cels','at least one drawing required');
+    let all=0;
+    a.cels=cels.map((cel,i)=>{
+      const name=path+'cels['+i+']';
+      const lines=list(record(cel,name).strokes,name+'.strokes',128);
+      check(lines.length,name,'at least one stroke required');
+      let total=0;
+      const strokes=lines.map((stroke,j)=>{
+        const id=name+'.strokes['+j+']';
+        const points=list(stroke,id,4096*3);
+        total+=points.length/3;
+        check(points.length&&points.length%3===0&&total<=4096,id,'XY pressure triples, up to 4096 points per drawing');
+        return points.map((n,k)=>number(n,id,k%3===2?0:-1,1));
+      });
+      all+=total;
+      check(all<=32768,name,'up to 32768 points per layer');
+      return {strokes};
+    });
     const rings=list(a.contours,path+'contours',4096);
     check(a.shape!=='solid'||rings.length,path+'contours','at least one contour required');
     let vertices=0;

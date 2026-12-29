@@ -120,7 +120,7 @@ function newItem(type) {
   }
 }
 function layerMenu(target) {
-  const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newDrawing','cube3d'],['newParticles','spark'],['newLab','orbit'],['newContact','spark'],['newLines','line'],
+  const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newDrawing','cube3d'],['newInk','nib'],['newParticles','spark'],['newLab','orbit'],['newContact','spark'],['newLines','line'],
     ...(selected()&&!selected().locked&&selected().shape!=='camera'?[['mattes','layers']]:[]),
     ['newShader','shader'],['newFilter','layers'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newPins','pins'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
