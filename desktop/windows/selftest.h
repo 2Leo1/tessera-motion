@@ -11,6 +11,10 @@ Boolean(window.__TesseraDesktop === 1 && window.Tessera?.studio && document.docu
 
 constexpr auto open = LR"JS(
 (() => {
+  window.__testDownloads = 0;
+  document.addEventListener('click', event => {
+    if (event.target.closest('a[download]')) ++window.__testDownloads;
+  }, true);
   const film = {
     name: 'Линия света 42', width: 320, height: 180, duration: 2, fps: 24,
     background: '#132638', projection: 'ortho',
@@ -77,5 +81,17 @@ constexpr auto submit = LR"JS(
 
 constexpr auto confirm = LR"JS(
 Boolean(window.Tessera?.studio?.unsaved === false)
+)JS";
+
+constexpr auto report = LR"JS(
+({
+ renderer: window.Tessera?.studio?.renderer,
+ pending: window.Tessera?.studio?.unsaved,
+ links: window.__testDownloads,
+ dialog: document.querySelector('#dialog')?.open,
+ error: document.querySelector('#dialog .error')?.textContent?.slice(0,200),
+ status: document.querySelector('#status')?.textContent?.slice(0,160),
+ progress: document.querySelector('#out-progress')?.value
+})
 )JS";
 }

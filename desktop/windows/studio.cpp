@@ -49,6 +49,7 @@ class Studio {
     bool ending = false, failed = false, waiting = false, feedback = false;
     Step step = Step::inactive;
     int delivered = 0;
+    unsigned ticks = 0;
     int status = 0;
 
     static LRESULT CALLBACK route(HWND hwnd, UINT id, WPARAM w, LPARAM l) {
@@ -207,8 +208,8 @@ class Studio {
                 return args->put_Handled(TRUE);
             }).Get(), &token));
         REQUIRE(web->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
-            [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) {
-                return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+            [this](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) {
+                return permission(args);
             }).Get(), &token));
         REQUIRE(web->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
             [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
@@ -250,7 +251,35 @@ class Studio {
                 }).Get());
 #undef REQUIRE
     }
-HRESULT beginSave(ICoreWebView2DownloadStartingEventArgs* args) {
+    HRESULT permission(ICoreWebView2PermissionRequestedEventArgs* args) {
+        // A PNG or movie completes asynchronously, after the click that
+        // requested it. WebView2 can classify it as a second automatic
+        // download. Permit this only for the local Studio origin and only
+        // for this request. Each file still goes through beginSave and the
+        // user's Save dialog. No file-system or other permission is granted.
+        COREWEBVIEW2_PERMISSION_KIND kind{};
+        native::Text url;
+        ComPtr<ICoreWebView2PermissionRequestedEventArgs3> once;
+        const bool transient = SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&once))) &&
+                               SUCCEEDED(once->put_SavesInProfile(FALSE));
+        bool allow = false;
+        if (SUCCEEDED(args->get_PermissionKind(&kind)) &&
+            kind == COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS &&
+            transient && loaded && !ending && !transfer.operation && trusted() &&
+            SUCCEEDED(args->get_Uri(&url.value))) {
+            const std::wstring_view origin(url.get());
+            allow = origin == L"https://studio.tessera.invalid" || origin == home ||
+                    (testing && origin == testPage) ||
+                    origin.find(L"blob:https://studio.tessera.invalid/") == 0;
+        }
+        note(allow ? "Download permission for local document" : "Denied permission kind",
+             static_cast<HRESULT>(kind));
+        return args->put_State(allow ? COREWEBVIEW2_PERMISSION_STATE_ALLOW :
+                                      COREWEBVIEW2_PERMISSION_STATE_DENY);
+    }
+
+    HRESULT beginSave(ICoreWebView2DownloadStartingEventArgs* args) {
+        note("DownloadStarting");
         // WebView2 callbacks run on the window thread. Return to the message
         // pump before showing a native modal dialog, using a deferral to keep
         // the download pending until the user has chosen the path.
@@ -276,6 +305,11 @@ HRESULT beginSave(ICoreWebView2DownloadStartingEventArgs* args) {
         const HRESULT hr = sender->get_State(&state);
         if (SUCCEEDED(hr) && state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) return;
         transfer.signaled = true;
+        if (testing && state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED) {
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason{};
+            if (SUCCEEDED(sender->get_InterruptReason(&reason)))
+                note("Download interrupted, reason", static_cast<HRESULT>(reason));
+        }
         const bool ok = SUCCEEDED(hr) && state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
         PostMessageW(window, finishDownload, ok, ok ? S_OK : E_FAIL);
     }
@@ -429,6 +463,20 @@ void takeSnapshot() {
         if (!trusted()) {
             reject("Unexpected WebView2 source");
             return;
+        }
+        if ((++ticks % 20) == 0) {
+            web->ExecuteScript(probe::report,
+                Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
+                    [this](HRESULT error, LPCWSTR result) -> HRESULT {
+                        if (FAILED(error) || !result) note("Page diagnostics failed", error);
+                        else {
+                            std::string info("Page ");
+                            for (auto c = result; *c && info.size() < 1024; ++c)
+                                info.push_back(*c >= 32 && *c < 127 ? static_cast<char>(*c) : '?');
+                            note(info.c_str());
+                        }
+                        return S_OK;
+                    }).Get());
         }
         switch (step) {
         case Step::ready: evaluate(probe::ready, Step::open); break;
