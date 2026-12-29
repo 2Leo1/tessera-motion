@@ -1,0 +1,399 @@
+"""Package offline Studio and four previously verified Tessera CI builds.
+
+Run tests/native_artifacts.py DIRECTORY --all --commit SHA on a trusted Actions
+download first. CI manifests check integrity, they do not establish authorship.
+This step checks the inputs again and never runs a downloaded executable.
+"""
+
+import argparse
+import base64
+import gzip
+import hashlib
+from html.parser import HTMLParser
+import io
+import json
+from pathlib import Path
+import posixpath
+import re
+import stat
+import struct
+import sys
+import tarfile
+import tempfile
+import zipfile
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from native_artifacts import HOSTS, executable_host
+
+VERSION = "0.1.0"
+WINDOWS = "windows-x86_64"
+WASM = b"\0asm\x01\0\0\0"
+DEMO = "examples/02-china-blue.tessera"
+GUIDES = ("studio.md", "studio-ru.md", "shaders.md", "obj.md", "modifiers.md", "type.md", "finish.md")
+SDK_SECTIONS = {"obj.md": "SDK", "finish.md": "Blood API",
+                "type.md": "Blood and WebAssembly", "modifiers.md": "Blood and WebAssembly"}
+PRIVATE = re.compile(
+    rb"[/\\](?:Users|home|root|Volumes|private|tmp|\.ssh|\.codex|\.studio|\.git)[/\\]|/var/folders/"
+    rb"|\bAKIA[A-Z0-9]{16}\b|\bsk-[a-z0-9_-]{20,}|@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b"
+    rb"|(?:gh[pousr]_|github_pat_)[a-z0-9_]{12,}|-----BEGIN [^\n]{0,20}PRIVATE KEY-----",
+    re.I,
+)
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def safe_name(name):
+    """Accept the same paths in USTAR, ZIP, Finder and Windows Explorer."""
+    check(0 < len(name) <= 100, f"Bad path length for {name!r}")
+    for part in name.split("/"):
+        check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part) and not part.endswith(".")
+              and not re.fullmatch(r"CON|PRN|AUX|NUL|COM\d|LPT\d", part.split(".")[0], re.I),
+              f"Unsafe package path {name!r}")
+
+
+def unlinked(path):
+    check(not path.is_symlink() and not path.is_junction(), f"Linked input at {path.name}")
+    return path
+
+
+def read(root, name, limit=16 * 1024 * 1024):
+    safe_name(name)
+    path = unlinked(root)
+    for part in name.split("/"):
+        path = unlinked(path / part)
+    check(path.is_file() and 0 < path.stat().st_size <= limit, f"Missing or invalid file {name}")
+    return path.read_bytes()
+
+
+def public(name, data):
+    check(not PRIVATE.search(data), f"Private path or credential in {name}")
+    return data
+
+
+def mode(name):
+    return 0o755 if name in ("tessera", "Tessera/tessera") else 0o644
+
+
+def normalized_tar(files):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for name, data in files.items():
+            safe_name(name)
+            item = tarfile.TarInfo(name)
+            item.mode = mode(name)
+            item.size = len(data)
+            tar.addfile(item, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def native_builds(directory, commit, version):
+    """Read only allowlisted files. Match Unix tar bytes without extracting any members."""
+    folders = {f"tessera-{host}" for host in HOSTS}
+    check({d.name for d in unlinked(directory).glob("tessera-*")} == folders,
+          "Expected four separate Tessera artifact folders from the same run")
+    builds = {}
+    orbit = None
+    for host in sorted(HOSTS):
+        folder = unlinked(directory / f"tessera-{host}")
+        manifest = json.loads(read(folder, "manifest.json", 16384))
+        check(manifest["host"] == host, f"{host} wrong manifest host")
+        check(manifest["commit"] == commit, f"{host} wrong source commit")
+        check(manifest["version"] == version, f"{host} wrong version")
+        cpu = "apple-m1" if host == "macos-arm64" else "generic"
+        check(manifest["cpu"] == cpu and isinstance(manifest["blood"], str) and manifest["blood"].startswith("blood "),
+              f"{host} unexpected CPU or compiler")
+        exe = "tessera.exe" if host == WINDOWS else "tessera"
+        names = [exe, "orbit.tessera", "preview.png"]
+        checksums = manifest["sha256"]
+        check(isinstance(checksums, dict), f"{host} invalid checksum list")
+        if host == "linux-x86_64" or "engine.wasm" in checksums:
+            names.append("engine.wasm")
+        archive = f"tessera-{host}.tar.gz"
+        expected = set(names) | ({archive} if host != WINDOWS else set())
+        check(set(checksums) == expected, f"{host} unexpected manifest contents")
+        files = {name: read(folder, name) for name in names}
+        if host != WINDOWS:
+            files[archive] = read(folder, archive)
+        for name, data in files.items():
+            check(sha(data) == checksums[name], f"{host} {name} checksum mismatch")
+        if host != WINDOWS:
+            # platform_build.py uses this exact order, uid/gid, modes and zero times.
+            # Bound decompression by the known files, reject extra members and links.
+            packed = files.pop(archive)
+            expected_tar = normalized_tar(files)
+            decoder = zlib.decompressobj(wbits=31)
+            actual = decoder.decompress(packed, len(expected_tar) + 1)
+            check(decoder.eof and not decoder.unused_data and actual == expected_tar,
+                  f"{host} unexpected tar contents or permissions")
+        if "engine.wasm" in files:
+            check(files["engine.wasm"].startswith(WASM), f"{host} invalid WebAssembly")
+        check(orbit is None or orbit == files["orbit.tessera"], f"{host} different example scene")
+        orbit = files["orbit.tessera"]
+        binary = public(host, files[exe])
+        check(executable_host(binary) == host, f"{host} wrong executable type or architecture")
+        markers = (b"Draw Tessera animations on the CPU", b"tessera frame", b"\0" + version.encode() + b"\0")
+        check(all(marker in binary for marker in markers), f"{host} unexpected Tessera executable")
+        builds[host] = {exe: binary}
+    return builds
+
+
+class StudioPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+
+    def handle_starttag(self, tag, attrs):
+        for key, value in attrs:
+            if key in {"href", "src", "srcset", "poster", "action", "xlink:href"}:
+                check(value and value.startswith(("#", "data:")), f"Studio references an external {tag}")
+        if tag == "script":
+            self.scripts.append(dict(attrs).get("id"))
+
+
+def studio(root, scenes):
+    data = read(root, "portable/Tessera.html")
+    page = data.decode("utf-8")
+    parser = StudioPage()
+    parser.feed(page)
+    parser.close()
+    check(parser.scripts == ["runtime", "io", "editor"], "Expected the self-contained Studio page")
+
+    def embedded(marker):
+        position = page.find(marker)
+        check(position >= 0, f"Missing Studio data {marker}")
+        return json.JSONDecoder().raw_decode(page, position + len(marker))[0]
+
+    runtime = embedded("globalThis.Tessera = ")
+    kernel = public("embedded engine", base64.b64decode(runtime["binary"], validate=True))
+    check(kernel.startswith(WASM), "Invalid Studio WebAssembly")
+    check(runtime["catalog"] == json.loads(read(root, "catalog.json")), "Stale Studio catalog")
+    shaders = {p.name: read(root, f"shaders/{p.name}").decode().replace("\r\n", "\n")
+               for p in (root / "shaders").iterdir() if p.is_file() and not p.name.startswith(".")}
+    check(shaders and runtime["glsl"] == shaders, "Stale Studio shaders")
+    check(embedded("const LIBRARY = ") == scenes, "Stale Studio gallery or unlisted scene")
+    return data
+
+
+def guides(root, examples):
+    """Keep the user sections of mixed guides, with no dangling SDK links."""
+    names = {title: f"docs/{title}" for title in GUIDES if (root / "docs" / title).exists()}
+    shipped = {*names.values(), *examples, "Tessera.html", "START-HERE.txt"}
+
+    def link(match):
+        label, target = match.groups()
+        if target.startswith(("#", "https://")):
+            return match.group()
+        path = posixpath.normpath("docs/" + target.partition("#")[0])
+        return match.group() if path in shipped else label
+
+    for title, name in names.items():
+        body = read(root, name).decode().replace("\r\n", "\n")
+        if title in SDK_SECTIONS:
+            body, sep, _ = body.partition("\n## " + SDK_SECTIONS[title])
+            check(sep, f"Review user documentation boundary in {name}")
+        if title == "shaders.md" and "\n## From code" in body:
+            body, _, api = body.partition("\n## From code")
+            body += "\n## Built-in effects\n\n"
+            body += ("Generators include silk, bathysphere, interference, riso and tectonic. "
+                     "Try fluted, plates and etch as filters. Use bounded loops and trusted GLSL.\n\n")
+            body += next((line for line in api.splitlines() if line.startswith("Opening a project in Studio")), "")
+        body = body.replace("](../portable/Tessera.html)", "](../Tessera.html)")
+        body = re.sub(r"\[([^]\n]+)]\(([^\s()]+)\)", link, body)
+        check("```blood" not in body and "../engine/" not in body, f"SDK content in {name}")
+        yield name, (body.rstrip() + "\n").encode()
+
+
+def common_files(root):
+    examples = {}
+    scenes = []
+    for path in sorted((root / "examples").glob("[0-9][0-9]-*.tessera"), key=lambda p: p.name):
+        name = "examples/" + path.name
+        examples[name] = read(root, name)
+        scene = json.loads(examples[name])
+        check(isinstance(scene, dict) and scene.get("version", 1) == 1 and scene["layers"], f"Invalid example {name}")
+        scenes.append(scene)
+    check(len(scenes) >= 8 and DEMO in examples, "Missing gallery examples")
+    for name in ("examples/obj/Iris.tessera", "examples/obj/iris.obj", "examples/svg/flight.svg"):
+        examples[name] = read(root, name)
+    mesh = examples["examples/obj/iris.obj"].decode().replace("\r\n", "\n")
+    check(any(a["kind"] == "obj" and a["data"] == mesh
+              for a in json.loads(examples["examples/obj/Iris.tessera"])["assets"]),
+          "Iris scene and sample mesh disagree")
+    files = {"Tessera.html": studio(root, scenes), **examples, **dict(guides(root, examples))}
+    return {name: public(name, data) for name, data in files.items()}
+
+
+def first_steps(target, version, files):
+    platforms = {
+        "macos-arm64": ("Apple silicon • macOS 15+ • CLI is not notarized",
+                        "Apple silicon • macOS 15+ • CLI без нотариального заверения Apple"),
+        "linux-arm64": ("Linux ARM64 • glibc 2.36+",) * 2,
+        "linux-x86_64": ("Linux x86-64 • glibc 2.36+",) * 2,
+        WINDOWS: ("Windows x64 • UCRT • may need Microsoft Visual C++ v14 x64 Redistributable",
+                  "Windows x64 • UCRT • может понадобиться Microsoft Visual C++ v14 x64 Redistributable"),
+    }
+    en = "For CPU rendering in a terminal, get a platform package with the CLI."
+    ru = "Для рендера в терминале скачай сборку с CLI под свою систему."
+    if target in platforms:
+        command = r".\tessera.exe" if target == WINDOWS else "./tessera"
+        terminal = "PowerShell" if target == WINDOWS else "Terminal"
+        commands = f"    {command} help\n    {command} frame {DEMO} still.png --time 2"
+        en = f"Optional CPU renderer • {platforms[target][0]}\nOpen {terminal} in the Tessera folder and try\n{commands}"
+        ru = f"Рендер на процессоре • {platforms[target][1]}\nОткрой {terminal} в папке Tessera и попробуй\n{commands}"
+    help_en = " Read docs/studio.md for more." if "docs/studio.md" in files else ""
+    help_ru = " Подробнее в docs/studio-ru.md." if "docs/studio-ru.md" in files else ""
+    text = f"""TESSERA   /   {version}   /   {target}                         Русский ниже
+
+1. Extract the archive, then double-click Tessera.html. Studio runs offline
+   in a recent desktop browser. Enable WebGL 2 for the full set of effects.
+   To switch languages, open the Tessera menu at the top left.
+2. Open Scenes → China blue, or drop a .tessera file from examples onto
+   Studio. Space plays or pauses. Select Ink and preview Motion ideas.
+   To record your own movement, press R and drag on the canvas.
+3. Save downloads an editable .tessera project. Keep the original audio
+   file and reconnect it when you reopen the project.
+4. Choose Export → PNG frame → Render to save a still. For animation try
+   GIF or a PNG sequence. MP4 and WebM depend on your browser's encoders.
+   Ctrl+K (⌘K on Mac) finds commands.{help_en}
+
+{en}
+
+The CLI handles geometry, OBJ and Signal Mono 3D lettering. Use Studio for
+system fonts, images, GLSL, per-layer glow and transparent output.
+
+
+TESSERA   /   Быстрый старт
+
+1. Распакуй архив и дважды нажми на Tessera.html. Студия работает без
+   интернета в современном браузере на компьютере. Для всех эффектов
+   включи WebGL 2. Сменить язык можно в меню Tessera слева вверху.
+2. Выбери «Сцены» → China blue или перетащи в студию файл .tessera из
+   папки examples. Пробел запускает и ставит на паузу. Выдели слой Ink
+   и загляни в «Идеи движения». Чтобы записать свой жест, нажми R
+   и проведи по холсту с зажатой кнопкой мыши.
+3. «Сохранить» скачает проект .tessera. Сохрани исходный аудиофайл
+   отдельно и подключи его снова при открытии проекта.
+4. Выбери «Экспорт» → «Кадр PNG» → «Создать» для одного кадра. Для
+   анимации попробуй GIF или серию PNG. MP4 и WebM зависят от кодеков
+   браузера. Ctrl+K (⌘K на Mac) открывает поиск команд.{help_ru}
+
+{ru}
+
+CLI поддерживает геометрию, OBJ и объёмные буквы Signal Mono. Для системных
+шрифтов, изображений, GLSL, свечения отдельных слоёв и прозрачного фона
+используй студию.
+"""
+    return text.replace("\n", "\r\n").encode("utf-8-sig")
+
+
+def write_archive(path, files):
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in files.items():
+                entry = zipfile.ZipInfo(name, (2000, 1, 1, 0, 0, 0))
+                entry.create_system = 3
+                entry.external_attr = (stat.S_IFREG | mode(name)) << 16
+                archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    else:
+        with path.open("wb") as stream, gzip.GzipFile(
+            filename="", fileobj=stream, mode="wb", mtime=0, compresslevel=9
+        ) as compressed:
+            compressed.write(normalized_tar(files))
+
+
+def inspect_archive(path, files):
+    """Check exact order, payload and modes from the finished archive."""
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path) as archive:
+            check(archive.namelist() == list(files), "Unexpected ZIP inventory")
+            for entry in archive.infolist():
+                name = entry.filename
+                check(entry.external_attr >> 16 == (stat.S_IFREG | mode(name)), f"Invalid ZIP mode for {name}")
+                check(archive.read(entry) == files[name], f"ZIP payload mismatch for {name}")
+    else:
+        with tarfile.open(path, "r:gz") as archive:
+            check(archive.getnames() == list(files), "Unexpected tar inventory")
+            for item in archive.getmembers():
+                check(item.isreg() and item.mode == mode(item.name), f"Invalid tar entry for {item.name}")
+                with archive.extractfile(item) as src:
+                    check(src.read() == files[item.name], f"Tar payload mismatch for {item.name}")
+
+
+def bundle(folder, version, target, shared, native):
+    payload = {"START-HERE.txt": first_steps(target, version, shared), **shared, **native}
+    files = {f"Tessera/{name}": data for name, data in payload.items()}
+    for name in files:
+        safe_name(name)
+    check(len({name.lower() for name in files}) == len(files), "Case-insensitive path collision")
+    extension = "zip" if target in {"Portable", WINDOWS} else "tar.gz"
+    path = folder / f"Tessera-{version}-{target}.{extension}"
+    write_archive(path, files)
+    inspect_archive(path, files)
+    return {
+        "filename": path.name, "target": target, "bytes": path.stat().st_size, "sha256": sha(path.read_bytes()),
+        "files": [
+            {"path": name, "bytes": len(data), "mode": f"{mode(name):04o}", "sha256": sha(data)}
+            for name, data in files.items()
+        ],
+    }
+
+
+def package(directory, commit, version, output, root=ROOT):
+    check(re.fullmatch(r"[a-f0-9]{40}", commit), "Expected a full lowercase commit SHA")
+    check(re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", version, re.ASCII), "Expected version MAJOR.MINOR.PATCH")
+    shared = common_files(root)
+    builds = native_builds(directory, commit, version)
+    unlinked(output).parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        stage = Path(temp) / "dist"
+        stage.mkdir()
+        archives = [bundle(stage, version, target, shared, binary)
+                    for target, binary in {"Portable": {}, **builds}.items()]
+        report = {"name": "Tessera", "version": version, "commit": commit, "archives": archives}
+        (stage / "release.json").write_bytes((json.dumps(report, indent=2) + "\n").encode())
+        entries = sorted(stage.iterdir(), key=lambda p: p.name)
+        checksums = "".join(f"{sha(p.read_bytes())}  {p.name}\n" for p in entries)
+        (stage / "SHA256SUMS.txt").write_bytes(checksums.encode("ascii"))
+
+        # Never erase a previous release. Identical retries are a no-op.
+        if output.exists() and any(output.iterdir()):
+            expected = {p.name for p in stage.iterdir()}
+            identical = {p.name for p in output.iterdir()} == expected and all(
+                read(output, p.name, p.stat().st_size) == p.read_bytes() for p in stage.iterdir()
+            )
+            check(identical, "Output contains a different release or other files. Choose a new --output folder")
+        else:
+            if output.exists():
+                output.rmdir()  # Windows cannot rename over an empty directory.
+            stage.rename(output)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path, help="directory with the four downloaded Tessera CI artifacts")
+    parser.add_argument("--commit", required=True, help="expected full commit ID from the trusted run")
+    parser.add_argument("--version", default=VERSION, help="expected CLI version (default %(default)s)")
+    parser.add_argument("--output", type=Path, default=Path("dist"), help="new or empty folder (default dist)")
+    args = parser.parse_args()
+    try:
+        report = package(args.directory, args.commit, args.version, args.output)
+    except (AssertionError, KeyError, TypeError, ValueError, OSError, EOFError,
+            struct.error, tarfile.TarError, zipfile.BadZipFile, zlib.error) as error:
+        parser.error(str(error))
+    for archive in report["archives"]:
+        print(f"{archive['filename']}   {archive['bytes']:,} bytes   {len(archive['files'])} files")
+    print(f"Verified archives, SHA256SUMS.txt and release.json in {args.output}")
+
+
+if __name__ == "__main__":
+    main()
