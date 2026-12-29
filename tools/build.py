@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build'
 ENGINE = ROOT / 'engine'
 WEB = ROOT / 'studio'
-CORE = ['scene', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing']
+CORE = ['scene', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing', 'svg']
 def run(cmd, cwd=ENGINE, **kwargs):
     print('+', ' '.join(map(str,cmd)),flush=True)
     subprocess.run(cmd,cwd=cwd,check=True,**kwargs)
@@ -55,7 +55,7 @@ def studio():
     runtime = bundle()
     write(OUT/'tessera.js',runtime)
     library = [json.loads(read(f)) for f in sorted((ROOT/'examples').glob('*.tessera'))]
-    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','dialogs','media','publish','gallery','boot']
+    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','dialogs','media','vectors','publish','gallery','boot']
     editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';']
     editor.extend(read(WEB/(module+'.js')) for module in ui)
     editor.append('})(globalThis.Tessera);')

@@ -1,0 +1,78 @@
+namespace tessera.svg
+
+// SVG allows adjacent coordinates such as 0-5 and .5.3. Flags consume one
+// byte each, so the end of "A5 5 0 0112 3" contains flags 0,1 and x=12.
+priv fn space(data: [u8], mut at: u64) {
+    while at < data.len() {
+        let c = data[at]
+        if c != 32 && c != 9 && c != 10 && c != 12 && c != 13 { break }
+        at += 1
+    }
+}
+
+priv fn separator(data: [u8], mut at: u64) {
+    space(data, mut at)
+    if at < data.len() && data[at] == ',' {
+        at += 1
+        space(data, mut at)
+    }
+}
+
+priv fn flag(data: [u8], mut at: u64, required_space: bool) -> bool fails { InvalidPath } {
+    let before = at
+    separator(data, mut at)
+    if (required_space && before == at) || at == data.len() ||
+       (data[at] != '0' && data[at] != '1') {
+        fail InvalidPath { code: 1, at }
+    }
+    at += 1
+    data[at-1] == '1'
+}
+
+priv fn digits(data: [u8], mut at: u64) -> bool {
+    let start = at
+    while at < data.len() && data[at] >= '0' && data[at] <= '9' { at += 1 }
+    at > start
+}
+
+priv fn sign(data: [u8], mut at: u64) {
+    if at < data.len() && (data[at] == '+' || data[at] == '-') { at += 1 }
+}
+
+// Read the longest SVG 2 number before passing it to Blood's decimal parser.
+// Only whitespace may separate a command letter from its first argument.
+priv fn number(data: [u8], mut at: u64, allow_comma: bool) -> f64 fails { InvalidPath } {
+    if allow_comma { separator(data, mut at) } else { space(data, mut at) }
+    let start = at
+    sign(data, mut at)
+    let whole = digits(data, mut at)
+    if at < data.len() && data[at] == '.' {
+        at += 1
+        if !digits(data, mut at) { fail InvalidPath { code: 1, at } }
+    } else if !whole { fail InvalidPath { code: 1, at: start } }
+    if at < data.len() && (data[at] == 'e' || data[at] == 'E') {
+        at += 1
+        sign(data, mut at)
+        if !digits(data, mut at) { fail InvalidPath { code: 1, at } }
+    }
+    if at-start > 96 { fail InvalidPath { code: 2, at: start } }
+    let value = std.num.parse_f64_bytes(data[start..at]) ?? std.f64.NAN
+    if !value.is_finite() || value.abs() > LIMIT || (value != 0.0 && value.abs() < 1.0e-12) {
+        fail InvalidPath { code: 2, at: start }
+    }
+    // A nonzero mantissa rounded all the way to zero is outside our range.
+    if value == 0.0 {
+        for i in start..at {
+            let c = data[i]
+            if c == 'e' || c == 'E' { break }
+            if c >= '1' && c <= '9' { fail InvalidPath { code: 2, at: start } }
+        }
+    }
+    value
+}
+
+priv fn pair(data: [u8], mut at: u64, allow_comma: bool, base: Point) -> Point fails { InvalidPath } {
+    let x = number(data, mut at, allow_comma)?
+    let y = number(data, mut at, true)?
+    checked(Point { x: base.x+x, y: base.y+y }, at)?
+}

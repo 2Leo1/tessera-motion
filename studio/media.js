@@ -1,5 +1,5 @@
 let pendingImport='open';
-const accepted={open:'.tessera,.json,application/json',image:'image/png,image/jpeg,image/webp',mesh:'.obj',
+const accepted={svg:'.svg,image/svg+xml',open:'.tessera,.json,application/json',image:'image/png,image/jpeg,image/webp',mesh:'.obj',
   audio:'audio/*,.wav,.mp3,.flac,.m4a,.ogg,.opus',captions:'.srt,.vtt',stamp:'image/png,image/jpeg,image/webp'};
 function chooseFile(type) {
   pendingImport=type;
@@ -116,6 +116,10 @@ async function importFile(file,type) {
   }
   if(type==='captions')return addCaptions(T.captions(await file.text()));
   const name=file.name.replace(/\.[^.]+$/,'').slice(0,170);
+  if(type==='svg'){
+    if(file.size>4194304)throw new Error(L('Use an SVG under 4 MiB','Выбери SVG меньше 4 МиБ'));
+    return vectors(await file.text(),name);
+  }
   if(type==='image'||type==='stamp'||type==='mesh') {
     if(file.size>22*1024*1024) throw new Error(L('Use an asset under 22 MB','Максимальный размер ресурса — 22 МБ'));
     const mesh=type==='mesh',id=uid('asset');
@@ -139,6 +143,7 @@ async function importFile(file,type) {
   }
 }
 function fileType(f) {
+  if(f.type==='image/svg+xml'||/\.svg$/i.test(f.name))return 'svg';
   if (/\.(srt|vtt)$/i.test(f.name))return 'captions';
   if (/\.obj$/i.test(f.name))return 'mesh';
   if (f.type.startsWith('image/'))return 'image';

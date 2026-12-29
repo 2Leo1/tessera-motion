@@ -1,0 +1,237 @@
+namespace tessera.svg
+
+/// Numeric codes match the positive values of the errors in docs/paths.md.
+/// at is a zero-based byte offset in the supplied d attribute.
+@derive(Copy)
+pub struct InvalidPath {
+    pub code: i32
+    pub at: u64
+}
+
+@derive(Copy)
+pub struct Contour {
+    pub first: u32
+    pub count: u32
+    pub closed: bool
+}
+
+/// Each contour occupies a distinct run of xyz triples. Multiply each x and
+/// y by radius, then add the center, to recover source coordinates.
+pub struct Drawing {
+    pub xyz: Vec<f32>
+    pub contours: Vec<Contour>
+    pub center_x: f64
+    pub center_y: f64
+    pub radius: f64
+}
+
+priv const LIMIT: f64 = 1.0e12
+priv const MAX_BYTES: u64 = 1048576
+priv const MAX_POINTS: u64 = 65536
+priv const MAX_PARTS: u64 = 4096
+
+@derive(Copy)
+priv struct Point {
+    x: f64 = 0.0
+    y: f64 = 0.0
+}
+
+priv fn checked(p: Point, at: u64) -> Point fails { InvalidPath } {
+    if !p.x.is_finite() || !p.y.is_finite() || p.x.abs() > LIMIT || p.y.abs() > LIMIT {
+        fail InvalidPath { code: 2, at }
+    }
+    p
+}
+
+priv fn same(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y }
+
+priv fn reflect(a: Point, b: Point) -> Point {
+    Point { x: 2.0*a.x - b.x, y: 2.0*a.y - b.y }
+}
+
+priv struct Pen {
+    tolerance: f64
+    lo: Point = Point { x: LIMIT, y: LIMIT }
+    hi: Point
+    points: Vec<Point> = []
+    contours: Vec<Contour> = []
+    first: u64 = 0
+    work: u32 = 0
+}
+
+// Charge each command group and subdivision. Degenerate inputs may visit
+// many nodes while emitting no points, so an output limit alone is insufficient.
+priv fn step(mut pen: Pen, at: u64) fails { InvalidPath } {
+    if pen.work >= 262144 { fail InvalidPath { code: 3, at } }
+    pen.work += 1
+}
+
+priv fn include(mut pen: Pen, p: Point) {
+    pen.lo.x = pen.lo.x.min(p.x)
+    pen.lo.y = pen.lo.y.min(p.y)
+    pen.hi.x = pen.hi.x.max(p.x)
+    pen.hi.y = pen.hi.y.max(p.y)
+}
+
+priv fn span(pen: Pen) -> f64 { (pen.hi.x-pen.lo.x).max(pen.hi.y-pen.lo.y) }
+
+// Delay a contour until its first nonzero section. A move without any
+// drawing therefore contributes neither a phantom point nor a bounding box.
+priv fn line(mut pen: Pen, a: Point, b: Point, at: u64) fails { InvalidPath } {
+    if same(a,b) { return }
+    include(mut pen,a)
+    include(mut pen,b)
+    if pen.tolerance == 0.0 { return }
+    if pen.points.len() == pen.first {
+        if pen.first+2 > MAX_POINTS { fail InvalidPath { code: 3, at } }
+        pen.points.push(a)
+    }
+    if pen.points.len() >= MAX_POINTS { fail InvalidPath { code: 3, at } }
+    pen.points.push(b)
+}
+
+priv fn finish(mut pen: Pen, closed: bool, at: u64) fails { InvalidPath } {
+    if pen.first == pen.points.len() { return }
+    if pen.contours.len() >= MAX_PARTS { fail InvalidPath { code: 3, at } }
+    let count = (pen.points.len()-pen.first).to_u32()
+    pen.contours.push(Contour { first: pen.first.to_u32(), count, closed })
+    pen.first = pen.points.len()
+}
+
+priv fn read(data: [u8], tolerance: f64) -> Pen fails { InvalidPath } {
+    let pen = Pen { tolerance, hi: Point { x: -LIMIT, y: -LIMIT } }
+    let at: u64 = 0
+    let repeated: u8 = 0
+    let previous: u8 = 0
+    let current = Point {}
+    let start = Point {}
+    let control = Point {}
+    while at < data.len() {
+        space(data,mut at)
+        if at == data.len() { break }
+        step(mut pen,at)?
+        let pos = at
+        let c = data[at]
+        let explicit = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+        if explicit {
+            repeated = c
+            at += 1
+        } else if repeated == 0 { fail InvalidPath { code: 1, at: pos } }
+        let relative = repeated >= 'a'
+        let command = if relative { repeated-32 } else { repeated }
+        if previous == 0 && command != 'M' { fail InvalidPath { code: 1, at: pos } }
+        let base = if relative { current } else { Point {} }
+        let comma = !explicit
+        let end = current
+        if command == 'M' {
+            end = pair(data,mut at,comma,base)?
+            finish(mut pen,false,pos)?
+            start = end
+            repeated = if relative { 'l' } else { 'L' }
+        } else if command == 'Z' {
+            line(mut pen,current,start,pos)?
+            finish(mut pen,true,pos)?
+            end = start
+            repeated = 0
+        } else if command == 'L' || command == 'H' || command == 'V' {
+            if command == 'L' { end = pair(data,mut at,comma,base)? }
+            else if command == 'H' { end.x = base.x + number(data,mut at,comma)? }
+            else { end.y = base.y + number(data,mut at,comma)? }
+            end = checked(end,pos)?
+            line(mut pen,current,end,pos)?
+        } else if command == 'C' || command == 'S' {
+            let b = if command == 'C' { pair(data,mut at,comma,base)? }
+                else if previous == 'C' || previous == 'S' { checked(reflect(current,control),pos)? }
+                else { current }
+            control = pair(data,mut at,command == 'C' || comma,base)?
+            end = pair(data,mut at,true,base)?
+            cubic(mut pen,current,b,control,end,pos,0)?
+        } else if command == 'Q' || command == 'T' {
+            control = if command == 'Q' { pair(data,mut at,comma,base)? }
+                else if previous == 'Q' || previous == 'T' { checked(reflect(current,control),pos)? }
+                else { current }
+            end = pair(data,mut at,command == 'Q' || comma,base)?
+            quadratic(mut pen,current,control,end,pos)?
+        } else if command == 'A' {
+            let rx = number(data,mut at,comma)?.abs()
+            let ry = number(data,mut at,true)?.abs()
+            let angle = number(data,mut at,true)?
+            let large = flag(data,mut at,true)?
+            let sweep = flag(data,mut at,false)?
+            end = pair(data,mut at,true,base)?
+            arc(mut pen,current,end,rx,ry,angle,large,sweep,pos)?
+        } else { fail InvalidPath { code: 1, at: pos } }
+        previous = command
+        current = end
+    }
+    finish(mut pen,false,at)?
+    pen
+}
+
+/// Parse one SVG path data string. Positive tolerance is measured in source
+/// units. Zero selects a scale-aware tolerance without retaining a token list.
+pub fn parse(data: [u8], tolerance: f32) -> Drawing fails { InvalidPath } {
+    if data.len() > MAX_BYTES { fail InvalidPath { code: 3, at: MAX_BYTES } }
+    if !tolerance.is_finite() || tolerance < 0.0 { fail InvalidPath { code: 5, at: 0 } }
+    let error = tolerance.to_f64()
+    if error == 0.0 {
+        let measure = read(data,0.0)?
+        if span(measure) <= 0.0 { fail InvalidPath { code: 4, at: data.len() } }
+        error = span(measure) / 4096.0
+    }
+    let pen = read(data,error)?
+    let radius = span(pen)*0.5
+    if radius <= 0.0 || pen.points.is_empty() { fail InvalidPath { code: 4, at: data.len() } }
+    // Subtract the origin before taking the half-span. This preserves
+    // both endpoints when a small drawing is far from the SVG origin.
+    let half_x = (pen.hi.x - pen.lo.x)*0.5
+    let half_y = (pen.hi.y - pen.lo.y)*0.5
+    let center_x = pen.lo.x + half_x
+    let center_y = pen.lo.y + half_y
+    let xyz = Vec.with_capacity<f32>(pen.points.len()*3)
+    for contour in pen.contours {
+        let first = contour.first.to_u64()
+        let visible = false
+        for i in first..(first+contour.count.to_u64()) {
+            let p = pen.points[i]
+            let x = (((p.x-pen.lo.x)-half_x)/radius).to_f32()
+            let y = (((p.y-pen.lo.y)-half_y)/radius).to_f32()
+            xyz.push(x)
+            xyz.push(y)
+            xyz.push(0.0)
+            if x != xyz[first*3] || y != xyz[first*3+1] { visible = true }
+        }
+        // Every returned subpath must be usable by tm_resample.
+        if !visible { fail InvalidPath { code: 2, at: data.len() } }
+    }
+    Drawing { xyz: move xyz, contours: move pen.contours, center_x, center_y, radius }
+}
+
+/// Pass an empty xyz slice and five metadata floats to query capacity.
+/// Otherwise write complete contours only, with no gaps or shared endpoints.
+@export("tm_svg")
+pub fn svg_api(data: [u8], tolerance: f32, mut xyz: [f32], mut meta: [f32]) -> i32 {
+    if meta.len() < 5 { return -6 }
+    let drawing = parse(data,tolerance) catch {
+        InvalidPath { code, at } => {
+            meta[0] = at.to_f32()
+            return -code
+        },
+    }
+    let n = drawing.xyz.len()/3
+    meta[0] = drawing.contours.len().to_f32()
+    meta[1] = n.to_f32()
+    meta[2] = drawing.center_x.to_f32()
+    meta[3] = drawing.center_y.to_f32()
+    meta[4] = drawing.radius.to_f32()
+    if xyz.is_empty() { return n.to_i32() }
+    if xyz.len() < n*3 || meta.len() < 5+3*drawing.contours.len() { return -6 }
+    for i in 0..drawing.contours.len() {
+        let part = drawing.contours[i]
+        meta[5+3*i] = part.first.to_f32()
+        meta[6+3*i] = part.count.to_f32()
+        meta[7+3*i] = if part.closed { 1.0 } else { 0.0 }
+    }
+    for i in 0..drawing.xyz.len() { xyz[i] = drawing.xyz[i] }
+    n.to_i32()
+}

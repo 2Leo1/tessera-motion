@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-320 -180 640 360" fill="none" stroke="#61abb4" stroke-width="2.4">
+  <!-- One continuous flight path and two guide rings -->
+  <g transform="rotate(-12)">
+    <path d="M0 0 C155 -193 303 -98 259 25 S-32 89 -181 43 C-337 -13 -264 -154 -140 -87 S72 156 168 94 C252 41 142 -101 0 0 Z"/>
+    <g transform="translate(-190 -11)">
+      <ellipse rx="39" ry="39" />
+      <circle r="26"/>
+    </g>
+    <path d="M153 -20 a38 38 0 1 1 76 0 a38 38 0 1 1 -76 0 Z M167 -20 a24 24 0 1 1 48 0 a24 24 0 1 1 -48 0 Z"/>
+  </g>
+</svg>

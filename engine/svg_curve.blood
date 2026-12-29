@@ -1,0 +1,136 @@
+namespace tessera.svg
+
+// For both types of curve the chord test bounds the whole control hull.
+// Using the distance to the finite segment keeps collinear reversals intact.
+priv fn near(p: Point, a: Point, b: Point, error: f64) -> bool {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let den = dx*dx + dy*dy
+    let x = p.x - a.x
+    let y = p.y - a.y
+    let t = if den > 0.0 { ((x*dx+y*dy)/den).clamp(0.0,1.0) } else { 0.0f64 }
+    let ex = x - t*dx
+    let ey = y - t*dy
+    ex*ex + ey*ey <= error*error
+}
+
+priv fn mid(a: Point, b: Point) -> Point {
+    Point { x: (a.x+b.x)*0.5, y: (a.y+b.y)*0.5 }
+}
+
+// Bisection by de Casteljau. Cap the stack even for a caller who passes
+// subpixel tolerances beyond the useful precision of a float output.
+priv fn cubic(mut pen: Pen, a: Point, b: Point, c: Point, d: Point, at: u64, depth: u32)
+              fails { InvalidPath } {
+    step(mut pen,at)?
+    if same(a,b) && same(a,c) && same(a,d) { return }
+    if pen.tolerance == 0.0 {
+        include(mut pen,a)
+        include(mut pen,b)
+        include(mut pen,c)
+        include(mut pen,d)
+        return
+    }
+    if !same(a,d) && near(b,a,d,pen.tolerance) && near(c,a,d,pen.tolerance) {
+        line(mut pen,a,d,at)?
+        return
+    }
+    if depth >= 24 { fail InvalidPath { code: 3, at } }
+    let ab = mid(a,b)
+    let bc = mid(b,c)
+    let cd = mid(c,d)
+    let abc = mid(ab,bc)
+    let bcd = mid(bc,cd)
+    let half = mid(abc,bcd)
+    cubic(mut pen,a,ab,abc,half,at,depth+1)?
+    cubic(mut pen,half,bcd,cd,d,at,depth+1)?
+}
+
+priv fn quadratic(mut pen: Pen, a: Point, b: Point, c: Point, at: u64) fails { InvalidPath } {
+    if same(a,b) && same(a,c) { return }
+    let p = Point { x:(a.x+2.0*b.x)/3.0, y:(a.y+2.0*b.y)/3.0 }
+    let q = Point { x:(c.x+2.0*b.x)/3.0, y:(c.y+2.0*b.y)/3.0 }
+    cubic(mut pen,a,p,q,c,at,0)?
+}
+
+@derive(Copy)
+priv struct Ellipse {
+    from: Point
+    rx: f64
+    ry: f64
+    sin: f64
+    cos: f64
+    angle: f64
+}
+
+// Evaluate relative to the original endpoint. Half-angle identities avoid
+// subtracting almost equal world positions on a short arc with a huge radius.
+priv fn along(e: Ellipse, delta: f64) -> Point {
+    let (s,c) = (e.angle + 0.5*delta).sin_cos()
+    let scale = 2.0*(0.5*delta).sin()
+    let x = -s*scale*e.rx
+    let y = c*scale*e.ry
+    Point { x:e.from.x + x*e.cos - y*e.sin, y:e.from.y + x*e.sin + y*e.cos }
+}
+
+// For a span up to a quarter turn, the rational quadratic has positive
+// weights 1,cos(span/2),1. Recover its middle control from the true midpoint.
+priv fn piece(mut pen: Pen, e: Ellipse, start: f64, end: f64, a: Point, b: Point,
+              at: u64, depth: u32) fails { InvalidPath } {
+    step(mut pen,at)?
+    let theta = (start+end)*0.5
+    let m = checked(along(e,theta),at)?
+    let width = (end-start).abs()
+    if width <= std.f64.HALF_PI {
+        if pen.tolerance == 0.0 {
+            include(mut pen,a)
+            include(mut pen,m)
+            include(mut pen,b)
+            return
+        }
+        let chord = mid(a,b)
+        let w = (width*0.5).cos()
+        let control = Point { x:m.x+(m.x-chord.x)/w, y:m.y+(m.y-chord.y)/w }
+        if near(control,a,b,pen.tolerance) {
+            line(mut pen,a,b,at)?
+            return
+        }
+    }
+    if depth >= 24 { fail InvalidPath { code: 3, at } }
+    piece(mut pen,e,start,theta,a,m,at,depth+1)?
+    piece(mut pen,e,theta,end,m,b,at,depth+1)?
+}
+
+// Endpoint to center conversion in unit-ellipse space. SVG permits undersized
+// radii, in which case both are increased by exactly the same scale factor.
+priv fn arc(mut pen: Pen, a: Point, b: Point, rx: f64, ry: f64, angle: f64,
+            large: bool, sweep: bool, at: u64) fails { InvalidPath } {
+    if same(a,b) { return }
+    if rx == 0.0 || ry == 0.0 {
+        line(mut pen,a,b,at)?
+        return
+    }
+    let (s,c) = (angle.rem_euclid(360.0)*std.f64.PI/180.0).sin_cos()
+    let dx = (a.x-b.x)*0.5
+    let dy = (a.y-b.y)*0.5
+    let x = (c*dx+s*dy)/rx
+    let y = (c*dy-s*dx)/ry
+    let distance = (x*x+y*y).sqrt()
+    if distance <= 0.0 || !distance.is_finite() { fail InvalidPath { code: 2, at } }
+    let correction = distance.max(1.0)
+    x /= correction
+    y /= correction
+    let q = if distance < 1.0 { (1.0-distance*distance).sqrt()/distance } else { 0.0f64 }
+    let sign = if large == sweep { -q } else { q }
+    let cx = y*sign
+    let cy = -x*sign
+    let e = Ellipse {
+        from:a, rx:rx*correction, ry:ry*correction,
+        sin:s, cos:c, angle:(y-cy).atan2(x-cx),
+    }
+    // asin of the half-chord is stable even when the radii dwarf the chord.
+    let small = 2.0*distance.min(1.0).asin()
+    let extent = if large { std.f64.TAU-small } else { small }
+    let delta = if sweep { extent } else { -extent }
+    piece(mut pen,e,0.0,delta,a,b,at,0)?
+}

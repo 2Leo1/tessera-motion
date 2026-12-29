@@ -82,7 +82,7 @@ function newItem(type) {
 }
 function layerMenu(target) {
   const types=[['newShape','circle'],['newType','text'],['new3d','box'],['newParticles','spark'],['newLines','line'],
-    ['newShader','shader'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newMesh','stack']];
+    ['newShader','shader'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
 }
 function layerOptions(target) {

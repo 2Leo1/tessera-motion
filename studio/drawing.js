@@ -8,7 +8,7 @@
     const buf=motion.e.memory.buffer;
     if (motion.f32.buffer!==buf) motion.refresh();
     try { return fn(base,buf); }
-    finally { motion.e.blood_free(base,n); }
+    finally { motion.e.blood_free(base,n); if(motion.f32.buffer!==motion.e.memory.buffer)motion.refresh(); }
   }
   function coords(buf,ptr,n) {
     const data=new Float32Array(buf,ptr,n*3);
@@ -76,5 +76,5 @@
       return new Float64Array(motion.e.memory.buffer,ptr+bytes,n*3).slice();
     });
   }
-  Object.assign(T,{ink,path,pick,take});
+  Object.assign(T,{ink,path,pick,take,work});
 })(globalThis.Tessera);

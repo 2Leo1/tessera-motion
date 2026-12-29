@@ -62,6 +62,7 @@ Object.assign(dictionary,{
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',
   newCamera:'Camera|Камера',shot:'Camera|Камера',screen:'Overlay|Поверх',
   viewPath:'Camera moves|Движение камеры',orbitShot:'Orbit 360°|Облёт на 360°',pushShot:'Push in|Наезд',panShot:'Tracking shot|Проезд',stillShot:'Reset camera|Сброс камеры',
+  newSvg:'SVG outlines…|Контуры SVG…',traceSvg:'Animate outlines|Оживить контуры',
   newImage:'Image…|Изображение…',newShader:'Shader layer|Шейдер',moreShapes:'All shapes|Все формы',
   reset:'Reset|Сбросить',motionName:'Style|Стиль', newParticles:'Particle field|Поле частиц', new3d:'3D object|Объект 3D',
   newLines:'Connected lines|Связанные линии',accent:'Remix colors|Сменить палитру',

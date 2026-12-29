@@ -58,6 +58,7 @@ async function action(key,target) {
     case 'layer':return layerMenu(target);
     case 'more':return layerOptions(target);
     case 'choose':return select(target.closest('[data-id]').dataset.id,true);
+    case 'newSvg':return chooseFile('svg');
     case 'newMesh':return chooseFile('mesh');
     case 'newImage':return chooseFile('image');
     case 'viewPath':return popup(target,[['orbitShot','orbit'],['pushShot','zoom'],['panShot','line'],'-',['stillShot','reset']]);

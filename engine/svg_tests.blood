@@ -1,0 +1,139 @@
+namespace tessera.svg
+
+test "packed coordinates and relative subpaths" {
+    let d = parse("m+.5e1-.25h10v5h-10zm20,0 1,1",0.0)?
+    assert d.contours.len() == 2 && d.xyz.len() == 21
+    assert d.contours[0].closed && d.contours[0].count == 5
+    assert d.contours[1].first == 5 && !d.contours[1].closed
+    assert d.center_x == 15.5 && d.center_y == 2.25
+    assert d.radius == 10.5
+}
+
+test "cubic loop, quadratic and large elliptical arc" {
+    let d = parse("M0 0C0 -100 100 -100 100 0 Q150 50 200 0 A30 20 -15 10 250 0",0.0)?
+    assert d.contours.len() == 1
+    assert d.contours[0].count > 32
+}
+
+priv fn rejection(source: str, tolerance: f32) -> i32 {
+    let _d = parse(source,tolerance) catch {
+        InvalidPath { code, .. } => { return code }
+    }
+    0
+}
+
+test "implicit lines after a moveto, closepath restart and omitted empty contours" {
+    let d = parse("M0,0 10,0 10,10 Z l2,3 M99,99",0.0)?
+    assert d.center_x == 5.0 && d.center_y == 5.0 && d.radius == 5.0
+    assert d.contours.len() == 2 && d.contours[0].closed
+    assert d.contours[0].count == 4 && d.contours[1].first == 4 && d.contours[1].count == 2
+    assert d.xyz[9] == -1.0 && d.xyz[12] == -1.0
+    assert (d.xyz[15]+0.6).abs() < 0.00001
+    assert (d.xyz[16]+0.4).abs() < 0.00001
+    let e = parse("M.1.1 Q.1.1 .1.1 M2 2L2 2 6 2 M200 200C200 200 200 200 200 200",0.0)?
+    assert e.contours.len() == 1 && e.xyz.len() == 6 && e.radius == 2.0
+}
+
+test "smooth curves reflect only the matching command family" {
+    let a = parse("M10 10 c5 -7 8 -7 10 0 s5 7 10 0 5 -7 10 0",0.025)?
+    let b = parse("M10 10 C15 3 18 3 20 10 C22 17 25 17 30 10 C35 3 35 3 40 10",0.025)?
+    assert a.xyz == b.xyz
+    let c = parse("M0 0q10 10 20 0t20 0 20 0L70 2t10 0s10 10 20 0",0.025)?
+    let d = parse("M0 0Q10 10 20 0Q30 -10 40 0Q50 10 60 0L70 2Q70 2 80 2C80 2 90 12 100 2",0.025)?
+    assert c.xyz == d.xyz
+}
+
+test "the chord test preserves inflections, turnarounds and loops" {
+    let coarse = parse("M0 0C0 100 100-100 100 0",2.0)?
+    let fine = parse("M0 0C0 100 100-100 100 0",0.05)?
+    assert coarse.xyz.len() > 6 && fine.xyz.len() > coarse.xyz.len()
+    let turn = parse("M0 0C100 0 -80 0 20 0",0.1)?
+    assert turn.radius > 10.0 && turn.xyz.len() > 6
+    let oval = parse("M0 0C20 40 20 -40 0 0",0.1)?
+    assert oval.xyz.len() > 30 && oval.xyz[0] == oval.xyz[oval.xyz.len()-3]
+    let straight = parse("M0 0Q10 10 20 20",0.0001)?
+    assert straight.xyz.len() == 6
+}
+
+test "circle from two adjacent flag groups obeys the chord tolerance" {
+    let d = parse("M10 0 A10 10 0 01-10 0 10 10 0 0110 0 Z",0.025)?
+    assert d.contours.len() == 1 && d.contours[0].closed
+    assert d.radius == 10.0
+    assert d.center_x.abs() < 0.00001 && d.center_y.abs() < 0.00001
+    for i in 1..(d.xyz.len()/3) {
+        let x = d.xyz[3*i]
+        let y = d.xyz[3*i+1]
+        assert (x*x+y*y-1.0).abs() < 0.00001
+        let mx = (x+d.xyz[3*i-3])*0.5
+        let my = (y+d.xyz[3*i-2])*0.5
+        assert (mx*mx+my*my).sqrt() >= 0.9975
+    }
+}
+
+test "arc flags, rotation, scaling of small radii and degenerate cases" {
+    let up = parse("M-10 0 A5 5 0 0 1 10 0",0.05)?
+    let down = parse("M-10 0 a-5 -5 0 0 0 20 0",0.05)?
+    assert (up.center_y+5.0).abs() < 0.00001
+    assert (down.center_y-5.0).abs() < 0.00001
+    assert up.radius == 10.0 && down.radius == 10.0
+    let short = parse("M10 0 A10 10 0 0 1 0 10",0.05)?
+    let long = parse("M10 0 a10 10 0 11-10 10",0.05)?
+    assert long.xyz.len() > short.xyz.len()
+    let rotated = parse("M0 -10 A10 5 -270 1 1 0 10",0.05)?
+    assert (rotated.center_x-2.5).abs() < 0.00001 && rotated.radius == 10.0
+    let flat = parse("M0 0 A2 2 0 1 1 0 0 A3 0 30 0 1 10 10",0.0)?
+    assert flat.xyz.len() == 6
+}
+
+test "automatic detail preserves scale and separates far-away coordinates" {
+    let large = parse("M0 0 Q50 100 100 0",0.0)?
+    let small = parse("M0 0 q0.005 0.01 0.01 0",0.0)?
+    assert large.xyz.len() == small.xyz.len()
+    for i in 0..large.xyz.len() { assert (small.xyz[i]-large.xyz[i]).abs() < 0.00001 }
+    let distant = parse("M999999999999.9999 1 H1000000000000",0.0)?
+    assert distant.xyz[0] == -1.0 && distant.xyz[3] == 1.0
+}
+
+test "path syntax and numeric range errors are distinct from blank drawings" {
+    for s in ["L1 2","m0","M,1 0","M0,,1","M0 1,","M1 2 z3 4","M0 1L1e 0",
+              "M0 0Q1 2 3","M0 0 s,1 2 3 4","M0 0A2 4 0 20 4 4","M2 3X0 1",
+              "M0 1,,3 4","M1e+ 3","M0 1, L3 4","M.2.4A2 3 0 0 -1 5 6"] {
+        assert rejection(s,0.0) == 1
+    }
+    assert rejection("M0 0 H1e13",0.0) == 2
+    assert rejection("M0 0 H1e-999",0.0) == 2
+    assert rejection("M0 0h1M1e12 0h-1",0.0) == 2
+    assert rejection("M0 0 C0 10 10 10 10 0",1.0e-20) == 3
+    assert rejection("",0.0) == 4 && rejection("M1 2 H1 A1 1 0 0 1 1 2 Z",0.0) == 4
+    assert rejection("M0 1 L2 2",-1.0) == 5
+    assert rejection("",std.f32.NAN) == 5
+}
+
+test "byte and contour budgets stop large drawings" {
+    let large = Vec.filled<u8>(1048577,32)
+    assert (try parse(large,0.0)).is_err()
+    let many = ""
+    for _i in 0..4097u32 { many.push("M0 0H1") }
+    assert rejection(many,0.0) == 3
+}
+
+test "WASM capacity query and contour slices feed resampling without pen-up lines" {
+    let data = "M0 0H10Z M20 0L30 0"
+    let meta = Vec.filled<f32>(11,0.0)
+    let empty: Vec<f32> = []
+    let n = svg_api(data,0.0,mut empty,mut meta)
+    assert n == 5 && meta[0] == 2.0 && meta[1] == 5.0
+    assert meta[2] == 15.0 && meta[3] == 0.0 && meta[4] == 15.0
+    let xyz = Vec.filled<f32>(15,42.0)
+    assert svg_api(data,0.0,mut xyz,mut meta.slice_mut(0,10)) == -6
+    assert svg_api(data,0.0,mut xyz.slice_mut(0,14),mut meta) == -6
+    assert xyz[0] == 42.0 && xyz[14] == 42.0
+    assert svg_api(data,0.0,mut xyz,mut meta) == n
+    assert meta[5] == 0.0 && meta[6] == 3.0 && meta[7] == 1.0
+    assert meta[8] == 3.0 && meta[9] == 2.0 && meta[10] == 0.0
+    let samples = Vec.filled<f32>(9,0.0)
+    assert tessera.ink.resample(xyz.view_of()[9..15],mut samples) == 3
+    assert (samples[3]-2.0/3.0).abs() < 0.00001 && samples[6] == 1.0
+    assert svg_api("M0 0 !",0.0,mut xyz,mut meta) == -1
+    assert meta[0] == 5.0
+}
