@@ -1,0 +1,109 @@
+namespace tessera
+
+test "build a scene, save and reopen the same layers and controls" {
+    provide { std.sys.MemFs } {
+        let project = Project { name: "Northern lights", duration: 4.0 }
+        let arc = Layer { id: "a", layout: "trefoil", motion: "orbit", count: 250.0 }
+        arc.sweep("ry", 1.0, 3.0, -40.0, 55.0)
+        arc.bind("size", "beat", 3.0)
+        project.add(move arc)
+        project.add(Layer { shape: "sphere", parent: "a", pin: 25 })
+        project.save("a.tessera")?
+        let p = native.open_project("a.tessera")?
+        assert p.name == project.name
+        assert p.layers.len() == 2
+        let first = p.layers[0]
+        assert first.layout == "trefoil" && first.motion == "orbit"
+        assert first.keys.len() == 3 && first.keys[0].field == "ry"
+        assert first.keys[0].time == 1.0 && first.keys[0].value == -40.0
+        assert first.keys[1].time == 2.0 && first.keys[1].value == 55.0
+        assert first.keys[2].time == 3.0 && first.keys[2].value == -40.0
+        assert first.keys[1].ease == "sine"
+        assert first.bindings.len() == 1 && first.bindings[0].source == "beat"
+        assert first.bindings[0].amount == 3.0
+        assert p.layers[1].parent == "a" && p.layers[1].pin == 25
+        assert validate(p) == ""
+    }
+}
+
+test "save validates an edited project before replacing an existing file" {
+    provide { std.sys.MemFs } {
+        let p = Project { name: "Paper" }
+        p.add(Layer { shape: "text", text: "Studio" })
+        p.save("paper.tessera")?
+        p.layers[0].key("misspelled", 1.0, 2.0, "linear")
+        let rejected = try {
+            p.save("paper.tessera")?
+            false
+        } catch {
+            native.Invalid { message, .. } => message.contains("layers[0].keys[0].field"),
+            _ => ?,
+        }
+        assert rejected
+        let previous = native.open_project("paper.tessera")?
+        assert previous.layers[0].text == "Studio" && previous.layers[0].keys.is_empty()
+    }
+}
+
+test "a saved PNG samples the requested instant and leaves the previous frame on invalid time" {
+    provide { std.sys.MemFs } {
+        let p = Project { width: 64, height: 32, duration: 4.0, background: "#000000" }
+        let dot = Layer { shape: "disc", color: "#ffffff", size: 8.0 }
+        dot.sweep("x", 0.0, p.duration, -16.0, 16.0)
+        dot.bind("y", "pointerY", 8.0)
+        p.add(move dot)
+        let r = native.init(move p, native.Options {})?
+        r.pointer_y = 0.5
+        r.save_png("out.png", 2.0)?
+        assert native.pixels(r)[(20 * 64 + 48) * 3] == 255
+        let first = std.sys.Fs.read("out.png")?
+        assert std.bytes.load_u64_be(first, 0) == 0x89504E470D0A1A0A
+        let end = r.duration()
+        let rejected = try {
+            r.save_png("out.png", end)?
+            false
+        } catch {
+            native.Invalid { message, .. } => message.contains("time"),
+            _ => ?,
+        }
+        assert rejected
+        assert std.sys.Fs.read("out.png")? == first
+        r.save_png("out.png", 0.0)?
+        assert native.pixels(r)[(20 * 64 + 16) * 3] == 255
+        assert std.sys.Fs.read("out.png")? != first
+    }
+}
+
+test "point helpers interpolate source and target paths at absolute key times" {
+    let line = Layer {
+        layout: "path", target: "path", size: 6.0, count: 3.0, radius: 16.0, color: "#ffffff",
+    }
+    line.point(-1.0, -0.5, 0.0)
+    line.point(1.0, -0.5, 0.0)
+    line.target_point(-1.0, 0.5, 0.0)
+    line.target_point(1.0, 0.5, 0.0)
+    line.key("mix", 2.0, 1.0, "linear")
+    line.key("mix", 0.0, 0.0, "linear")
+    let p = Project { width: 64, height: 32, background: "#000000", layers: [move line] }
+    let r = native.init(move p, native.Options {})?
+    assert native.draw(mut r, 1.0)
+    assert native.pixels(r)[(16 * 64 + 32) * 3] == 255
+    assert native.draw(mut r, 0.0)
+    assert native.pixels(r)[(8 * 64 + 32) * 3] == 255
+    assert native.draw(mut r, 2.0)
+    assert native.pixels(r)[(24 * 64 + 32) * 3] == 255
+    assert native.pixels(r)[(16 * 64 + 32) * 3] == 0
+}
+
+test "the generator entry point reports the output file or the failed field" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let p = Project { layers: [Layer {}] }
+        assert p.save_cli("example.tessera") == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("example.tessera")
+        p.layers[0].bind("x", "oops", 1.0)
+        assert p.save_cli("example.tessera") == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("layers[0].bindings[0].source")
+        p.layers[0].bindings.clear()
+        assert p.save_cli("absent/example.tessera") == 1
+    }
+}

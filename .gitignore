@@ -11,3 +11,5 @@ node_modules/
 __pycache__/
 *.pyc
 artifacts/
+/examples/blood/*/*.png
+/examples/blood/*/*.tessera

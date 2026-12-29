@@ -1,0 +1,147 @@
+namespace orrery
+
+// One visible track doubles as a moving coordinate frame. Pin the planet
+// and its moons to copy zero and both inherit its tilt and motion.
+priv struct Orbit {
+    id: str
+    color: str
+    radius: f32
+    size: f32
+    laps: f32
+    phase: f32
+    angle: f32
+    tilt: f64
+}
+
+priv fn planet(mut film: tessera.Project, band: Orbit) {
+    let name = band.id
+    let track = tessera.Layer {
+        id: name.clone(), name: "$name / track", layout: "ring", motion: "orbit",
+        shape: "rect", size: 5.0, sx: 1.8, sy: 0.28, fan: 1.0, count: 180.0,
+        links: "loop", stroke: 1.4, radius: band.radius,
+        speed: band.laps, phase: band.phase, rz: band.angle,
+        color: band.color.clone(), end_color: "#597687", opacity: 0.8, blend: "add",
+    }
+    track.sweep("rx", 0.0, film.duration, band.tilt, band.tilt - 18.0)
+    film.add(move track)
+    let moon = tessera.Layer {
+        parent: name.clone(), name: "$name / moons", layout: "ring",
+        motion: "orbit", shape: "sphere", material: "satin",
+        color: band.color.clone(), end_color: "#ffffff", count: 3.0,
+        radius: band.size * 0.95, size: band.size * 0.14, speed: -2.0 * band.laps,
+    }
+    moon.bind("radius", "beat", 6.0)
+    film.add(move moon)
+    film.add(tessera.Layer {
+        parent: name.clone(), name: "$name / planet", shape: "sphere",
+        material: "chrome", size: band.size, color: band.color.clone(), shine: 0.85,
+    })
+}
+
+// A line drawn between two concentric rolling curves. Both contain the same
+// number of samples so the keys can slide each point to its partner.
+priv fn corona(mut film: tessera.Project, lobes: u32, direction: f32) {
+    let steps = 720u32
+    let rays = tessera.Layer {
+        name: "Corona / $lobes lobes", layout: "path", target: "path", motion: "orbit",
+        count: steps.to_f32(), size: 0.0, radius: 155.0, speed: direction,
+        links: "loop", stroke: 1.6, blend: "add", color: "#fc8562", end_color: "#ffe085",
+    }
+    for i in 0..steps {
+        let t = std.f32.TAU * i.to_f32() / steps.to_f32()
+        let (s,c) = t.sin_cos()
+        let (u,v) = (t * lobes.to_f32()).sin_cos()
+        rays.point(0.86*c + 0.12*v, 0.86*s + 0.12*u, 0.0)
+        rays.target_point(0.93*c + 0.27*v, 0.93*s - 0.27*u, 0.36*u)
+    }
+    rays.key("mix", 0.0, 0.0, "sine")
+    rays.key("mix", film.duration * 0.35, 1.0, "sine")
+    rays.key("mix", film.duration, 0.0, "sine")
+    film.add(move rays)
+}
+
+// Every tick points away from the origin. Integer speeds wind the dials
+// back to the same angle after one lap of the timeline.
+priv fn dial(mut film: tessera.Project, radius: f32, count: f32, length: f32, opacity: f32) {
+    film.add(tessera.Layer {
+        name: "Dial / $count marks", shape: "rect", layout: "ring", radius, count,
+        size: length, sx: 1.5, sy: 0.2, fan: 1.0, motion: "orbit", speed: -1.0,
+        color: "#62c7f5", end_color: "#ff8422", blend: "add", opacity,
+    })
+}
+
+priv fn sun(mut film: tessera.Project) {
+    for winding in [5.0f32, 17.0f32] {
+        let outer = winding == 5.0
+        film.add(tessera.Layer {
+            name: "Solar wind / $winding turns", shape: "rect", layout: "ring",
+            radius: 122.0, size: 2.0, count: 720.0, fan: 1.0, motion: "orbit",
+            sx: if outer { 60.0 } else { 42.0 }, sy: if outer { 1.8 } else { 0.76 },
+            twist: winding, spin: if outer { 3.0 } else { 2.0 },
+            color: "#ff610e", end_color: "#ffbc52", blend: "add", opacity: 0.19,
+        })
+    }
+    film.add(tessera.Layer {
+        name: "Core", shape: "sphere", material: "satin",
+        color: "#b6350e", size: 164.0, shine: 0.12,
+    })
+    film.add(tessera.Layer {
+        name: "Latitude lines", layout: "sphere", count: 420.0, motion: "orbit",
+        radius: 88.0, size: 1.4, links: "skip", skip: 12.0, stroke: 1.0,
+        color: "#ff660a", end_color: "#ffda56", blend: "add", opacity: 0.33,
+    })
+    for i in 0..3u32 {
+        corona(mut film, 17 + 6*i, if i == 1 { -1.0 } else { 1.0 })
+    }
+}
+
+priv fn scene() -> tessera.Project {
+    let film = tessera.Project {
+        name: "Copper orrery", width: 1600, height: 900, duration: 12.0, bpm: 90.0,
+        background: "#071120",
+    }
+    film.add(tessera.Layer {
+        name: "Stars", layout: "cloud", count: 900.0, radius: 1100.0,
+        flatness: 0.54, size: 1.9, taper: 0.8, color: "#5da7d8", end_color: "#bdfff9",
+        pulse: 0.74, spread: 4.0, opacity: 0.24, motion: "tide", amount: 0.08,
+    })
+    dial(mut film, 395.0, 900.0, 2.0, 0.3)
+    dial(mut film, 415.0, 180.0, 6.0, 0.45)
+    dial(mut film, 424.0, 12.0, 15.0, 0.6)
+    dial(mut film, 700.0, 220.0, 11.0, 0.45)
+    sun(mut film)
+    planet(mut film, Orbit {
+        id: "Jade", color: "#86fff4", radius: 248.0, size: 42.0,
+        laps: 3.0, phase: 0.10, angle: -12.0, tilt: 41.0,
+    })
+    planet(mut film, Orbit {
+        id: "Copper", color: "#ff9761", radius: 385.0, size: 64.0,
+        laps: -2.0, phase: 0.62, angle: 10.0, tilt: 58.0,
+    })
+    planet(mut film, Orbit {
+        id: "Ice", color: "#67b3ff", radius: 610.0, size: 80.0,
+        laps: 1.0, phase: 0.29, angle: -8.0, tilt: 76.0,
+    })
+    film
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let film = scene()
+    let status = film.save_cli("orrery.tessera")
+    if status != 0 { return status }
+    try {
+        let renderer = tessera.native.init(move film, tessera.native.Options { samples: 2 })?
+        renderer.save_png("orrery.png", 5.5)?
+        std.sys.Stdio.write_out("Saved orrery.png at 5.5 seconds.\n")?
+        0
+    } catch {
+        tessera.native.Invalid { message, .. } => {
+            std.sys.Stdio.eprintln("Preview failed. $message")
+            2
+        },
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("Cannot write $path ($kind)")
+            1
+        },
+    }
+}

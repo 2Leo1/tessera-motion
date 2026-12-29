@@ -1,0 +1,82 @@
+namespace tessera
+
+/// Add a layer at the front of the composition. Existing layers retain their
+/// ordering and ids, so a later layer can follow any previously named layer.
+pub fn Project.add(mut project: Project, move layer: Layer) {
+    project.layers.push(move layer)
+}
+
+/// Append an absolute-time key. The curve belongs to the interval after the key.
+/// At an exact tie the most recently appended key wins, like the Studio sampler.
+pub fn Layer.key(mut layer: Layer, field: str, time: f64, value: f64, ease: str) {
+    layer.keys.push(Key { field: field.clone(), time, value, ease: ease.clone() })
+}
+
+/// A round trip between two values. Include the return key even if it is
+/// exactly at the out point so the last drawn frame approaches the seam.
+pub fn Layer.sweep(mut layer: Layer, field: str, start: f64, end: f64,
+                    from: f64, to: f64) {
+    layer.key(field, start, from, "sine")
+    layer.key(field, (start+end)*0.5, to, "sine")
+    layer.key(field, end, from, "sine")
+}
+
+/// Add a unit-rate signal after the keyed value. For a different oscillator
+/// rate or phase append a Binding directly to the public bindings array.
+pub fn Layer.bind(mut layer: Layer, field: str, source: str, amount: f32) {
+    layer.bindings.push(Binding { field: field.clone(), source: source.clone(), amount })
+}
+
+/// Append one local point to the source path, in units of layer.radius.
+/// Set layout to "path" to distribute count instances over the points.
+pub fn Layer.point(mut layer: Layer, x: f32, y: f32, z: f32) {
+    layer.path.push(x)
+    layer.path.push(y)
+    layer.path.push(z)
+}
+
+/// Append one destination point for a path morph. Set target to "path" and
+/// animate mix, or choose an automatic morph such as "cycle".
+pub fn Layer.target_point(mut layer: Layer, x: f32, y: f32, z: f32) {
+    layer.path2.push(x)
+    layer.path2.push(y)
+    layer.path2.push(z)
+}
+
+/// Write an editable scene. Validate before replacing the output. This saves
+/// Studio projects as well as native scenes, without rendering a frame.
+pub fn Project.save(project: Project, path: str) needs { std.sys.Fs } fails { native.Invalid, std.sys.IoError } {
+    let issue = validate(project)
+    if issue != "" { fail native.Invalid { message: move issue } }
+    let encoded = std.json.encode(project)
+    if encoded.len() > 134217728 { fail native.Invalid { message: "project exceeds 128 MiB" } }
+    std.sys.Fs.write_atomic(path, encoded)?
+}
+
+/// Command entry point for a generator. Return its status directly from main.
+/// For batch jobs and libraries, use save to handle errors in the caller.
+pub fn Project.save_cli(project: Project, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        project.save(path)?
+        std.sys.Stdio.write_out("Saved $path. Open it in Tessera Studio to play or edit.\n")?
+    } catch {
+        native.Invalid { message, .. } => {
+            std.sys.Stdio.eprintln("Cannot save $path. $message")
+            return 2
+        },
+        std.sys.IoError { path: dest, kind } => {
+            std.sys.Stdio.eprintln("Cannot write $dest ($kind)")
+            return 1
+        },
+    }
+    0
+}
+
+namespace tessera.native
+
+/// Sample a frame directly in memory, then atomically replace a PNG.
+pub fn Renderer.save_png(mut r: Renderer, path: str, time: f64)
+                        needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if !draw(mut r, time) { fail Invalid { message: "expected a time within [0, duration)" } }
+    std.sys.Fs.write_atomic(path, png(r))?
+}

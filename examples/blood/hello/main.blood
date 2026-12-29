@@ -1,0 +1,11 @@
+namespace hello
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let film = tessera.Project { name: "Polar light", duration: 6.0 }
+    let silk = tessera.Layer { shape: "rect", layout: "trefoil", motion: "orbit", count: 620.0,
+        radius: 372.0, size: 11.0, sx: 0.25, sy: 16.0, twist: 7.0, blend: "add",
+        color: "#48e5ea", end_color: "#fc5f41", opacity: 0.6 }
+    silk.sweep("ry", 0.0, film.duration, -40.0, 40.0)
+    silk.bind("size", "beat", 2.0)
+    film.add(move silk)
+    film.save_cli("polar.tessera")
+}

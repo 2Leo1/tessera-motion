@@ -1,0 +1,5 @@
+Package {
+    name: "orrery"
+    entry: "orrery.main"
+    deps: [Dep { name: "tessera" }]
+}
