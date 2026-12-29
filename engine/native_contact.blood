@@ -1,0 +1,60 @@
+namespace tessera.native
+
+// The source id is resolved once. The receiver follows the unmodified
+// source pose, so mutual reactions never become a recursive dependency.
+priv fn brushes_of(layers: [tessera.Layer]) -> Vec<u64> {
+    let ids = Vec.filled<u64>(layers.len(), layers.len())
+    for i in 0..layers.len() {
+        let id = layers[i].contact
+        if id == "" { continue }
+        for j in 0..layers.len() {
+            if layers[j].id == id {
+                ids[i] = j
+                break
+            }
+        }
+    }
+    ids
+}
+
+priv fn brush_pose(scene: Scene, brush: Plan, pin: u32, at: f64, mut b: Batch) -> bool {
+    if !signal_at(scene,at,mut b) { return false }
+    if tessera.animate(at,brush.start,brush.end,scene.bpm,brush.base,brush.tracks,
+                        b.signals,mut b.inherited) == 0 { return false }
+    if tessera.playback(b.inherited,brush.path,brush.path2,brush.mods,scene.runs[brush.run].samples,
+                         pin,true,mut b.pose) == 0 { return false }
+    if brush.parent < scene.plans.len() {
+        if !parent_frame(scene,brush,at,mut b) { return false }
+        if tessera.attach(b.carrier,mut b.pose) == 0 { return false }
+    }
+    true
+}
+
+priv fn apply_contact(scene: Scene, plan: Plan, time: f64, used: u64, mut b: Batch) -> bool {
+    let brush = scene.plans[plan.brush]
+    let start = brush.visible_from
+    let end = scene.duration.min(brush.visible_to)
+    let span = b.values[tessera.P_CONTACT_TIME]
+    let delay = b.values[tessera.P_CONTACT_DELAY]
+    let n = if plan.wrap_trails && start == 0.0 && end == scene.duration {
+        tessera.contact.cycle(time,start,end,span,delay,mut b.contact_times)
+    } else {
+        tessera.contact.times(time,start,end,span,delay,mut b.contact_times)
+    }
+    let size = 0u64
+    for i in 0..n.to_u64() {
+        let at = b.contact_times[i*2]
+        if !brush_pose(scene,brush,plan.brush_pin,at,mut b) { continue }
+        b.contact_path[size] = b.pose[3]
+        b.contact_path[size+1] = b.pose[7]
+        b.contact_path[size+2] = b.pose[11]
+        b.contact_path[size+3] = b.contact_times[i*2+1].to_f32()
+        size += 4
+    }
+    if !signal_at(scene,time,mut b) { return false }
+    let mode = b.values[tessera.P_CONTACT_MODE].to_u32()
+    let radius = b.values[tessera.P_CONTACT_RADIUS]
+    let mix = b.values[tessera.P_CONTACT_MIX]
+    tessera.contact.apply(mode,radius,mix,plan.brush_depth,b.contact_path.view_of()[0..size],
+                            mut b.instances.slice_mut(0,used)).to_u64()*16 == used
+}

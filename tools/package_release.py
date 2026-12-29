@@ -32,10 +32,11 @@ WINDOWS = "windows-x86_64"
 WASM = b"\0asm\x01\0\0\0"
 DEMO = "examples/02-china-blue.tessera"
 GUIDES = ("studio.md", "studio-ru.md", "montage.md", "montage-ru.md", "timeline.md",
-          "sound.md", "paths.md", "routes.md", "mattes.md", "lab.md", "kinetic.md",
+          "sound.md", "contact.md", "alpha.md", "paths.md", "routes.md", "mattes.md", "lab.md", "kinetic.md",
           "shaders.md", "obj.md", "modifiers.md", "type.md", "finish.md")
 SHOWCASE = "examples/film/signal-garden.tessera"
-SDK_SECTIONS = {"obj.md": "SDK", "finish.md": "Blood API", "kinetic.md": "Blood API",
+SDK_SECTIONS = {"obj.md": "SDK", "contact.md": "Blood API", "alpha.md": "Reuse the pixels",
+                "finish.md": "Blood API", "kinetic.md": "Blood API",
                 "paths.md": "Work with Blood", "lab.md": "Blood and WebAssembly",
                 "routes.md": "Browser example", "sound.md": "Check the adapter",
                 "type.md": "Blood and WebAssembly", "modifiers.md": "Blood and WebAssembly"}

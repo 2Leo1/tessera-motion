@@ -85,7 +85,7 @@ function projectSettings() {
     const old=seconds();
     edit(()=>{
       for(const l of scene.layers) {
-        const spatial=['x','y','z','size','radius','stroke','reach','focus_x','focus_y'];
+        const spatial=['x','y','z','size','radius','stroke','reach','contact_radius','focus_x','focus_y'];
         if(scale!==1) {
           for(const k of spatial)l[k]=T.adjust(k,l[k]*scale);
           for(const key of l.keys)if(spatial.includes(key.field))key.value=T.adjust(key.field,key.value*scale);

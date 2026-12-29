@@ -57,7 +57,7 @@ Object.assign(dictionary,{
   transparent:'Transparent|Прозрачный', bloom:'Glow|Свечение',fringe:'Fringing|Аберрация',grain:'Grain|Зерно',vignette:'Vignette|Виньетка',mirror:'Symmetry|Симметрия',
   fx:'Post effects|Эффекты кадра',editShader:'Shader code…|Код шейдера…',enterShader:'Use shader|Применить',
   shaderPermission:'Review custom shader code to enable it|Чтобы включить шейдер, проверь его код',
-  gpuFX:'CPU bloom uses brightness. Per-layer glow needs WebGL 2.|На CPU свечение зависит от яркости. Для свечения отдельных слоёв нужен WebGL 2.',gpuAlpha:'Transparency needs WebGL 2|Для прозрачности нужен WebGL 2',gpuShader:'GLSL needs WebGL 2|Для GLSL нужен WebGL 2',
+  gpuFX:'CPU bloom uses brightness. Per-layer glow needs WebGL 2.|На CPU свечение зависит от яркости. Для свечения отдельных слоёв нужен WebGL 2.',gpuShader:'GLSL needs WebGL 2|Для GLSL нужен WebGL 2',
   perf:'Preview quality|Качество просмотра',auto:'Automatic|Авто',full:'Full resolution|Полное',half:'Half resolution|Половина',draft:'Fast|Быстро',
   layerMenu:'Add layer|Добавить слой',create:'Create|Создать',hide:'Hide|Скрыть',show:'Show|Показать',
   lock:'Lock|Закрепить',unlock:'Unlock|Открепить',locked:'Locked|Закреплён',shape:'Shape|Форма',material:'Material|Материал',
@@ -70,6 +70,8 @@ Object.assign(dictionary,{
   clearPath:'Clear path|Убрать путь', font:'Font|Шрифт',contents:'Text|Текст',shader:'Shader|Шейдер',
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',
   masking:'Mask|Маска',matte:'Source|Источник',mask_mode:'Channel|Канал',maskVisible:'Source|Источник',
+  contactTitle:'Contact trail|След влияния',contact:'Brush|Кисть',contact_pin:'Brush copy|№ копии',contact_depth:'Space|Расстояние',
+  contact_mode:'Response|Реакция',editBrush:'Edit brush layer|Править кисть',contactIdeas:'Add a brush…|Добавить кисть…',newContact:'Contact trail…|След влияния…',
   mattes:'Animated mask…|Анимированная маска…',editMatte:'Edit source|Изменить источник',
   newLab:'Simulations…|Симуляции…',physics:'Physics|Физика',simulation:'Model|Модель',
   lab_auto:'Time|Время',labFit:'Fit balls to contacts|Подогнать диаметр',labSeed:'New variation|Новый вариант',
@@ -98,6 +100,7 @@ Object.assign(dictionary,{
   layers:'Layers|Слои',parentOff:'Independent|Независимо', more:'Layer actions|Действия со слоем'
 });
 const optionRU={
+  contacts:'Раздвинуть|Увлечь за собой|Приподнять|Подсветить|Проявить|Стереть',
   masks:'Альфа|Яркость|Инверсия альфы|Инверсия яркости',
   sweeps:'По номерам|По горизонтали|По вертикали|В глубину|От центра|Вразброс',
   simulations:'Нет|Шарики|Бильярд|Ткань на ветру|Струна|Косяк рыб|Гравитация',
@@ -118,6 +121,7 @@ const optionEN={luma:'Luminance',alphaInvert:'Inverted alpha',lumaInvert:'Invert
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};
 function optionLabel(group,v) {
   const values=C[group] || [];
+  if(group==='contacts'&&lang!=='ru')return {part:'Part the field',drag:'Pull along',lift:'Lift',light:'Illuminate',reveal:'Reveal',erase:'Erase'}[v]||v;
   if(group==='units'&&lang!=='ru')return {glyph:'Characters',word:'Words',line:'Lines'}[v]||v;
   const i=values.indexOf(v);
   if(lang==='ru' && i>=0 && optionRU[group]) return optionRU[group].split('|')[i];

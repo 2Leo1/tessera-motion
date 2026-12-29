@@ -1,0 +1,262 @@
+namespace tessera.contact
+
+priv fn valid_window(time: f64, start: f64, end: f64, memory: f32, delay: f32) -> bool {
+    time.is_finite() && start.is_finite() && end.is_finite() && start >= 0.0 &&
+    end > start && memory.is_finite() && memory >= 0.0 && memory <= 4.0 &&
+    delay.is_finite() && delay >= 0.0 && delay <= 4.0
+}
+
+/// Pairs of project seconds and normalized age, newest first. The caller
+/// samples one carrier at each time. Clipping the interval before sampling
+/// keeps a short stroke inside the window even if the source has since ended.
+pub fn times(time: f64, start: f64, end: f64, memory: f32, delay: f32, mut out: [f64]) -> u32 {
+    if !valid_window(time,start,end,memory,delay) || out.len() < 26 { return 0 }
+    let head = time-delay.to_f64()
+    let span = memory.to_f64()
+    if head < start || head-span >= end { return 0 }
+    let latest = if head < end { head } else { std.f64.from_bits(end.to_bits()-1) }
+    let first = (head-span).max(start)
+    if first >= latest {
+        out[0] = latest
+        out[1] = if span == 0.0 { 0.0 } else { ((head-latest)/span).clamp(0.0,1.0) }
+        return 1
+    }
+    for i in 0..13u64 {
+        let t = if i == 12 { first } else { (latest-(latest-first)*(i.to_f64()/12.0)).max(first) }
+        out[i*2] = t
+        out[i*2+1] = ((head-t)/span).clamp(0.0,1.0)
+    }
+    13
+}
+
+/// Keep age monotone while wrapping probes onto a seamless source.
+/// Use this only when the carrier and every parent span the entire project.
+pub fn cycle(time: f64, start: f64, end: f64, memory: f32, delay: f32, mut out: [f64]) -> u32 {
+    if !valid_window(time,start,end,memory,delay) || out.len() < 26 { return 0 }
+    let head = time-delay.to_f64()
+    let period = end-start
+    let span = memory.to_f64()
+    let n: u64 = if span == 0.0 { 1 } else { 13 }
+    for i in 0..n {
+        let age = i.to_f64()/12.0
+        let t = head-span*age
+        if t < start || t >= end {
+            let x = t-start
+            let turns = x/period
+            if !turns.is_finite() { return 0 }
+            let offset = x-turns.floor()*period
+            t = start+offset
+            if t < start || t >= end { t = start }
+        }
+        out[i*2] = t
+        out[i*2+1] = age
+    }
+    n.to_u32()
+}
+
+// The fourth coordinate is age in units of one brush radius. Projecting
+// against the full segment catches fast sweeps between carrier samples.
+@derive(Copy)
+priv struct Segment {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    age: f32 = 0.0
+    dx: f32 = 0.0
+    dy: f32 = 0.0
+    dz: f32 = 0.0
+    da: f32 = 0.0
+    inverse: f32 = 0.0
+    peak: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+}
+
+priv struct Stroke {
+    area: f32
+    left: f32 = 1e20
+    right: f32 = -1e20
+    top: f32 = 1e20
+    bottom: f32 = -1e20
+    near: f32 = -1e20
+    far: f32 = 1e20
+    segments: [Segment; 12] = [Segment {}; 12]
+    n: u64 = 0
+}
+
+priv fn prepare(path: [f32], r: f32, depth: f32, drag: bool, mut stroke: Stroke) -> bool {
+    let n = path.len()/4
+    if n == 0 { return true }
+    stroke.n = std.num.max(1u64,n-1)
+    let inv_area = 1.0f32/(r*r)
+    let moving = false
+    for i in 0..n {
+        let k = 4*i
+        let x = path[k]
+        let y = path[k+1]
+        let z = path[k+2]*depth
+        let age = path[k+3]
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() || !age.is_finite() ||
+           x.abs() > 1e18 || y.abs() > 1e18 || z.abs() > 1e18 ||
+           age < 0.0 || age > 1.0 || (i > 0 && age < path[k-1]) { return false }
+        stroke.left = stroke.left.min(x-r)
+        stroke.right = stroke.right.max(x+r)
+        stroke.top = stroke.top.min(y-r)
+        stroke.bottom = stroke.bottom.max(y+r)
+        stroke.near = stroke.near.max(z+r)
+        stroke.far = stroke.far.min(z-r)
+        if i >= stroke.n { break }
+        let j = if n == 1 { k } else { k+4 }
+        let dx = path[j]-x
+        let dy = path[j+1]-y
+        let dz = path[j+2]*depth-z
+        let da = (path[j+3]-age)*r
+        let length2 = dx*dx+dy*dy+dz*dz+da*da
+        let a = age*r
+        let peak = (1.0f32-a*a*inv_area).max(0.0)
+        if dx != 0.0 || dy != 0.0 || dz != 0.0 { moving = true }
+        let inv: f32 = if length2 > 1e-14 { 1.0/length2 } else { 0.0 }
+        // Normalize in space-time. Slow gestures move less and a stationary
+        // gesture has exactly zero push. Samples run backwards in time.
+        let speed: f32 = if drag { -inv.sqrt() } else { 0.0 }
+        stroke.segments[i] = Segment {
+            x,y,z,age:a,dx,dy,dz,da,inverse:inv,peak:peak*peak,
+            vx:dx*speed,vy:dy*speed,vz:dz*speed
+        }
+    }
+    if !moving { stroke.n = 1 }
+    true
+}
+
+@derive(Copy)
+priv struct Hit {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    weight: f32 = 0.0
+}
+
+@inline
+priv fn influence(stroke: Stroke, x: f32, y: f32, z: f32, inv: f32, drag: bool) -> Hit {
+    if x < stroke.left || x > stroke.right || y < stroke.top || y > stroke.bottom ||
+       z < stroke.far || z > stroke.near { return Hit {} }
+    let hit = Hit {}
+    let sum = 0.0f32
+    for i in 0..stroke.n {
+        let s = stroke.segments[i]
+        // Aging only decreases the possible weight of subsequent segments.
+        // Drag blends their velocities, the other modes keep just the peak.
+        if !drag && hit.weight >= s.peak { break }
+        let u = x-s.x
+        let v = y-s.y
+        let w = z-s.z
+        let h = ((u*s.dx + v*s.dy + w*s.dz - s.age*s.da)*s.inverse).clamp(0.0,1.0)
+        let dx = u-s.dx*h
+        let dy = v-s.dy*h
+        let dz = w-s.dz*h
+        let age = s.age+s.da*h
+        let d = dx*dx+dy*dy+dz*dz+age*age
+        // Compare before normalization so an exact edge has zero alpha.
+        // Even a tiny positive alpha would keep a line endpoint connected.
+        if d >= stroke.area { continue }
+        let fade = (1.0f32-d*inv).max(0.0)
+        let weight = fade*fade
+        if drag {
+            // At a bend or crossing, blend nearby tangents without summing
+            // their strengths. This removes a sudden flip of the velocity.
+            let k = weight*weight
+            hit.x += k*s.vx
+            hit.y += k*s.vy
+            hit.z += k*s.vz
+            sum += k
+        } else if weight > hit.weight {
+            hit.x = dx
+            hit.y = dy
+            hit.z = dz
+        }
+        hit.weight = hit.weight.max(weight)
+    }
+    if drag && sum > 0.0 {
+        hit.x /= sum
+        hit.y /= sum
+        hit.z /= sum
+    }
+    hit
+}
+
+@inline
+priv fn magnify(mut dst: [f32], i: u64, scale: f32) {
+    for row in 0..3u64 {
+        let j = i+row*4
+        dst[j] *= scale
+        dst[j+1] *= scale
+        dst[j+2] *= scale
+    }
+}
+
+/// Apply a recent carrier trajectory to the centers of already pinned
+/// instances. The path consists of up to 13 x,y,z,age records, newest first.
+/// Returns the number of instances processed. An empty path has zero coverage.
+pub fn apply(mode: u32, radius: f32, gain: f32, depth: u32, path: [f32], mut dst: [f32]) -> u32 {
+    if mode > 5 || depth > 1 || !radius.is_finite() || radius < 1.0 || radius > 8192.0 ||
+       !gain.is_finite() || gain < 0.0 || gain > 1.0 || path.len() > 52 || path.len()%4 != 0 ||
+       dst.len()%16 != 0 || dst.len() > 16*65536 { return 0 }
+    let n = dst.len()/16
+    let stroke = Stroke { area:radius*radius }
+    let z = depth.to_f32()
+    if !prepare(path,radius,z,mode==1,mut stroke) { return 0 }
+    if gain == 0.0 || (path.is_empty() && mode != 4) { return n.to_u32() }
+    let inv = 1.0f32/(radius*radius)
+    for i in 0..n {
+        let k = i*16
+        let hit = influence(stroke,dst[k+3],dst[k+7],dst[k+11]*z,inv,mode==1)
+        let amount = gain * hit.weight
+        if mode == 4 {
+            dst[k+15] *= (1.0-gain)+amount
+            continue
+        }
+        if amount <= 0.0 { continue }
+        match mode {
+            0 => {
+                // The radial map r -> r + r*(1-r²)² has slope >= 0.2.
+                // A connected grid can compress around the edge without
+                // turning itself inside out at an isolated brush point.
+                dst[k+3] += hit.x*amount
+                dst[k+7] += hit.y*amount
+                dst[k+11] += hit.z*amount
+                magnify(mut dst,k,1.0-0.65*amount)
+            }
+            1 => {
+                let w = radius*amount*0.8
+                dst[k+3] += hit.x*w
+                dst[k+7] += hit.y*w
+                dst[k+11] += hit.z*w
+            }
+            2 => {
+                dst[k+11] += radius*0.5*amount
+                magnify(mut dst,k,1.0+1.4*amount)
+            }
+            3 => {
+                for j in k+12..k+15 { dst[j] += (1.0-dst[j])*amount }
+            }
+            _ => { dst[k+15] *= 1.0-amount }
+        }
+    }
+    n.to_u32()
+}
+
+@export("tm_contact")
+pub fn apply_api(mode: u32, radius: f32, gain: f32, depth: u32, path: [f32], mut dst: [f32]) -> u32 {
+    apply(mode,radius,gain,depth,path,mut dst)
+}
+
+@export("tm_contact_times")
+pub fn times_api(time: f64, start: f64, end: f64, memory: f32, delay: f32, mut out: [f64]) -> u32 {
+    times(time,start,end,memory,delay,mut out)
+}
+
+@export("tm_contact_cycle")
+pub fn cycle_api(time: f64, start: f64, end: f64, memory: f32, delay: f32, mut out: [f64]) -> u32 {
+    cycle(time,start,end,memory,delay,mut out)
+}

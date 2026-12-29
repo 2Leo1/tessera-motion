@@ -1,0 +1,126 @@
+'use strict';
+// Export real native frames, then compare them to the independent Studio
+// device and alpha PNG export in each browser. Compare associated color
+// because straight color is not uniquely defined at zero coverage.
+const fs=require('node:fs'),path=require('node:path');
+const assert=require('node:assert/strict');
+const pw=require('playwright');
+const {PNG}=require('pngjs');
+const {pathToFileURL}=require('node:url');
+const {execFileSync}=require('node:child_process');
+const build=path.resolve(__dirname,'../build'),dir=path.join(build,'editing');
+const source=path.resolve(process.env.TESSERA_STUDIO||path.join(build,'Tessera.html'));
+const cli=process.env.TESSERA_CLI||path.join(build,process.platform==='win32'?'tessera.exe':'tessera');
+fs.mkdirSync(dir,{recursive:true});
+require(path.join(build,'tessera.js'));
+const T=globalThis.Tessera,w=192,h=108;
+const clip=(mode,patch={},tip={})=>({duration:3,fps:24,width:w,height:h,transparent:true,
+  background:'#005599',performance:[0,0,0,0,1.5,.9,-.6,1,3,0,0,0],
+  layers:[
+    {id:'carrier',enabled:false,layout:'ring',count:3,radius:12,
+      bindings:[{field:'x',source:'pointerX',amount:44},{field:'rz',source:'sine',amount:95,rate:2}]},
+    {id:'tip',enabled:false,shape:'disc',size:4,count:15,layout:'ring',x:-14,radius:20,parent:'carrier',pin:2,
+      bindings:[{field:'y',source:'pointerY',amount:12}],...tip},
+    {id:'art',shape:'disc',count:225,layout:'grid',radius:87,flatness:.54,
+      size:4.2,opacity:.69,color:'#e84836',end_color:'#89d8ee',contact:'tip',
+      contact_mode:mode,contact_radius:55,contact_time:.79,wrap_trails:true,contact_pin:5,...patch}
+  ]
+});
+const scenes=T.catalog.contacts.map(k=>[clip(k),1.375]);
+scenes.push([clip('reveal',{contact_depth:true,z:22,contact_delay:.33}),.35],
+  [clip('part',{contact_depth:true,echoes:3,shutter:.4,links:'chain',stroke:1.75}),.1],
+  [clip('lift',{size:6,parent:'carrier',pin:2,contact_delay:.12},{start:.37,end:1.1}),1.16],
+  [clip('drag',{links:'grid',stroke:1,contact_pin:120,contact_delay:.47},{count:144,simulation:'cloth',radius:38}),1.79]);
+const plate=(color,opacity)=>({width:w,height:h,transparent:true,duration:1,fps:24,
+  layers:[{shape:'disc',size:84,color,opacity}]});
+for(const transition of T.transitions){
+  const film=T.cutList([plate('#ff2000',.87),plate('#0077ff',.23)],{fps:24,overlap:12,transition});
+  scenes.push([JSON.parse(T.serialize(film)),18/24]);
+}
+const decode=buf=>PNG.sync.read(buf).data;
+function err(a,b){
+  assert.equal(a.length,b.length);
+  let largest=0,sum=0;
+  for(let i=0;i<a.length;i+=4){
+    const l=a[i+3],r=b[i+3];
+    for(let k=0;k<4;k++){
+      const delta=k===3?Math.abs(l-r):Math.abs(a[i+k]*l-b[i+k]*r)/255;
+      sum+=delta;largest=Math.max(largest,delta);
+    }
+  }
+  return {mean:sum/a.length,largest};
+}
+const refs=scenes.map(([scene,time],i)=>{
+  const src=path.join(dir,'contact-'+i+'.tessera');
+  fs.writeFileSync(src,JSON.stringify(scene));
+  return decode(execFileSync(cli,['frame',src,'-','--time',String(time)]));
+});
+assert.ok(refs[0].some((v,i)=>i%4===3&&v>0&&v<255),'test needs partial alpha');
+assert.ok(refs.slice(1,6).every(b=>err(refs[0],b).mean>.1),'each response must affect the native scene');
+async function check(browser){
+  const b=await pw[browser].launch({args:browser==='chromium'?['--enable-unsafe-swiftshader']:[]});
+  const p=await b.newPage({viewport:{width:1366,height:858},reducedMotion:'reduce'});
+  const faults=[];
+  p.setDefaultTimeout(22000);
+  p.on('pageerror',err=>faults.push(err.message));
+  try{
+    await p.goto(pathToFileURL(source).href+'#stilltestsoftware');
+    await p.waitForFunction(()=>window.Tessera?.studio);
+    assert.equal(await p.evaluate(()=>Tessera.studio.renderer),'software');
+    const renderings=await p.evaluate(async ({scenes,w,h})=>{
+      const all=[];
+      for(const software of [true,false]){
+        let engine;
+        const out=[];
+        const c=document.createElement('canvas'),outCanvas=document.createElement('canvas');
+        for(const [doc,t] of scenes){
+          if(!engine||engine.scene.version!==(doc.version||1)){
+            engine?.dispose();
+            engine=Tessera.viewer(doc.version===2?outCanvas:c,doc,{software,preserve:true});
+            engine.resize(w,h);
+          }else if(doc.version===2)engine.set(doc);
+          else await engine.open(doc);
+          await engine.ready;
+          if(!software&&engine.kind!=='webgl2')throw Error('GL unavailable');
+          const stats=await engine.render(t,{aa:false});
+          if(stats.warnings.length)throw Error(stats.warnings);
+          let raw='';
+          if(software&&doc.version!==2){
+            engine.render(t,{aa:false,receive:bytes=>{
+              let str='';
+              for(let i=0;i<bytes.length;i+=4096)str+=String.fromCharCode(...bytes.subarray(i,i+4096));
+              raw=btoa(str);
+            }});
+          }
+          out.push({raw,png:engine.canvas.toDataURL('image/png').split(',')[1]});
+        }
+        engine.dispose();
+        all.push(out);
+      }
+      return all;
+    },{scenes,w,h});
+    for(const [api,frames]of renderings.entries()){
+      const errors=frames.map(({png,raw},i)=>{
+        if(raw){
+          const bytes=Buffer.from(raw,'base64');
+          assert.ok(bytes.equals(refs[i]),'raw WASM vs native '+i+' '+JSON.stringify(err(refs[i],bytes)));
+        }
+        return err(refs[i],decode(Buffer.from(png,'base64')));
+      });
+      const v=Math.max(...errors.map(e=>e.mean));
+      console.log(browser,api?'GPU':'software',frames.length,'alpha frames, peak mean error',v.toFixed(5));
+      if(process.env.DEBUG_CONTACT)console.log(errors);
+      // A Canvas2D backing store may round each channel when associating
+      // and unassociating color. Bound every pixel on the software path.
+      assert.ok(api?v<1.5:errors.every(item=>item.largest<=1.5),JSON.stringify(errors));
+    }
+    await p.evaluate(async ([s,t])=>{await Tessera.studio.open(s);Tessera.studio.seek(t);},scenes[0]);
+    await p.click('[data-go=export]');await p.selectOption('#format','png');
+    const [download]=await Promise.all([p.waitForEvent('download'),p.click('#form button[type=submit]')]);
+    assert.ok(err(refs[0],decode(fs.readFileSync(await download.path()))).largest<=1.5);
+    assert.deepEqual(faults,[]);
+    console.log('PASS',browser,'software PNG workflow and six transparent transitions');
+  }finally{await b.close();}
+}
+(async()=>{for(const n of process.argv.slice(2).length?process.argv.slice(2):['chromium'])await check(n);})()
+  .catch(e=>{console.error(e);process.exit(1);});

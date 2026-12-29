@@ -17,6 +17,9 @@ pub struct Invalid {
 
 priv struct Plan {
     matte: u64
+    brush: u64
+    brush_pin: u32
+    brush_depth: u32
     model: u64
     texture: u64
     run: u64
@@ -64,6 +67,8 @@ priv struct Batch {
     ancestor: Vec<f32> = Vec.filled<f32>(16, 0.0)
     view: Vec<f32> = Vec.filled<f32>(16, 0.0)
     pose: Vec<f32> = Vec.filled<f32>(16, 0.0)
+    contact_times: Vec<f64> = Vec.filled<f64>(26, 0.0)
+    contact_path: Vec<f32> = Vec.filled<f32>(52, 0.0)
     has_view: bool = false
     recorded: bool = false
     input_time: f64 = -1.0
@@ -270,6 +275,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
     let textures = bitmaps(project,active.render,mut a)?
     let runs: Vec<Run> = [Run {}]
     let parents = parents_of(project.layers)
+    let brushes = brushes_of(project.layers)
     let plans = Vec.with_capacity<Plan>(size)
     let count: u64 = 0
     let longest: u64 = 0
@@ -318,7 +324,9 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
         let mods = tessera.compile_modifiers(layer.mods)
         retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+mods.len())*4)?
         plans.push(Plan {
-            matte: active.index[i], model, texture, ranges: move ranges, run,
+            matte: active.index[i], brush: brushes[i], brush_pin: layer.contact_pin,
+            brush_depth: if layer.contact_depth { 1 } else { 0 },
+            model, texture, ranges: move ranges, run,
             enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, wrap_trails: layer.wrap_trails, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: move tracks, mods: move mods,
@@ -382,7 +390,7 @@ priv fn parent_frame(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool 
     true
 }
 
-priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
+priv fn signal_at(scene: Scene, time: f64, mut b: Batch) -> bool {
     // Evaluate every distinct exposure, including historical trail samples.
     // Parents and siblings at the same instant reuse those exact signals.
     if time != b.input_time {
@@ -392,6 +400,11 @@ priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
         }
         b.input_time = time
     }
+    true
+}
+
+priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
+    if !signal_at(scene,time,mut b) { return false }
     tessera.animate(time, plan.start, plan.end, scene.bpm, plan.base,
                      plan.tracks, b.signals, mut b.values) == 1
 }
@@ -425,6 +438,9 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
     if plan.parent < scene.plans.len() {
         if !parent_frame(scene, plan, time, mut b) { return false }
         if tessera.pin_batch(b.carrier, mut b.values, mut b.instances.slice_mut(0, used)) == 0 { return false }
+    }
+    if plan.brush < scene.plans.len() && b.values[tessera.P_CONTACT_MIX] > 0.0 {
+        if !apply_contact(scene,plan,time,used,mut b) { return false }
     }
     if b.has_view && !plan.screen {
         if tessera.view_batch(b.view, mut b.values, mut b.instances.slice_mut(0, used)) == 0 { return false }

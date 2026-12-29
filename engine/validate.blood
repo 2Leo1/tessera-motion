@@ -87,6 +87,16 @@ pub fn validate(project: Project) -> str {
             } else { false }
             if !found_mask { return "layers[$i].matte must name another visible-shape layer id" }
         }
+        if project.layers[i].contact != "" {
+            if project.layers[i].shape == "camera" { return "layers[$i].contact cannot move a camera" }
+            let found_source = for j in 0..n {
+                if project.layers[j].id == project.layers[i].contact {
+                    break j != i && project.layers[j].shape != "camera" &&
+                        project.layers[i].screen == project.layers[j].screen
+                }
+            } else { false }
+            if !found_source { return "layers[$i].contact must name another drawable layer in the same space" }
+        }
         if project.layers[i].parent == "" { continue }
         for j in 0..n {
             if project.layers[i].parent == project.layers[j].id {
@@ -116,6 +126,7 @@ priv fn layer_issue(layer: Layer) -> str {
     if rgb(layer.end_color).is_none() { return "end_color must be #RRGGBB" }
     if !fits(layer.name, 512) { return "name exceeds 512 characters" }
     if !fits(layer.id, 512) { return "id exceeds 512 characters" }
+    if !fits(layer.contact, 512) { return "contact exceeds 512 characters" }
     if !fits(layer.matte, 512) { return "matte exceeds 512 characters" }
     if !fits(layer.parent, 512) { return "parent exceeds 512 characters" }
     if !fits(layer.asset, 512) { return "asset exceeds 512 characters" }

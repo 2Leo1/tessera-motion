@@ -1,0 +1,65 @@
+namespace tessera.native
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn sample_brush(mut r: Renderer, time: f64) {
+    assert draw(mut r,time)
+}
+
+test "hidden brush follows a carrier, flashes the correct copy and leaves the input clock intact" {
+    let r = init(tessera.Project {
+        duration: 2.0, transparent: true, width: 64, height: 48,
+        performance: [0.0,0.0,0.0,0.0,1.0,1.0,0.0,1.0],
+        layers: [
+            tessera.Layer { id:"group", enabled:false, x:3.0 },
+            tessera.Layer {
+                id:"nib", enabled:false, parent:"group", x:1.0,
+                bindings:[tessera.Binding { field:"x", source:"pointerX", amount:8.0 }],
+            },
+            tessera.Layer {
+                id:"receiver", contact:"nib", contact_radius:4.0, contact_mode:"reveal",
+                contact_delay:0.25, contact_time:0.5, x:8.0, size:12.0, color:"#ff663d",
+            },
+        ],
+    }, Options {})?
+    sample_brush(mut r,0.75)
+    let k: u64 = 4*(24*64+40)
+    assert pixels(r)[k+3] == 255
+    assert r.batch.input_time == 0.75
+    assert r.batch.signals[4] == 0.75
+    sample_brush(mut r,0.0)
+    assert pixels(r)[k+3] == 0
+    sample_brush(mut r,0.75)
+    assert pixels(r)[k+3] == 255
+}
+
+test "a high pin selects one particle of a hidden sibling without allocating a dense batch" {
+    let r = init(tessera.Project {
+        duration: 2.0, width:96, height:64,
+        layers:[
+            tessera.Layer { id:"brush", count:65536.0, enabled:false,
+                radius:20.0, layout:"line", contact:"copy" },
+            tessera.Layer { id:"copy", contact:"brush", contact_pin:65535, x:21.0,
+                size:8.0, contact_mode:"part", contact_radius:10.0, wrap_trails:true },
+        ],
+    }, Options {})?
+    sample_brush(mut r,0.0)
+    assert r.batch.instances.len() == 16
+    assert r.batch.instances[3] > 21.0
+}
+
+test "contact references cannot cross camera space or refer to the same layer" {
+    let project = tessera.Project {
+        layers:[tessera.Layer {id:"brush",screen:true},
+                tessera.Layer {id:"ink",contact:"brush"}]
+    }
+    assert tessera.validate(project) != ""
+    project.layers[1].screen = true
+    assert tessera.validate(project) == ""
+    project.layers[1].contact = "ink"
+    assert tessera.validate(project) != ""
+    project.layers[1].contact = "unknown"
+    assert tessera.validate(project) != ""
+    project.layers[1].contact = "brush"
+    project.layers[0].shape = "camera"
+    assert tessera.validate(project) != ""
+}

@@ -133,9 +133,11 @@ async function check(browser){
       for(const s of transparent.sources){s.project.transparent=true;s.project.width=320;s.project.height=180;}
       for(const effect of T.transitions){
         transparent.clips[1].transition=effect;
-        video.set(transparent);await video.frame(1189);
-        const pixels=image(video.canvas);
-        verify(!pixels.some(x=>x),'alpha '+effect);
+        for(const device of [cpu,video]){
+          device.set(transparent);await device.frame(1189);
+          const pixels=image(device.canvas);
+          verify(!pixels.some(x=>x),'alpha '+device.kind+' '+effect);
+        }
       }
       cpu.dispose();video.dispose();
       return {worst,stats};

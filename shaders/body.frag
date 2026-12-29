@@ -20,15 +20,26 @@ uniform bool mapped;
 #include "materials.glsl"
 
 float mask() {
-    vec2 q = abs(st-.5);
+    vec2 uv = st-.5;
+    vec2 q = abs(uv), n;
     float d;
     if (shape == 0) {
         vec2 a = q - (.5 - surface.z);
-        d = length(max(a,vec2(0.))) + min(max(a.x,a.y),0.) - surface.z;
+        vec2 edge = max(a,vec2(0.));
+        float corner = length(edge);
+        d = corner + min(max(a.x,a.y),0.) - surface.z;
+        n = corner>.000001 ? edge/corner :
+            (a.x>=a.y ? vec2(1.,0.) : vec2(0.,1.));
+        n *= mix(vec2(-1.),vec2(1.),step(vec2(0.),uv));
     } else {
-        d = length(q)-.5;
+        float r = length(uv);
+        d = r-.5;
+        n = r>.000001 ? uv/r : vec2(1.,0.);
     }
-    float aa = max(fwidth(d),.000001);
+    // Project the local normal through the texture Jacobian. Measuring
+    // the distance field itself across a pixel quad breaks down near a
+    // tiny circle's center and makes diagonal edges visibly heavier.
+    float aa = max(length(vec2(dot(n,dFdx(st)),dot(n,dFdy(st)))),.000001);
     float outside = clamp(.5 - d/aa,0.,1.);
     if (shape == 2 || finish == 4) {
         float width = surface.y/max(.0001,surface.x);

@@ -83,6 +83,9 @@
       this.viewAt = chunk(inst*4);
       this.poseAt = chunk(inst*4);
       this.grabAt = chunk(6*4);
+      this.contactTimesAt = chunk(26*8);
+      this.trailAt = chunk(52*4);
+      this.tipAt = chunk(inst*4);
       this.cameras = [];
       this.hasMasks = false;
       this.camera = null;
@@ -128,6 +131,7 @@
         const {layer} = row;
         row.parent = this.byId.get(layer.parent);
         row.mask = this.byId.get(layer.matte);
+        row.brush = this.byId.get(layer.contact);
         if(row.mask)this.hasMasks=true;
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
         this.f64.set(tracks,row.tracks/8);
@@ -164,6 +168,7 @@
       const row = this.byId.get(layer.id);
       if (!row || (layer.shape==='camera')!==this.cameras.includes(row) || row.layer !== layer || layer.count > this.capacity ||
           row.run.key !== runKey(layer) ||
+          row.brush !== this.byId.get(layer.contact) ||
           row.mask !== this.byId.get(layer.matte) || row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
           layer.path2.length !== row.points2 ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {
@@ -234,6 +239,39 @@
       }
       return true;
     }
+    // Sample one pin, not a complete particle field. A brush follows the
+    // authored motion of its ancestors. Effects do not recursively feed into
+    // one another, so two layers can paint each other in either draw order.
+    brushPath(row,time) {
+      const brush=row.brush, b=this.ptr, e=this.e;
+      let start=0,end=this.scene.duration;
+      for(let node=brush;node;node=node.parent){
+        start=Math.max(start,node.layer.start);
+        if(node.layer.end)end=Math.min(end,node.layer.end);
+      }
+      const times=row.layer.wrap_trails && !start && end===this.scene.duration ?
+        e.tm_contact_cycle : e.tm_contact_times;
+      const n=times(time,start,end,this.values[P.contact_time],this.values[P.contact_delay],
+        b+this.contactTimesAt,26);
+      const tip=b+this.tipAt,base=this.tipAt/4;
+      let used=0;
+      for(let i=0;i<n;i++){
+        const pair=this.contactTimesAt/8+i*2, t=this.f64[pair];
+        this.input(t);
+        if(!this.channels(brush,t,this.parentAt) ||
+           !this.poses(brush,b+this.parentAt,tip,row.layer.contact_pin) ||
+           !this.parentFrame(brush,t))continue;
+        if(brush.parent)e.tm_attach(b+this.carrierAt,inst,tip,inst);
+        const dst=this.trailAt/4+used;
+        this.f32[dst]=this.f32[base+3];
+        this.f32[dst+1]=this.f32[base+7];
+        this.f32[dst+2]=this.f32[base+11];
+        this.f32[dst+3]=this.f64[pair+1];
+        used+=4;
+      }
+      if(n)this.input(time);
+      return used;
+    }
     cameraAt(time) {
       const e=this.e,b=this.ptr;
       this.camera=null;
@@ -270,9 +308,16 @@
       if (this.values[P.count] > this.capacity) throw new RangeError('Recompile after changing count');
       const count = this.poses(row,v,dst);
       if (!count) return null;
+      // Do this first so the recipient's carrier is still available for picking.
+      const reacts=row.brush&&this.values[P.contact_mix]>0;
+      const used=reacts?this.brushPath(row,time):0;
       if (row.parent) {
         if (!this.parentFrame(row,time)) return null;
         e.tm_pin(b+this.carrierAt,inst,v,WIDTH,dst,count*inst);
+      }
+      if(reacts && e.tm_contact(this.values[P.contact_mode],this.values[P.contact_radius],
+          this.values[P.contact_mix],+row.layer.contact_depth,b+this.trailAt,used,dst,count*inst)!==count){
+        throw new T.SceneError(row.layer.name,'Invalid contact path');
       }
       if (this.camera && !row.layer.screen) e.tm_view(b+this.viewAt,inst,v,WIDTH,dst,count*inst);
       const segments = withLinks && this.values[P.links] !== 0
@@ -302,7 +347,8 @@
             }
             const sample = this.sample(row.layer.id,past,true,true);
             if (!sample) continue;
-            sample.opacity = falloff * (1-i/(n+1))**2;
+            const weight=Math.fround(1-Math.fround(i/(n+1)));
+            sample.opacity=Math.fround(Math.fround(falloff*weight)*weight);
             draw(sample);
             batches++; count += sample.count; segments += sample.segments;
           }

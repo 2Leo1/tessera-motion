@@ -87,8 +87,8 @@ async function test(browser){
           for(const spec of scenes){
             await e.open(spec);get(aa);all.push(out.toDataURL().split(',')[1]);
           }
-          if(!software){
-            const [source,top]=scenes[0].layers;
+          const [source,top]=scenes[0].layers;
+          {
             for(const mask_mode of ['alpha','luma','alphaInvert','lumaInvert']){
               await e.open({...scenes[0],transparent:true,layers:[
                 {shape:'rect',size:400,color:'#0000ff',opacity:.35},source,
@@ -97,6 +97,8 @@ async function test(browser){
               get(aa);
               alpha.push([mask_mode,...g.getImageData(160,90,1,1).data,...g.getImageData(20,20,1,1).data]);
             }
+          }
+          if(!software){
             await e.open({...scenes[0],layers:[source,
               {...top,shape:'shader',shader:'silk',glow:.4},
               {shape:'shader',shader:'fluted',size:350,backdrop:true,matte:'a',mask_mode:'alphaInvert'}]});

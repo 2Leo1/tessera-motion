@@ -74,7 +74,7 @@ def studio():
     write(OUT/'tessera.js',runtime)
     example_files = sorted((ROOT/'examples').glob('*.tessera'))
     library = [json.loads(read(f)) for f in example_files]
-    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','montage','splice','strip','find','boot']
+    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','contact','montage','splice','strip','find','boot']
     editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';',
               'const POSTERS = '+json_string(posters(example_files))+';',
               'const SHOWCASE = '+json_string(assemble(library, compact=True))+';']

@@ -92,7 +92,7 @@
     const a = put(record(data, path), layerDefaults, path);
     for (const k of numeric) control(a[k], path + k, k);
     for (const k of selectors) pick(a[k], path + k, C[C.selectors[k]]);
-    for (const k of ['name','id','font','shader','parent','matte','asset','decal']) word(a[k], path+k);
+    for (const k of ['name','id','font','shader','parent','matte','contact','asset','decal']) word(a[k], path+k);
     word(a.text,path+'text',16384);
     number(a.extrusion,path+'extrusion',.01,2);
     number(a.tracking,path+'tracking',-.06,1);
@@ -101,6 +101,7 @@
     for (const k of ['color','end_color']) a[k] = color(a[k],path+k);
     number(a.seed,path+'seed',0,4294967295,true);
     number(a.pin,path+'pin',0,4294967295,true);
+    number(a.contact_pin,path+'contact_pin',0,4294967295,true);
     number(a.start,path+'start',0,1e9);
     number(a.end,path+'end',0,1e9);
     check(!a.end || a.end > a.start, path+'end', 'must be after start');
@@ -142,6 +143,11 @@
     });
     const checked = new Set();
     for (const layer of layers) {
+      if(layer.contact){
+        const source=byId.get(layer.contact);
+        check(layer.shape!=='camera'&&source&&source!==layer&&source.shape!=='camera'&&source.screen===layer.screen,
+          'contact','expected another drawable layer in the same space as '+layer.name);
+      }
       if(layer.matte){
         const source=byId.get(layer.matte);
         check(layer.shape!=='camera'&&source&&source!==layer&&source.shape!=='camera',

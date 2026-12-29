@@ -4,7 +4,7 @@ const manualMorph=new Set();
 const ranges={x:[-960,960],y:[-540,540],z:[-1200,1200],size:[0,520],scale:[0,3],sx:[.01,5],sy:[.01,5],sz:[.01,5],
   arc_y:[-.6,.6],arc_z:[-.8,.8],radius:[0,960],count:[1,480],turns:[.1,12],speed:[-4,4],amount:[-2,2],spin:[-4,4],twist:[-8,8],
   phase:[0,1],shift:[-3,3],hue:[-180,180],stroke:[0,18],echoes:[0,12],shutter:[0,1.5],skip:[1,48],
-  focus_x:[-960,960],focus_y:[-540,540],reach:[1,1200],magnet:[-1,1],p1:[0,1],p2:[0,1],p3:[0,1],p4:[0,1]};
+  contact_radius:[1,720],focus_x:[-960,960],focus_y:[-540,540],reach:[1,1200],magnet:[-1,1],p1:[0,1],p2:[0,1],p3:[0,1],p4:[0,1]};
 for(const k of ['rx','ry','rz','tilt','turn','roll'])ranges[k]=[-180,180];
 function group(id,content,all=false) {
   return '<details data-group="'+id+'" '+(expanded.has(id)?'open':'')+'><summary>'+esc(tr(id))+icon('down',15)+'</summary>'+
@@ -188,12 +188,14 @@ function inspect() {
   ]:[
     group('geometry',geometry), type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     l.simulation!=='none'?group('physics',labPanel(l)):'',
+    l.contact?group('contactTitle',contactPanel(l)):'',
     l.matte?group('masking',maskPanel(l)):'',
     group('layout',matrix),group('motion',moving),
     l.simulation==='none'?group('physics',labPanel(l)):'',group('stack',stackList(l)),
     group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
     group('colorTitle',colorRow('end_color')+field('palette')+field('material')+mapControls(l)+field('blend')+
       sliders('hue','shift','shine','glow')+command('accent','palette')),
+    l.contact?'':group('contactTitle',contactPanel(l)),
     l.matte?'':group('masking',maskPanel(l)),
     group('links',field('links')+sliders('stroke','skip','reveal','bevel')),
     group('advanced',sliders('turns','flatness','depth','scatter','phase','spread','pulse','taper','mix')+
@@ -310,6 +312,7 @@ function applyChoice(k,value) {
   const l=selected();
   if (!l || l.locked) return;
   edit(()=>{
+    if(k==='contact')return pickBrush(l,value);
     if(k==='matte')return pickMatte(l,value);
     if (k==='target') {
       if (!value) {
@@ -358,7 +361,7 @@ function applyChoice(k,value) {
     if (k==='shader') {
       if(value==='custom')return;
       l.source='';
-      if(filterPrograms.has(value)&&!l.asset){l.backdrop=true;l.screen=true;}
+      if(filterPrograms.has(value)&&!l.asset){checkSpace(l,true);l.backdrop=true;l.screen=true;}
     }
     if (k==='layout' && value!=='single' && l.count===1 && !l.keys.some(q=>q.field==='count')) {
       l.count=48;l.size=Math.min(32,l.size);
@@ -430,7 +433,9 @@ panel.addEventListener('change',e=>{
     if (a.type==='number'&&!Number.isFinite(a.valueAsNumber)) { inspect();return; }
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
-      if (k==='track'||k==='screen'||k==='wrap_trails')l[k]=a.checked;
+      if(k==='screen')checkSpace(l,a.checked);
+      if (k==='track'||k==='screen'||k==='wrap_trails'||k==='contact_depth')l[k]=a.checked;
+      if(k==='contact_pin')l.contact_pin=clamp(Math.round(v)-1,0,65535);
       if(k==='matteVisible'){
         const source=scene.layers.find(q=>q.id===l.matte);
         if(source&&!source.locked)source.enabled=a.checked;

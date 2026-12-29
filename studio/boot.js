@@ -17,6 +17,9 @@ async function action(key,target) {
     case 'perform':return interactionDialog();
     case 'find':return commandSearch();
     case 'ideas':return ideas();
+    case 'newContact':return contactIdeas();
+    case 'contactIdeas':return contactIdeas(true);
+    case 'editBrush':if(l?.contact){select(l.contact,true);revealLayer();}return;
     case 'mattes':return maskIdeas();
     case 'editMatte':if(l?.matte){select(l.matte,true);revealLayer();}return;
     case 'newLab':return newLab();

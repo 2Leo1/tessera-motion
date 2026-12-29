@@ -1,0 +1,242 @@
+namespace tessera.contact
+
+test "one instantaneous probe and an expanding copy" {
+    let t = Vec.filled<f64>(26,-1.0)
+    assert times(1.0,1.0,4.0,0.5,0.0,mut t) == 1
+    assert t[0] == 1.0 && t[1] == 0.0
+    let dst = Vec.filled<f32>(16,0.0)
+    assert apply(2,180.0,1.0,0,[0.0,0.0,0.0,0.0],mut dst) == 1
+    assert dst[11] == 90.0
+}
+
+priv fn close(a: f32, b: f32) -> bool { (a-b).abs() <= 0.00002 }
+
+priv fn copy_at(x: f32,y: f32,z: f32) -> Vec<f32> {
+    [1.0,0.0,0.0,x, 0.0,2.0,0.0,y, 0.0,0.0,3.0,z, 0.0,0.25,1.0,0.5]
+}
+
+test "time interval is cropped at the start without changing the age scale" {
+    let v = Vec.filled<f64>(28,-2.0)
+    assert times(1.0,0.5,2.0,1.0,0.25,mut v) == 13
+    assert v[0] == 0.75 && v[1] == 0.0
+    assert v[24] == 0.5 && v[25] == 0.25
+    assert v[26] == -2.0 && v[27] == -2.0
+    for i in 1..13u64 {
+        let j = 2*i
+        assert v[j] < v[j-2] && v[j+1] > v[j-1]
+        assert v[j]+v[j+1] == 0.75
+    }
+}
+
+test "the last live probe stays before the exclusive end then fades out" {
+    let v = Vec.filled<f64>(26,-1.0)
+    assert times(4.5,0.0,4.0,1.0,0.0,mut v) == 13
+    assert v[0].to_bits() == 4.0f64.to_bits()-1
+    assert v[1] >= 0.5 && v[1] < 0.500000001
+    assert v[24] == 3.5 && v[25] == 1.0
+    assert times(5.0,0.0,4.0,1.0,0.0,mut v) == 0
+    assert times(4.0,0.0,4.0,0.0,0.0,mut v) == 0
+    assert times(4.0,0.0,4.0,0.0,0.25,mut v) == 1
+    assert v[0] == 3.75 && v[1] == 0.0
+    assert times(1.0,1.0,4.0,2.0,0.25,mut v) == 0
+}
+
+test "random access at an hour retains a subframe and permits a single ULP clip" {
+    let v = Vec.filled<f64>(26,0.0)
+    let t = 3599.0f64+1.0/240.0
+    assert times(t,0.0,3600.0,0.125,0.0,mut v) == 13
+    assert v[0] == t && v[24] == t-0.125
+    let end = std.f64.from_bits(t.to_bits()+1)
+    assert times(t+0.125,t,end,0.25,0.0,mut v) == 1
+    assert v[0] == t && v[1] == 0.5
+}
+
+test "invalid clocks never modify the caller's samples" {
+    let v = Vec.filled<f64>(26,-1.0)
+    assert times(std.f64.NAN,0.0,2.0,1.0,0.0,mut v) == 0
+    assert times(1.0,1.0,1.0,0.5,0.0,mut v) == 0
+    assert times(1.0,-0.5,1.0,0.5,0.0,mut v) == 0
+    assert times(1.0,0.0,2.0,4.01,0.0,mut v) == 0
+    assert times(1.0,0.0,2.0,1.0,-1.0,mut v) == 0
+    assert times(1.0,0.0,2.0,1.0,std.f32.NAN,mut v) == 0
+    assert times(1.0,0.0,2.0,1.0,0.0,mut v.slice_mut(0,25)) == 0
+    for value in v { assert value == -1.0 }
+}
+
+test "fast motion sweeps across intermediate points without a gap" {
+    let path: Vec<f32> = [10.0,0.0,0.0,0.0, -10.0,0.0,0.0,1.0]
+    let mid = copy_at(0.0,0.0,0.0)
+    assert apply(3,10.0,1.0,0,path,mut mid) == 1
+    // h = 0.4, normalized space-time distance squared = (2²+4²)/10².
+    assert close(mid[12],0.64)
+    assert close(mid[13],0.73)
+    assert mid[14] == 1.0 && mid[15] == 0.5
+    assert mid[0] == 1.0 && mid[3] == 0.0
+    let dense = copy_at(0.0,0.0,0.0)
+    let split: Vec<f32> = [10.0,0.0,0.0,0.0, 0.0,0.0,0.0,0.5, -10.0,0.0,0.0,1.0]
+    assert apply(3,10.0,1.0,0,split,mut dense) == 1
+    assert close(dense[12],mid[12])
+}
+
+test "the response at a crossing is bounded by the strongest nearby segment" {
+    let path: Vec<f32> = [10.0,0.0,0.0,0.0, -10.0,0.0,0.0,0.5, 10.0,0.0,0.0,1.0]
+    let mid = copy_at(0.0,0.0,0.0)
+    let early = copy_at(0.0,0.0,0.0)
+    assert apply(3,10.0,1.0,0,path,mut mid) == 1
+    assert apply(3,10.0,1.0,0,path.view_of()[0..8],mut early) == 1
+    assert mid[12] == early[12] && mid[12] < 1.0
+}
+
+test "part pushes radially with a soft boundary and retains basis orientation" {
+    let a = copy_at(3.0,4.0,11.0)
+    let b = copy_at(-3.0,-4.0,17.0)
+    let c = copy_at(0.0,10.0,0.0)
+    let p: Vec<f32> = [0.0,0.0,9.0,0.0]
+    assert apply(0,10.0,1.0,0,p,mut a) == 1
+    assert apply(0,10.0,1.0,0,p,mut b) == 1
+    assert apply(0,10.0,1.0,0,p,mut c) == 1
+    assert a[3] > 3.0 && a[7] > 4.0
+    assert a[3] == -b[3] && a[7] == -b[7]
+    assert a[11] == 11.0 && b[11] == 17.0
+    assert a[0] < 1.0 && a[5] == 2.0*a[0] && a[10] == 3.0*a[0]
+    assert c[7] == 10.0 && c[0] == 1.0
+    assert a[12] == 0.0 && a[15] == 0.5
+}
+
+test "drag follows the gesture and slows to zero without undefined directions" {
+    let a = copy_at(0.0,0.0,0.0)
+    let b = copy_at(0.0,0.0,0.0)
+    let c = copy_at(0.0,0.0,0.0)
+    let d = copy_at(0.0,0.0,0.0)
+    assert apply(1,10.0,1.0,0,[10.0,0.0,0.0,0.0,-10.0,0.0,0.0,1.0],mut a) == 1
+    assert apply(1,10.0,1.0,0,[-10.0,0.0,0.0,0.0,10.0,0.0,0.0,1.0],mut b) == 1
+    assert apply(1,10.0,1.0,0,[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],mut c) == 1
+    assert apply(1,10.0,1.0,0,[0.0,0.0,0.0,0.0,-0.1,0.0,0.0,1.0],mut d) == 1
+    assert close(a[3],8.0*0.64*20.0/500.0f32.sqrt()) && b[3] == -a[3]
+    assert c[3] == 0.0 && c[7] == 0.0 && c[11] == 0.0
+    assert d[3] > 0.0 && d[3] < 0.1
+    assert apply(1,10.0,1.0,1,[0.0,0.0,0.0,0.0],mut c) == 1
+    assert c[3] == 0.0 && c[7] == 0.0 && c[11] == 0.0
+}
+
+test "XYZ separation and planar projection see different material" {
+    let p: Vec<f32> = [0.0,0.0,32.0,0.0]
+    let a = copy_at(0.0,0.0,0.0)
+    let b = copy_at(0.0,0.0,0.0)
+    let c = copy_at(0.0,0.0,0.0)
+    assert apply(2,10.0,0.5,0,p,mut a) == 1
+    assert apply(2,10.0,0.5,1,p,mut b) == 1
+    assert apply(1,10.0,1.0,1,[0.0,0.0,0.0,0.0,0.0,0.0,-20.0,1.0],mut c) == 1
+    assert a[11] == 2.5 && close(a[0],1.7)
+    assert b[11] == 0.0 && b[0] == 1.0
+    assert c[11] > 0.0 && c[3] == 0.0 && c[7] == 0.0
+}
+
+test "reveal and erase split the original alpha and honor partial strength" {
+    for h in 0..12u64 {
+        let x = h.to_f32()
+        let show = copy_at(x,0.0,0.0)
+        let hide = copy_at(x,0.0,0.0)
+        let p: Vec<f32> = [0.0,0.0,0.0,0.0]
+        assert apply(4,10.0,1.0,0,p,mut show) == 1
+        assert apply(5,10.0,1.0,0,p,mut hide) == 1
+        assert close(show[15]+hide[15],0.5)
+        assert show[3] == x && show[0] == 1.0 && show[12] == 0.0
+    }
+    let a = copy_at(0.0,0.0,0.0)
+    let b = copy_at(0.0,0.0,0.0)
+    let c = copy_at(0.0,0.0,0.0)
+    assert apply(4,10.0,0.25,0,[],mut a) == 1 && a[15] == 0.375
+    assert apply(4,10.0,1.0,0,[],mut b) == 1 && b[15] == 0.0
+    assert apply(5,10.0,1.0,0,[],mut c) == 1 && c[15] == 0.5
+}
+
+test "zero mix preserves every component and repeatable paths age in place" {
+    for mode in 0..6u32 {
+        let v = copy_at(1.0,2.0,3.0)
+        let original = v.clone()
+        assert apply(mode,4.0,0.0,1,[1.0,2.0,3.0,0.0],mut v) == 1
+        for i in 0..16u64 { assert v[i] == original[i] }
+    }
+    let v = copy_at(1.0,2.0,3.0)
+    assert apply(3,16.0,1.0,1,[1.0,2.0,3.0,0.5,1.0,2.0,3.0,1.0],mut v) == 1
+    assert v[12] == 0.5625
+}
+
+test "malformed contacts are rejected before changing instances" {
+    let a = copy_at(0.0,0.0,0.0)
+    let keep = a.clone()
+    assert apply(6,5.0,1.0,0,[],mut a) == 0
+    assert apply(0,0.0,1.0,0,[],mut a) == 0
+    assert apply(0,5.0,std.f32.NAN,0,[],mut a) == 0
+    assert apply(0,5.0,1.0,2,[],mut a) == 0
+    assert apply(0,5.0,1.0,0,[1.0,0.0,0.0],mut a) == 0
+    assert apply(0,5.0,1.0,0,[1.0,0.0,0.0,-0.1],mut a) == 0
+    assert apply(0,5.0,1.0,0,[1.0,0.0,0.0,0.5,1.0,0.0,0.0,0.2],mut a) == 0
+    assert apply(0,5.0,1.0,0,[1.0,std.f32.INFINITY,0.0,0.0],mut a) == 0
+    assert apply(0,5.0,1.0,0,[],mut a.slice_mut(0,15)) == 0
+    let long = Vec.filled<f32>(56,0.0)
+    assert apply(0,5.0,1.0,0,long,mut a) == 0
+    for i in 0..16u64 { assert a[i] == keep[i] }
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn apply_budget(p: [f32],mut dst: [f32]) -> u32 {
+    apply(1,180.0,1.0,1,p,mut dst)
+}
+
+test "a full-sized carrier stroke has no per-instance or per-frame allocations" {
+    let dst = Vec.filled<f32>(65536*16,0.0)
+    let path = Vec.filled<f32>(52,0.0)
+    for i in 0..13u64 {
+        path[4*i] = -12.0*i.to_f32()
+        path[4*i+3] = i.to_f32()/12.0
+    }
+    assert apply_budget(path,mut dst) == 65536
+    assert dst[3] > 0.0 && dst[3] == dst[65536*16-13]
+}
+
+test "wrapping a whole source maps historical samples across zero with continuous age" {
+    let v = Vec.filled<f64>(26,-1.0)
+    assert cycle(0.25,0.0,6.0,1.5,0.125,mut v) == 13
+    assert v[0] == 0.125 && v[1] == 0.0
+    assert v[2] == 0.0 && v[3] == 1.0/12.0
+    assert v[4] == 5.875 && v[5] == 2.0/12.0
+    assert v[24] == 4.625 && v[25] == 1.0
+    for i in 1..13u64 {
+        assert v[2*i+1] > v[2*i-1]
+        assert v[2*i] >= 0.0 && v[2*i] < 6.0
+    }
+    let other = Vec.filled<f64>(26,-1.0)
+    assert cycle(6.25,0.0,6.0,1.5,0.125,mut other) == 13
+    for i in 0..26u64 { assert other[i] == v[i] }
+}
+
+test "the loop boundary uses the first instant including with a long delay" {
+    let v = Vec.filled<f64>(26,0.0)
+    assert cycle(0.0,0.0,0.5,0.0,4.0,mut v) == 1
+    assert v[0] == 0.0 && v[1] == 0.0
+    assert cycle(2.0,0.0,0.5,0.0,0.0,mut v) == 1
+    assert v[0] == 0.0
+    assert cycle(0.0,0.0,0.5,1.5,1.0,mut v) == 13
+    assert v[0] == 0.0 && v[8] == 0.0 && v[24] == 0.0
+    assert v[2] == 0.375 && v[22] == 0.125
+    assert cycle(0.0,0.0,0.0,1.5,1.0,mut v) == 0
+    assert cycle(std.f64.NAN,0.0,1.0,1.0,0.5,mut v) == 0
+    assert cycle(0.0,0.0,0.5,1.5,1.0,mut v.slice_mut(0,25)) == 0
+}
+
+test "an isolated parting stroke keeps adjacent radial points in order" {
+    let dst = Vec.filled<f32>(101*16,0.0)
+    for i in 0..101u64 { dst[16*i+3] = i.to_f32() }
+    assert apply(0,100.0,1.0,0,[0.0,0.0,0.0,0.0],mut dst) == 101
+    for i in 1..101u64 { assert dst[16*i+3] > dst[16*i-13] }
+}
+
+test "a zero-coverage edge disconnects reveal links at awkward brush radii" {
+    let edge = copy_at(11.0,0.0,0.0)
+    let expired = copy_at(0.0,0.0,0.0)
+    assert apply(4,11.0,1.0,0,[0.0,0.0,0.0,0.0],mut edge) == 1
+    assert apply(4,11.0,1.0,0,[0.0,0.0,0.0,1.0],mut expired) == 1
+    assert edge[15] == 0.0 && expired[15] == 0.0
+}
