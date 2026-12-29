@@ -1,0 +1,100 @@
+namespace tessera.native
+
+priv struct Sources {
+    index: Vec<u64>
+    render: Vec<bool>
+    any: bool = false
+}
+
+priv fn needs_mask(layer: tessera.Layer) -> bool {
+    if !layer.enabled || layer.shape == "camera" || layer.matte == "" { return false }
+    if layer.mask_mix > 0.0 { return true }
+    for k in layer.keys { if k.field == "mask_mix" { return true } }
+    for b in layer.bindings { if b.field == "mask_mix" { return true } }
+    false
+}
+
+// Only direct reads matter. A mask supplies its raw layer, never its own
+// mask. Hidden sources still need textures, geometry and batch capacity.
+priv fn sources(layers: [tessera.Layer]) -> Sources {
+    let n = layers.len()
+    let active = Sources { index:Vec.filled<u64>(n,n), render:Vec.filled<bool>(n,false) }
+    for i in 0..n {
+        if layers[i].enabled { active.render[i] = true }
+        if !needs_mask(layers[i]) { continue }
+        for j in 0..n {
+            if layers[j].id != layers[i].matte { continue }
+            active.index[i] = j
+            active.render[j] = true
+            active.any = true
+            break
+        }
+    }
+    active
+}
+
+priv fn paint_batch(scene: Scene, plan: Plan, p: [f32], instances: [f32], links: [f32],
+                    opacity: f32, mesh: [f32], detail: u32, mut image: tessera.raster.Image,
+                    mut mask: [u8], luma: bool) -> bool {
+    let mapped = plan.texture < scene.textures.len()
+    if !mask.is_empty() {
+        if mapped {
+            let t = scene.textures[plan.texture]
+            return tessera.raster.matte(mut image,p,instances,links,opacity,mesh,detail,
+                t.pixels,t.width,t.height,luma,mut mask)
+        }
+        return tessera.raster.matte(mut image,p,instances,links,opacity,mesh,detail,[],0,0,luma,mut mask)
+    }
+    if mapped {
+        tessera.raster.textured(mut image,p,instances,links,opacity,mesh,detail,scene.textures[plan.texture])
+    } else if plan.model < scene.models.len() {
+        tessera.raster.custom(mut image,p,instances,links,opacity,mesh)
+    } else {
+        tessera.raster.layer(mut image,p,instances,links,opacity,detail)
+    }
+    true
+}
+
+priv fn mask_pass(scene: Scene, source: Plan, time: f64, detail: u32, mut b: Batch,
+                  mut image: tessera.raster.Image, mut mask: [u8], luma: bool) -> bool {
+    for v in mut mask { v = 0 }
+    // The source's own clip gates the entire exposure stack. A parent
+    // ending earlier can still have visible samples inside the shutter.
+    if time < source.start || time >= source.end { return true }
+    if !evaluate(scene,source,time,mut b) { return false }
+    composite(scene,source,time,detail,mut b,mut image,mut mask,luma)
+}
+
+// One per-frame cache holds the last raw alpha or luma plane. Inversion
+// and strength belong to each recipient, so both can reuse the same bytes.
+// Every exposure shares the same camera. Evaluating a source borrows the
+// batch, so restore the target controls before drawing any of its echoes.
+priv fn layers(scene: Scene, time: f64, detail: u32, mut b: Batch,
+               mut image: tessera.raster.Image, mut scratch: Vec<u8>) -> bool {
+    let n = scene.plans.len()
+    let size = image.width.to_u64()*image.height.to_u64()
+    let cached = n
+    let brightness = false
+    for plan in scene.plans {
+        if plan.camera || !plan.enabled || time < plan.visible_from || time >= plan.end { continue }
+        if !evaluate(scene,plan,time,mut b) { return false }
+        let strength = b.values[tessera.P_MASK_MIX]
+        let mode = b.values[tessera.P_MASK_MODE].to_u32_sat()
+        let masked = plan.matte < n && strength > 0.0
+        if masked {
+            let luma = (mode & 1) != 0
+            if cached != plan.matte || brightness != luma {
+                if !mask_pass(scene,scene.plans[plan.matte],time,detail,mut b,mut image,
+                              mut scratch.slice_mut(0,size),luma) { return false }
+                cached = plan.matte
+                brightness = luma
+                if !evaluate(scene,plan,time,mut b) { return false }
+            }
+            scratch.copy_from_slice(size,image.pixels,0,image.pixels.len())
+        }
+        if !composite(scene,plan,time,detail,mut b,mut image,mut scratch.slice_mut(0,0),false) { return false }
+        if masked && !tessera.matte.rgb(mut image.pixels,scratch.view_of()[size..size*4],
+                                        scratch.view_of()[0..size],strength,mode >= 2) { return false }
+    }
+    true
+}

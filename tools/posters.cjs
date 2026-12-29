@@ -10,7 +10,8 @@ const file=src=>fs.readFileSync(src,'utf8').replace(/\r\n?/g,'\n');
 const digest=source=>createHash('sha256').update(source).digest('hex');
 const scenes=fs.readdirSync(examples).filter(f=>f.endsWith('.tessera')).sort().map(f=>{
   const src=file(join(examples,f));
-  return {name:f.slice(0,-8),model:JSON.parse(src),digest:digest(src)};
+  const model=JSON.parse(src);
+  return {name:f.slice(0,-8),model,offset:model.name==='Aeolian engine'?.45625:.18,digest:digest(src)};
 });
 (async()=>{
   fs.mkdirSync(out,{recursive:true});

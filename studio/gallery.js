@@ -2,7 +2,7 @@ function gallery(){
   const kind={
     'Solar silk':L('Particles','Частицы'),'China blue':'3D','Undercurrent':tr('newShader'),
     'Synapse':tr('links'),'Cathode':L('Type','Текст'),'Shift register':'2D','Pollen press':'2D',
-    'Signal mono':L('3D type','3D-текст'),'Deep listening':L('Interactive','Курсор')
+    'Signal mono':L('3D type','3D-текст'),'Deep listening':L('Interactive','Курсор'),'Aeolian engine':tr('physics')
   };
   const hints={
     'China blue':L('Porcelain · Try 12 copies in Geometry.','Porcelain · Измени число копий на 12.'),
@@ -15,7 +15,7 @@ function gallery(){
     'Pollen press':L('Butterfly · Drag a diamond to retime the flight.','Butterfly · Сдвинь ромб на дорожке, чтобы изменить время полёта.')
   };
   const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
-  cardsDialog(tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+  cardsDialog(tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Aeolian engine'?.45625:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
     activate:async (_,i)=>{
       const project=LIBRARY[i];
       await replaceScene(project,{play:true});
@@ -64,6 +64,7 @@ function newItem(type) {
 }
 function layerMenu(target) {
   const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newParticles','spark'],['newLab','orbit'],['newLines','line'],
+    ...(selected()&&!selected().locked&&selected().shape!=='camera'?[['mattes','layers']]:[]),
     ['newShader','shader'],['newFilter','layers'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
 }
@@ -83,7 +84,10 @@ function removeLayer(l) {
   const i=scene.layers.indexOf(l);
   edit(()=>{
     scene.layers.splice(i,1);
-    for(const child of scene.layers)if(child.parent===l.id)child.parent='';
+    for(const child of scene.layers){
+      if(child.parent===l.id)child.parent='';
+      if(child.matte===l.id)child.matte='';
+    }
     sel=scene.layers[Math.max(0,i-1)]?.id||'';
     selectedKey=null;
     for(const id of [l.asset,l.decal])if(id && !scene.layers.some(q=>q.asset===id||q.decal===id))

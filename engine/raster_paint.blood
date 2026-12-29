@@ -141,6 +141,16 @@ priv fn composite(mut dst: [u8], k: u64, c: Color, coverage: f32, blend: u32) {
 
 @inline(never)
 priv fn special(mut dst: [u8], k: u64, c: Color, a: f32, blend: u32) {
+    // Coverage planes use a single byte. Source-over on alpha is the
+    // union of fragments. Luma accumulates premultiplied sRGB brightness,
+    // so transparent pixels never open the mask or darken earlier strokes.
+    if blend == WRITE_ALPHA || blend == WRITE_LUMA {
+        let v = if blend == WRITE_ALPHA { 1.0f32 } else {
+            0.2126*c.r.clamp(0.0,1.0)+0.7152*c.g.clamp(0.0,1.0)+0.0722*c.b.clamp(0.0,1.0)
+        }
+        dst[k] = over_channel(dst[k],v,a)
+        return
+    }
     dst[k] = channel(dst[k], c.r, a, blend)
     dst[k+1] = channel(dst[k+1], c.g, a, blend)
     dst[k+2] = channel(dst[k+2], c.b, a, blend)

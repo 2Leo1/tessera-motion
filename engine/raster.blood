@@ -135,7 +135,7 @@ priv fn style(p: [f32], opacity: f32) -> Style {
         shape: p[tessera.P_SHAPE].to_u32_sat(),
         animated_text: p[tessera.P_SHAPE] == 18.0 && p[tessera.P_LETTERING] != 0.0,
         material: p[tessera.P_MATERIAL].to_u32_sat(),
-        blend: p[tessera.P_BLEND].to_u32_sat(),
+        blend: if p[tessera.P_BLEND] <= 3.0 { p[tessera.P_BLEND].to_u32_sat() } else { 0 },
         shine: p[tessera.P_SHINE].clamp(0.0, 2.0),
         stroke, thickness: (stroke / p[tessera.P_SIZE].max(0.000001)).min(0.5),
         bevel: if p[tessera.P_SHAPE] == 0.0 { p[tessera.P_BEVEL].clamp(0.0, 0.5) } else { 0.0 },
@@ -224,9 +224,18 @@ pub fn textured(mut image: Image, p: [f32], instances: [f32], links: [f32], opac
 pub fn render_api(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
     p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
     mut rgba: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32) -> u32 {
+    portable(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
+             mut rgba,mut depth,texture,texture_width,texture_height,0)
+}
+
+priv fn portable(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
+    p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
+    mut pixels: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32,
+    plane: u32) -> u32 {
     let count = width.to_u64()*height.to_u64()
     if project_width == 0 || project_height == 0 || count == 0 || count > 134217728 { return 0 }
-    if rgba.len() != 4*count || depth.len() != count || p.len() < tessera.WIDTH { return 0 }
+    let stride = if plane == 0 { 4u64 } else { 1u64 }
+    if pixels.len() != stride*count || depth.len() != count || p.len() < tessera.WIDTH { return 0 }
     if instances.len() % 16 != 0 || links.len() % 16 != 0 || mesh.len() % 24 != 0 { return 0 }
     let s = style(p,opacity)
     if s.has_geometry && ((s.shape >= 18 && s.shape <= 20) || texture_width > 0) {
@@ -237,8 +246,9 @@ pub fn render_api(width: u32, height: u32, project_width: u32, project_height: u
     } else if s.has_geometry && s.shape > 2 && mesh.len() == 0 {
         return 0
     }
-    let cam = camera(width, height, project_width, project_height, ortho != 0, 4)
-    draw(cam, s, instances, links, mesh, texture, mut rgba, mut depth)
+    let cam = camera(width, height, project_width, project_height, ortho != 0, stride)
+    if plane != 0 { s.blend = plane }
+    draw(cam, s, instances, links, mesh, texture, mut pixels, mut depth)
     1
 }
 

@@ -79,6 +79,7 @@
       this.poseAt = chunk(inst*4);
       this.grabAt = chunk(6*4);
       this.cameras = [];
+      this.hasMasks = false;
       this.camera = null;
       this.audioAt = chunk(4*scene.analyzer.length);
       this.cuesAt = chunk(8*scene.cues.length);
@@ -118,6 +119,8 @@
       for (const {row,tracks,mods} of records) {
         const {layer} = row;
         row.parent = this.byId.get(layer.parent);
+        row.mask = this.byId.get(layer.matte);
+        if(row.mask)this.hasMasks=true;
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
         this.f64.set(tracks,row.tracks/8);
         this.f32.set(layer.path,row.path/4);
@@ -153,7 +156,7 @@
       const row = this.byId.get(layer.id);
       if (!row || (layer.shape==='camera')!==this.cameras.includes(row) || row.layer !== layer || layer.count > this.capacity ||
           row.run.key !== runKey(layer) ||
-          row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
+          row.mask !== this.byId.get(layer.matte) || row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
           layer.path2.length !== row.points2 ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {
         this.set(this.scene);
@@ -263,13 +266,13 @@
         links:this.f32.subarray(this.linksAt/4,this.linksAt/4+segments*inst)};
     }
     // Draw back-to-front, oldest exposure first. Never accumulate history from playback.
-    each(t, draw, {trails=true} = {}) {
+    each(t, draw, {trails=true,masks=null} = {}) {
       let count = 0, segments = 0, batches = 0;
+      let lastSource=null, lastLuma=-1;
       this.cameraAt(t);
-      for (const row of this.byId.values()) {
-        if (!row.layer.enabled || row.layer.shape==='camera') continue;
+      const paint=row=>{
         this.input(t);
-        if (!this.channels(row,t,this.valuesAt)) continue;
+        if (!this.channels(row,t,this.valuesAt)) return;
         const n = trails ? this.values[P.echoes] : 0;
         const shutter = this.values[P.shutter], falloff = this.values[P.falloff];
         if (n && shutter > 0 && falloff > 0) {
@@ -295,6 +298,27 @@
           draw(sample);
           batches++; count += sample.count; segments += sample.segments;
         }
+      };
+      for (const row of this.byId.values()) {
+        if(!row.layer.enabled || row.layer.shape==='camera')continue;
+        if(!row.mask||!masks){paint(row);continue;}
+        this.input(t);
+        if(!this.channels(row,t,this.valuesAt))continue;
+        const strength=this.values[P.mask_mix];
+        if(strength<=0){paint(row);continue;}
+        // One matte covers the finished batch, including intersecting copies
+        // and echoes. Source visibility only affects its standalone draw.
+        const mode=this.values[P.mask_mode],source=row.mask.layer;
+        const reuse=source===lastSource && (mode&1)===lastLuma;
+        masks.begin(mode,strength,reuse);
+        if(!reuse){
+          paint(row.mask);
+          masks.cover();
+          lastSource=source.backdrop?null:source;
+          lastLuma=mode&1;
+        }
+        paint(row);
+        masks.end();
       }
       return {batches,count,segments};
     }

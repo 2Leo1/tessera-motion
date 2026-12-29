@@ -14,7 +14,7 @@
       const pixels=w*h;
       // The software path has a bounded, reusable framebuffer plus one sprite scratch tile.
       let scratch=0;
-      for (const layer of scene.layers) if (layer.enabled) {
+      for (const layer of scene.layers) if (layer.enabled||motion.hasMasks) {
         const image=assets.mapped(layer);
         let bytes=image?image.width*image.height*4:0;
         if (layer.shape==='letters') {
@@ -28,7 +28,9 @@
       }
       const finish=motion.e.tm_finish_bytes(w,h,4,scene.bloom,scene.fringe,scene.mirror);
       // The completed depth buffer is available as post-processing scratch.
-      const total=pixels*4+Math.max(pixels*4+scratch,finish);
+      // Only the largest layer and one resolved mask coexist with the
+      // framebuffer. Grading borrows the same space after the last layer.
+      const total=pixels*4+Math.max(pixels*4+scratch+(motion.hasMasks?5*pixels:0),finish);
       if (motion.extra < total) motion.set(scene,total);
       if (scene.transparent) warnings.add('gpuAlpha');
       const b=motion.ptr, ptr=b+motion.scratch, buf=motion.e.memory.buffer;
@@ -36,10 +38,23 @@
       const bg=parseInt(scene.background.slice(1),16);
       // WebAssembly memory and the supported hosts are little-endian.
       new Uint32Array(buf,ptr,pixels).fill((255<<24)|((bg&255)<<16)|(bg&65280)|(bg>>16));
-      const extra=ptr+pixels*8;
+      const extra=ptr+pixels*8,before=extra+scratch,coverage=before+4*pixels;
+      let masking=false,kind=0,strength=0;
+      const masks=motion.hasMasks?{
+        begin:(mode,amount,reuse)=>{
+          masking=!reuse;kind=mode;strength=amount;
+          new Uint8Array(buf,before,pixels*4).set(bytes);
+          if(!reuse)new Uint8Array(buf,coverage,pixels).fill(0);
+        },
+        cover:()=>{masking=false;},
+        end:()=>{
+          if(!motion.e.tm_matte_mix(ptr,pixels*4,before,pixels*4,coverage,pixels,strength,+(kind>=2)))
+            throw new Error('Matte resolve');
+        }
+      }:null;
       const stats=motion.each(time,s => {
         if (s.layer.shape==='shader') { warnings.add('gpuShader'); return; }
-        if (s.values[T.P.glow]>0) warnings.add('gpuFX');
+        if (!masking && s.values[T.P.glow]>0) warnings.add('gpuFX');
         const geo=T.geometry(motion,assets,s,quality);
         if (!geo) return;
         const texture=assets.mapped(s.layer);
@@ -60,13 +75,14 @@
           if(animated)motion.types.source=null;
           new Float32Array(buf,geomPtr,geo.length).set(geo);
         }
-        if (!motion.e.tm_raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
+        const raster=masking?motion.e.tm_matte:motion.e.tm_raster;
+        if (!raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
             b+motion.valuesAt,T.WIDTH,b+motion.dstAt,16*s.count,b+motion.linksAt,16*s.segments,s.opacity,
-            geomPtr,geo.length,ptr,4*pixels,ptr+pixels*4,pixels,
-            extra,texBytes,texture?.width||0,texture?.height||0)) {
+            geomPtr,geo.length,masking?coverage:ptr,masking?pixels:4*pixels,ptr+pixels*4,pixels,
+            extra,texBytes,texture?.width||0,texture?.height||0,kind&1)) {
           throw new Error('Raster · '+s.layer.name);
         }
-      },{trails});
+      },{trails,masks});
       if (!motion.e.tm_finish(w,h,4,time,w/scene.width,scene.bloom,scene.fringe,scene.grain,scene.vignette,scene.mirror,bg,
           ptr,pixels*4,ptr+pixels*4,finish)) throw new Error('Post effects');
       this.ctx.putImageData(new ImageData(bytes,w,h),0,0);

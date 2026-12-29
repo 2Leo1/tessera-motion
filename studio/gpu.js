@@ -53,14 +53,14 @@
     return t;
   }
   class Target {
-    constructor(gl,w,h,depth=false,samples=0) {
+    constructor(gl,w,h,depth=false,samples=0,pair=depth) {
       this.gl=gl;
       this.w=w; this.h=h; this.samples=samples;
       this.fbo=gl.createFramebuffer();
       this.textures = [];
       this.buffers = [];
       gl.bindFramebuffer(gl.FRAMEBUFFER,this.fbo);
-      const colors = depth ? [gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0];
+      const colors = pair ? [gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0];
       const makeBuffer = (type, where) => {
         const b=gl.createRenderbuffer();
         gl.bindRenderbuffer(gl.RENDERBUFFER,b);
@@ -125,6 +125,14 @@
     init() {
       const g = this.gl;
       this.shaders = new Map();
+      this.matteProgram=null;
+      this.matteImage=this.under=null;
+      this.masking=false;
+      this.masks={
+        begin:(kind,strength,reuse)=>this.beginMatte(kind,strength,reuse),
+        cover:()=>this.coverMatte(),
+        end:()=>this.mixMatte(true)
+      };
       this.textures = new Map();
       this.unassociated = new WeakMap();
       this.texturePixels=0;
@@ -264,14 +272,90 @@
       this.tmp = new Target(g,Math.ceil(w/4),Math.ceil(h/4));
     }
     dropTargets() {
-      for (const name of ['target','aa','small','tmp','snapshot']) {
+      for (const name of ['target','aa','small','tmp','snapshot','under','matteImage']) {
         this[name]?.dispose();
         this[name] = null;
+      }
+    }
+    // Resolve a single channel pair only while masking. All masks reuse
+    // these targets, with no second depth buffer even at four samples.
+    beginMatte(kind,strength,reuse){
+      const g=this.gl, active=this.aa||this.target, w=active.w,h=active.h;
+      this.maskKind=kind;
+      this.maskStrength=strength;
+      if(!this.matteProgram)this.matteProgram=link(g,glsl['quad.vert'],glsl['matte.frag']);
+      if(!this.matteImage)this.matteImage=new Target(g,w,h);
+      if(!this.aa&&!this.under)this.under=new Target(g,w,h,false,0,true);
+      // The final resolve target can double as the backdrop when AA is on.
+      active.resolve(this.aa?this.target:this.under);
+      if(reuse){active.bind();return;}
+      if(this.aa){
+        // Some MSAA drivers coalesce a clear with the preceding resolve and
+        // discard layers already painted. A full-screen zero pass keeps the
+        // dependency on the GPU. Never force a sync or read pixels back.
+        this.mixMatte(false,true);
+      }else{
+        active.bind();
+        g.clearBufferfv(g.COLOR,0,this.zero);
+        g.clearBufferfv(g.COLOR,1,this.zero);
+      }
+      this.masking=true;
+    }
+    coverMatte(){
+      const g=this.gl,active=this.aa||this.target, w=active.w,h=active.h;
+      this.masking=false;
+      g.bindFramebuffer(g.READ_FRAMEBUFFER,active.fbo);
+      g.readBuffer(g.COLOR_ATTACHMENT0);
+      g.bindFramebuffer(g.DRAW_FRAMEBUFFER,this.matteImage.fbo);
+      g.blitFramebuffer(0,0,w,h,0,0,w,h,g.COLOR_BUFFER_BIT,g.NEAREST);
+      this.mixMatte(false);
+    }
+    mixMatte(commit,clear=false){
+      const g=this.gl,under=this.aa?this.target:this.under,program=this.matteProgram,u=program.u;
+      (this.aa||this.target).bind();
+      g.useProgram(program.program);
+      g.disable(g.DEPTH_TEST);
+      g.bindVertexArray(this.screen);
+      const bind=(unit,texture,location)=>{
+        g.activeTexture(g.TEXTURE0+unit);
+        g.bindTexture(g.TEXTURE_2D,texture);
+        g.uniform1i(location,unit);
+      };
+      bind(0,under.textures[0],u.beforePaint);
+      bind(1,under.textures[1],u.beforeLight);
+      bind(2,this.matteImage.textures[0],u.shape);
+      g.uniform1i(u.kind,this.maskKind);
+      g.uniform1f(u.strength,this.maskStrength);
+      if(commit){
+        // Composite over the complete exposure stack. The destination factor
+        // is the retained coverage, regardless of the layer's own blend mode.
+        g.enable(g.BLEND);
+        g.blendFuncSeparate(g.ONE,g.ONE_MINUS_SRC_ALPHA,g.ZERO,this.scene.transparent?g.ONE_MINUS_SRC_ALPHA:g.ONE);
+        g.uniform1i(u.pass,1);
+        g.drawArrays(g.TRIANGLES,0,3);
+        if(this.scene.transparent){
+          // Restore just the missing source alpha. No post-image copy needed.
+          g.colorMask(false,false,false,true);
+          g.blendFunc(g.ONE,g.ONE);
+          g.uniform1i(u.pass,2);
+          g.drawArrays(g.TRIANGLES,0,3);
+          g.colorMask(true,true,true,true);
+        }
+      } else {
+        g.disable(g.BLEND);
+        g.uniform1i(u.pass,clear?-1:0);
+        g.drawArrays(g.TRIANGLES,0,3);
+        g.enable(g.BLEND);
+      }
+      for(let unit=2;unit>=0;--unit){
+        g.activeTexture(g.TEXTURE0+unit);
+        g.bindTexture(g.TEXTURE_2D,this.empty);
       }
     }
     // Resolve only the color attachment to a separate texture. Never sample
     // a texture bound for drawing and never depend on the previous frame.
     readBackdrop() {
+      if(this.masking)return (this.aa?this.target:this.under).textures[0];
       const g=this.gl, active=this.aa||this.target, w=active.w,h=active.h;
       if(!this.snapshot)this.snapshot=new Target(g,w,h);
       g.bindTexture(g.TEXTURE_2D,this.empty);
@@ -288,8 +372,8 @@
       g.uniform4f(u.view,2/this.scene.width,-2/this.scene.height,this.lens,this.ortho);
       g.uniform1f(u.density,this.density);
       g.uniform3f(u.exposure,s.opacity,v[P.glow],this.scene.bloom);
-      if (v[P.glow]>0) this.lit=true;
-      const mode=v[P.blend];
+      if (v[P.glow]>0&&!this.masking) this.lit=true;
+      const mode=this.masking?0:v[P.blend];
       const src=mode===2 ? g.DST_COLOR : g.ONE;
       const dst=mode===1 ? g.ONE : mode===3 ? g.ONE_MINUS_SRC_COLOR : g.ONE_MINUS_SRC_ALPHA;
       g.blendFuncSeparate(src,dst,g.ONE,g.ONE_MINUS_SRC_ALPHA);
@@ -432,6 +516,7 @@
       this.lit=scene.bloom>0;
       this.vertices=0;
       this.warnings=new Set();
+      this.masking=false;
       const code=scene.transparent ? 0 : parseInt(scene.background.slice(1),16);
       this.bg[0]=(code>>16)/255;
       this.bg[1]=((code>>8)&255)/255;
@@ -445,7 +530,7 @@
       g.clearBufferfv(g.COLOR,0,this.bg);
       g.clearBufferfv(g.COLOR,1,this.zero);
       g.enable(g.BLEND);
-      const stats=motion.each(time,this.drawSample,{trails});
+      const stats=motion.each(time,this.drawSample,{trails,masks:this.masks});
       this.finish(time);
       return {...stats,vertices:this.vertices,warnings:[...this.warnings]};
     }
@@ -459,6 +544,7 @@
         g.deleteBuffer(buffer);
         g.deleteVertexArray(vao);
       }
+      if(this.matteProgram)g.deleteProgram(this.matteProgram.program);
       for (const s of [this.base,this.strokes,this.post,this.blur,...this.shaders.values()]) g.deleteProgram(s.program);
       g.deleteVertexArray(this.screen);
       g.deleteVertexArray(this.lines);

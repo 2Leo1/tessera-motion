@@ -36,6 +36,8 @@ pub struct Layer {
     pub pin: u32 = 0
     pub asset: str = ""
     pub decal: str = ""
+    pub matte: str = ""
+    pub mask_mode: str = "alpha"
     pub simulation: str = "none"
     pub sweep: str = "horizontal"
     pub lab_auto: bool = true
@@ -107,10 +109,11 @@ pub struct Layer {
     pub stagger: f32 = 0.0
     pub arc_y: f32 = 0.0
     pub arc_z: f32 = 0.0
+    pub mask_mix: f32 = 1.0
 }
 
-pub const WIDTH: u64 = 92
-pub const CHANNELS: u64 = 59
+pub const WIDTH: u64 = 94
+pub const CHANNELS: u64 = 60
 pub const P_X: u64 = 0
 pub const P_Y: u64 = 1
 pub const P_Z: u64 = 2
@@ -170,39 +173,41 @@ pub const P_LAB_TIME: u64 = 55
 pub const P_STAGGER: u64 = 56
 pub const P_ARC_Y: u64 = 57
 pub const P_ARC_Z: u64 = 58
-pub const P_LAYOUT: u64 = 59
-pub const P_TARGET: u64 = 60
-pub const P_MOTION: u64 = 61
-pub const P_MORPH: u64 = 62
-pub const P_PALETTE: u64 = 63
-pub const P_SHAPE: u64 = 64
-pub const P_LINKS: u64 = 65
-pub const P_MATERIAL: u64 = 66
-pub const P_BLEND: u64 = 67
-pub const P_LETTERING: u64 = 68
-pub const P_TEXT_UNIT: u64 = 69
-pub const P_SIMULATION: u64 = 70
-pub const P_SWEEP: u64 = 71
-pub const P_SEED: u64 = 72
-pub const P_RED: u64 = 73
-pub const P_GREEN: u64 = 74
-pub const P_BLUE: u64 = 75
-pub const P_RED2: u64 = 76
-pub const P_GREEN2: u64 = 77
-pub const P_BLUE2: u64 = 78
-pub const P_PROGRESS: u64 = 79
-pub const P_SECONDS: u64 = 80
-pub const P_BEAT: u64 = 81
-pub const P_LOW: u64 = 82
-pub const P_MID: u64 = 83
-pub const P_HIGH: u64 = 84
-pub const P_LEVEL: u64 = 85
-pub const P_POINTER_X: u64 = 86
-pub const P_POINTER_Y: u64 = 87
-pub const P_PRESS: u64 = 88
-pub const P_CUE: u64 = 89
-pub const P_TRACK: u64 = 90
-pub const P_LAB_AUTO: u64 = 91
+pub const P_MASK_MIX: u64 = 59
+pub const P_LAYOUT: u64 = 60
+pub const P_TARGET: u64 = 61
+pub const P_MOTION: u64 = 62
+pub const P_MORPH: u64 = 63
+pub const P_PALETTE: u64 = 64
+pub const P_SHAPE: u64 = 65
+pub const P_LINKS: u64 = 66
+pub const P_MATERIAL: u64 = 67
+pub const P_BLEND: u64 = 68
+pub const P_LETTERING: u64 = 69
+pub const P_TEXT_UNIT: u64 = 70
+pub const P_SIMULATION: u64 = 71
+pub const P_SWEEP: u64 = 72
+pub const P_MASK_MODE: u64 = 73
+pub const P_SEED: u64 = 74
+pub const P_RED: u64 = 75
+pub const P_GREEN: u64 = 76
+pub const P_BLUE: u64 = 77
+pub const P_RED2: u64 = 78
+pub const P_GREEN2: u64 = 79
+pub const P_BLUE2: u64 = 80
+pub const P_PROGRESS: u64 = 81
+pub const P_SECONDS: u64 = 82
+pub const P_BEAT: u64 = 83
+pub const P_LOW: u64 = 84
+pub const P_MID: u64 = 85
+pub const P_HIGH: u64 = 86
+pub const P_LEVEL: u64 = 87
+pub const P_POINTER_X: u64 = 88
+pub const P_POINTER_Y: u64 = 89
+pub const P_PRESS: u64 = 90
+pub const P_CUE: u64 = 91
+pub const P_TRACK: u64 = 92
+pub const P_LAB_AUTO: u64 = 93
 
 pub fn initial(l: Layer) -> Vec<f32> {
     let data = Vec.filled<f32>(WIDTH, 0.0)
@@ -265,6 +270,7 @@ pub fn initial(l: Layer) -> Vec<f32> {
     data[P_STAGGER] = l.stagger
     data[P_ARC_Y] = l.arc_y
     data[P_ARC_Z] = l.arc_z
+    data[P_MASK_MIX] = l.mask_mix
     data[P_LAYOUT] = layouts_id(l.layout).to_f32()
     data[P_TARGET] = layouts_id(l.target).to_f32()
     data[P_MOTION] = motions_id(l.motion).to_f32()
@@ -278,6 +284,7 @@ pub fn initial(l: Layer) -> Vec<f32> {
     data[P_TEXT_UNIT] = units_id(l.text_unit).to_f32()
     data[P_SIMULATION] = simulations_id(l.simulation).to_f32()
     data[P_SWEEP] = sweeps_id(l.sweep).to_f32()
+    data[P_MASK_MODE] = masks_id(l.mask_mode).to_f32()
     data[P_SEED] = (l.seed % 16777216).to_f32()
     set_colors(mut data, l.color, l.end_color)
     data[P_TRACK] = if l.track { 1.0 } else { 0.0 }
@@ -345,6 +352,7 @@ pub fn channels_id(key: str) -> i32 {
     if key == "stagger" { return 56 }
     if key == "arc_y" { return 57 }
     if key == "arc_z" { return 58 }
+    if key == "mask_mix" { return 59 }
     -1
 }
 
@@ -530,6 +538,14 @@ pub fn sweeps_id(key: str) -> i32 {
     -1
 }
 
+pub fn masks_id(key: str) -> i32 {
+    if key == "alpha" { return 0 }
+    if key == "luma" { return 1 }
+    if key == "alphaInvert" { return 2 }
+    if key == "lumaInvert" { return 3 }
+    -1
+}
+
 pub fn signals_id(key: str) -> i32 {
     if key == "beat" { return 0 }
     if key == "low" { return 1 }
@@ -630,6 +646,7 @@ pub fn clamp_control(id: u64, x: f32) -> f32 {
         56 => x.clamp(-0.95, 0.95),
         57 => x.clamp(-4.0, 4.0),
         58 => x.clamp(-4.0, 4.0),
+        59 => x.clamp(0.0, 1.0),
         _ => x,
     }
 }
@@ -694,6 +711,7 @@ pub fn validate_options(l: Layer) -> str {
     if !l.stagger.is_finite() || l.stagger != clamp_control(P_STAGGER, l.stagger) { return "stagger" }
     if !l.arc_y.is_finite() || l.arc_y != clamp_control(P_ARC_Y, l.arc_y) { return "arc_y" }
     if !l.arc_z.is_finite() || l.arc_z != clamp_control(P_ARC_Z, l.arc_z) { return "arc_z" }
+    if !l.mask_mix.is_finite() || l.mask_mix != clamp_control(P_MASK_MIX, l.mask_mix) { return "mask_mix" }
     if layouts_id(l.layout) < 0 { return "layout" }
     if layouts_id(l.target) < 0 { return "target" }
     if motions_id(l.motion) < 0 { return "motion" }
@@ -707,5 +725,6 @@ pub fn validate_options(l: Layer) -> str {
     if units_id(l.text_unit) < 0 { return "text_unit" }
     if simulations_id(l.simulation) < 0 { return "simulation" }
     if sweeps_id(l.sweep) < 0 { return "sweep" }
+    if masks_id(l.mask_mode) < 0 { return "mask_mode" }
     ""
 }

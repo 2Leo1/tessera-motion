@@ -1,0 +1,175 @@
+namespace tessera.native
+
+priv fn red(r: Renderer, x: u64, y: u64) -> u8 { pixels(r)[3*(y*r.width.to_u64()+x)] }
+
+test "hidden alpha opens a disc while inverted alpha opens its complement" {
+    let source = tessera.Project {
+        width:64, height:64, projection:"ortho", background:"#000000",
+        layers:[
+            tessera.Layer { shape:"rect",size:96.0,color:"#ff0000",matte:"hole" },
+            tessera.Layer { shape:"rect",size:96.0,color:"#00ffff",matte:"hole",mask_mode:"alphaInvert" },
+            tessera.Layer { id:"hole",enabled:false,size:26.0,color:"#000000",blend:"multiply",start:0.5,end:1.5 }
+        ]
+    }
+    let r = init(move source,Options {})?
+    assert r.scratch.len() == 4*64*64
+    seek(mut r,0.5)
+    assert red(r,32,32) == 255 && red(r,0,0) == 0
+    assert pixels(r)[1] == 255 && pixels(r)[2] == 255
+    seek(mut r,1.5)
+    assert red(r,32,32) == 0
+    seek(mut r,0.0)
+    assert red(r,32,32) == 0
+    seek(mut r,1.0)
+    assert red(r,32,32) == 255
+}
+
+test "cache distinguishes raw alpha and luma as recipients reuse a single source" {
+    let source = tessera.Project {
+        width:96, height:32, projection:"ortho", background:"#000000",
+        layers:[
+            tessera.Layer { id:"rgb",enabled:false,shape:"rect",size:144.0,color:"#ff0000",matte:"hole",blend:"multiply" },
+            tessera.Layer { id:"hole",enabled:false,size:0.0 },
+            tessera.Layer { x:-36.0,size:18.0,color:"#ffffff",matte:"rgb" },
+            tessera.Layer { x:-12.0,size:18.0,color:"#ffffff",matte:"rgb",mask_mode:"luma" },
+            tessera.Layer { x:12.0,size:18.0,color:"#ffffff",matte:"rgb",mask_mode:"lumaInvert" },
+            tessera.Layer { x:36.0,size:18.0,color:"#ffffff",matte:"rgb",mask_mode:"alphaInvert" }
+        ]
+    }
+    let r = init(move source,Options {})?
+    seek(mut r,1.0)
+    assert red(r,12,16) == 255
+    assert red(r,36,16) == 54
+    assert red(r,60,16) == 201
+    assert red(r,84,16) == 0
+}
+
+test "one soft coverage applies after all particles, additive blending and trails" {
+    let source = tessera.Project {
+        width:48,height:48,projection:"ortho",background:"#1e1e1e",
+        layers:[
+            tessera.Layer { id:"half",enabled:false,size:18.0,opacity:0.5 },
+            tessera.Layer { size:70.0,count:6.0,color:"#ffffff",end_color:"#ffffff",blend:"add",
+                echoes:4.0,falloff:1.0,matte:"half",mask_mix:0.0,keys:[
+                    tessera.Key { field:"mask_mix",time:0.0,value:0.0,ease:"linear" },
+                    tessera.Key { field:"mask_mix",time:1.0,value:1.0,ease:"linear" }
+                ] }
+        ]
+    }
+    let r = init(move source,Options {})?
+    seek(mut r,0.0)
+    assert red(r,24,24) == 255 && red(r,4,24) == 255
+    seek(mut r,0.5)
+    assert red(r,24,24) == 199 && red(r,4,24) == 143
+    seek(mut r,1.0)
+    assert red(r,24,24) == 143 && red(r,4,24) == 30
+}
+
+test "raw source echoes respect parent timing, camera and the current shutter" {
+    let source = tessera.Project {
+        width:96,height:48,projection:"ortho",background:"#000000",
+        layers:[
+            tessera.Layer { shape:"camera",x:7.0 },
+            tessera.Layer { id:"pin",enabled:false,x:11.0,start:0.25,end:1.25 },
+            tessera.Layer { id:"ghost",enabled:false,parent:"pin",size:9.0,end:1.55,
+                echoes:1.0,falloff:1.0,shutter:0.5,keys:[
+                    tessera.Key { field:"x",time:0.5,value:-20.0,ease:"linear" },
+                    tessera.Key { field:"x",time:1.0,value:20.0,ease:"linear" }
+                ] },
+            tessera.Layer { shape:"rect",size:128.0,color:"#ffffff",screen:true,matte:"ghost" }
+        ]
+    }
+    let r = init(move source,Options {})?
+    seek(mut r,1.0)
+    assert red(r,32,24) == 64 && red(r,72,24) == 255
+    assert red(r,52,24) == 0
+    // At the parent's end the shutter still exposes its 0.75 s pose.
+    // The source clip's own end cuts even those earlier samples.
+    seek(mut r,1.25)
+    assert red(r,52,24) == 64 && red(r,72,24) == 0
+    seek(mut r,1.5)
+    assert red(r,72,24) == 64
+    seek(mut r,1.55)
+    for x in pixels(r) { assert x == 0 }
+    seek(mut r,0.5)
+    assert red(r,32,24) == 255 && red(r,72,24) == 0
+}
+
+test "a hidden PNG supplies luma and keeps its aspect ratio" {
+    let source = tessera.Project {
+        width:64,height:64,projection:"ortho",background:"#000000",
+        assets:[tessera.Asset {id:"ink",kind:"image",data:PAIR}],
+        layers:[
+            tessera.Layer { id:"photo",shape:"image",enabled:false,asset:"ink",color:"#ffffff",size:16.0 },
+            tessera.Layer { shape:"rect",size:96.0,color:"#ffffff",matte:"photo",mask_mode:"luma" }
+        ]
+    }
+    let r = init(move source,Options {})?
+    assert r.scene.textures[0].pixels.len() == 8
+    seek(mut r,1.0)
+    assert red(r,13,32) == 0 && red(r,48,32) == 0
+    assert red(r,18,32) == 2 && red(r,45,32) > 54
+}
+
+test "hidden animated meshes and link batches reserve their maximum capacity" {
+    let source = tessera.Project {
+        width:128,height:64,projection:"ortho",background:"#000000",
+        layers:[
+            tessera.Layer { id:"title",shape:"letters",enabled:false,text:"TYPE",size:27.0,lettering:"rise",
+                keys:[tessera.Key {field:"typeset",time:0.0,value:0.0,ease:"linear"},
+                      tessera.Key {field:"typeset",time:1.0,value:1.0,ease:"linear"}] },
+            tessera.Layer { id:"wire",shape:"cube",enabled:false,layout:"line",count:16.0,size:0.0,
+                links:"chain",radius:52.0,stroke:4.0,y:20.0 },
+            tessera.Layer { shape:"rect",size:180.0,color:"#ffffff",matte:"title" },
+            tessera.Layer { shape:"rect",size:180.0,color:"#ffffff",matte:"wire" }
+        ]
+    }
+    let r = init(move source,Options {})?
+    assert r.batch.links.len() >= 15*16 && r.batch.instances.len() >= 16*16
+    assert !r.batch.animated.is_empty()
+    seek(mut r,0.0)
+    assert red(r,64,52) == 255 && red(r,64,32) == 0
+    let wires = 0u64
+    for v in pixels(r) { wires += v.to_u64() }
+    seek(mut r,0.8)
+    let opened = 0u64
+    for v in pixels(r) { opened += v.to_u64() }
+    assert opened > wires
+}
+
+test "supersampled matte reuses the post workspace and is independent of seek order" {
+    let source = tessera.Project {
+        width:71,height:55,bloom:0.8,fringe:1.5,vignette:0.45,mirror:3,
+        layers:[
+            tessera.Layer { id:"object",enabled:false,shape:"cube",size:28.0,material:"satin",turn:32.0,
+                keys:[tessera.Key {field:"x",time:0.0,value:-10.0,ease:"linear"},
+                      tessera.Key {field:"x",time:1.0,value:19.0,ease:"linear"}] },
+            tessera.Layer { shape:"rect",size:140.0,color:"#ff8000",matte:"object",mask_mode:"luma" }
+        ]
+    }
+    let r = init(move source,Options { samples:2 })?
+    assert r.scratch.len() == 4*71*55*4
+    assert draw(mut r,0.75)
+    let first = r.resolved.clone()
+    seek(mut r,0.15)
+    assert r.resolved != first
+    seek(mut r,0.75)
+    assert r.resolved == first
+}
+
+test "a constant bypass does not load an unsupported hidden source" {
+    let source = tessera.Project {
+        width:32,height:32,background:"#000000",layers:[
+            tessera.Layer { id:"title",shape:"text",enabled:false },
+            tessera.Layer { size:32.0,color:"#ffffff",matte:"title",mask_mix:0.0 }
+        ]
+    }
+    let copy = source.clone()
+    let r = init(move copy,Options {})?
+    assert r.scratch.is_empty()
+    seek(mut r,0.0)
+    assert red(r,16,16) == 255
+    source.layers[1].mask_mix = 0.1
+    let e = try init(move source,Options {})
+    assert e.is_err()
+}

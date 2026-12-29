@@ -1,0 +1,57 @@
+namespace tessera.matte
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn preallocated(mut frame: [u8], before: [u8], mask: [u8], power: f32, invert: bool) {
+    assert rgb(mut frame,before,mask,power,invert)
+}
+
+test "opaque fallback preserves the fourth byte and applies a matte only once" {
+    let dst: Vec<u8> = [237,212,100,170, 190,25,42,255, 255,0,45,22]
+    let before: Vec<u8> = [1,2,3,7, 45,45,90,8, 0,255,45,9]
+    let mask: Vec<u8> = [0,255,73]
+    assert mix_api(mut dst,before,mask,1.0,0) == 1
+    let expected: Vec<u8> = [1,2,3,170, 190,25,42,255, 73,182,45,22]
+    assert dst == expected
+}
+
+test "inversion and partial strength fade toward the original composition" {
+    let dst: Vec<u8> = [255,0,66, 255,0,66]
+    let before: Vec<u8> = [0,255,66, 0,255,66]
+    let mask: Vec<u8> = [255,0]
+    preallocated(mut dst,before,mask,0.0,true)
+    assert dst[0] == 255 && dst[4] == 0
+    preallocated(mut dst,before,mask,0.5,true)
+    assert dst[0] == 128 && dst[1] == 128 && dst[2] == 66
+    assert dst[3] == 255 && dst[4] == 0 && dst[5] == 66
+    preallocated(mut dst,before,mask,1.0,false)
+    assert dst[0] == 128 && dst[1] == 128 && dst[2] == 66
+    assert dst[3] == 0 && dst[4] == 255 && dst[5] == 66
+}
+
+test "all 256 levels reproduce their own byte value over black" {
+    let mask = Vec.filled<u8>(256,0)
+    for i in 0..256u64 { mask[i] = i.to_u8() }
+    let before = Vec.filled<u8>(768,0)
+    let dst = Vec.filled<u8>(768,255)
+    preallocated(mut dst,before,mask,1.0,false)
+    for i in 0..768u64 { assert dst[i] == mask[i/3] }
+    for x in mut dst { x = 255 }
+    preallocated(mut dst,before,mask,1.0,true)
+    for i in 0..768u64 { assert dst[i] == 255-mask[i/3] }
+}
+
+test "bad dimensions, flags and nonfinite strength never modify a buffer" {
+    let dst = Vec.filled<u8>(8,18)
+    let before = Vec.filled<u8>(8,19)
+    let mask: Vec<u8> = [0,1]
+    assert mix_api(mut dst,before,mask,1.0,2) == 0
+    assert mix_api(mut dst,before,mask,-0.01,0) == 0
+    assert mix_api(mut dst,before,mask,1.01,0) == 0
+    assert mix_api(mut dst,before,mask,std.f32.NAN,0) == 0
+    assert mix_api(mut dst,before,mask,std.f32.INFINITY,0) == 0
+    assert mix_api(mut dst,before,[],1.0,0) == 0
+    assert mix_api(mut dst,before,[0],1.0,0) == 0
+    assert mix_api(mut dst,before[0..7],mask,1.0,0) == 0
+    assert !rgb(mut dst,before,mask,1.0,false)
+    for v in dst { assert v == 18 }
+}

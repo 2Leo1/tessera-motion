@@ -92,7 +92,7 @@
     const a = put(record(data, path), layerDefaults, path);
     for (const k of numeric) control(a[k], path + k, k);
     for (const k of selectors) pick(a[k], path + k, C[C.selectors[k]]);
-    for (const k of ['name','id','font','shader','parent','asset','decal']) word(a[k], path+k);
+    for (const k of ['name','id','font','shader','parent','matte','asset','decal']) word(a[k], path+k);
     word(a.text,path+'text',16384);
     number(a.extrusion,path+'extrusion',.01,2);
     number(a.tracking,path+'tracking',-.06,1);
@@ -142,6 +142,11 @@
     });
     const checked = new Set();
     for (const layer of layers) {
+      if(layer.matte){
+        const source=byId.get(layer.matte);
+        check(layer.shape!=='camera'&&source&&source!==layer&&source.shape!=='camera',
+          'matte','expected another drawable layer for '+layer.name);
+      }
       const path = new Set();
       for (let l = layer; l && l.parent && !checked.has(l); l = byId.get(l.parent)) {
         check(!path.has(l), 'parent', 'cycle at ' + l.name);

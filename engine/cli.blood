@@ -65,11 +65,12 @@ priv fn inspect(project: tessera.Project) needs { std.sys.Stdio } fails { Invali
     let description = "${project.width} x ${project.height}   ${project.fps} fps   ${project.duration} s   $count layers"
     warn(project)
     if project.transparent { std.sys.Stdio.eprintln("Studio required for transparent output.") }
+    let active = sources(project.layers)
     for i in 0..count {
         if project.layers[i].shape == "letters" {
             let _mesh = title(project.layers[i],i)?
         }
-        if project.layers[i].enabled && needs_studio(project.layers[i].shape) {
+        if active.render[i] && needs_studio(project.layers[i].shape) {
             std.sys.Stdio.eprintln("Studio required for layers[$i] (${project.layers[i].shape}).")
         }
     }

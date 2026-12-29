@@ -16,3 +16,17 @@ test "load minimal project with implicit defaults" {
     assert rgb("9999999") == .None
     assert rgb("") == .None
 }
+test "matte sources are raw shapes, can be hidden and may be later in the file" {
+    let v = Project { layers:[Layer { id:"cover", matte:"cut" }, Layer { id:"cut",enabled:false }] }
+    assert validate(v) == ""
+    v.layers[0].matte = "cover"
+    assert validate(v) != ""
+    v.layers[0].matte = "deleted"
+    assert validate(v) != ""
+    v.layers[0].matte = "cut"
+    v.layers[1].shape = "camera"
+    assert validate(v) != ""
+    v.layers[1].shape = "cube"
+    v.layers[0].shape = "camera"
+    assert validate(v) != ""
+}

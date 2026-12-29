@@ -148,6 +148,7 @@ async function importFile(file,type) {
         });
         return;
       }
+      engine.assets.files.set(id,{kind:'image',data,image:img});
       shape={shape:'image',size:Math.min(scene.height*.72,scene.width*.72*img.height/img.width),color:'#ffffff'};
     }
     edit(()=>{

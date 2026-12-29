@@ -1,0 +1,88 @@
+namespace tessera.raster
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn cover(mut img: Image, p: [f32], inst: [f32], links: [f32], mut mask: [u8]) {
+    assert matte(mut img,p,inst,links,1.0,[],3,[],0,0,false,mut mask)
+}
+
+test "coverage matches a white render for every cached 2D and 3D primitive" {
+    let p = tessera.initial(tessera.Layer { size:18.0, color:"#ffffff", material:"flat" })
+    let img = init(29,31,0,false)
+    let inst = Vec.filled<f32>(16,0.0)
+    let mask = Vec.filled<u8>(29*31,0)
+    for shape in 0..18u32 {
+        p[tessera.P_SHAPE] = shape.to_f32()
+        assert tessera.sample(p,[],mut inst) == 1
+        clear(mut img,0)
+        layer(mut img,p,inst,[],1.0,3)
+        for v in mut mask { v = 0 }
+        p[tessera.P_BLEND] = 2.0
+        cover(mut img,p,inst,[],mut mask)
+        p[tessera.P_BLEND] = 0.0
+        let hit = false
+        for i in 0..mask.len() {
+            if mask[i] != 0 { hit = true }
+            assert img.pixels[3*i] == mask[i]
+        }
+        assert hit
+    }
+}
+
+test "raw alpha ignores paint, blending and glow, even in the disc fast path" {
+    let p = tessera.initial(tessera.Layer { shape:"disc", size:6.0, color:"#000000", blend:"multiply", glow:1.0 })
+    let inst = Vec.filled<f32>(16,0.0)
+    assert tessera.sample(p,[],mut inst) == 1
+    let z = Vec.filled<f32>(25,0.0)
+    let mask = Vec.filled<u8>(25,0)
+    assert matte_api(5,5,5,5,1,p,inst,[],0.5,[],mut mask,mut z,[],0,0,0) == 1
+    assert mask[12] == 128
+    assert matte_api(5,5,5,5,1,p,inst,[],0.5,[],mut mask,mut z,[],0,0,0) == 1
+    assert mask[12] == 192
+    assert matte_api(5,5,5,5,1,p,inst,[],1.0,[],mut mask,mut z,[],0,0,1) == 1
+    assert mask[12] == 0
+}
+
+test "RGBA luma honors alpha, opaque black, and transparent colored texels" {
+    let p = tessera.initial(tessera.Layer { shape:"image", size:2.0, color:"#ffffff" })
+    let inst = Vec.filled<f32>(16,0.0)
+    assert tessera.sample(p,[],mut inst) == 1
+    let z = Vec.filled<f32>(4,0.0)
+    let mask = Vec.filled<u8>(4,0)
+    let texture: Vec<u8> = [255,0,0,255, 0,255,0,255, 0,0,255,128, 255,255,255,0]
+    assert matte_api(2,2,2,2,1,p,inst,[],1.0,[],mut mask,mut z,texture,2,2,1) == 1
+    let luma: Vec<u8> = [54,182,9,0]
+    assert mask == luma
+    for v in mut mask { v = 0 }
+    assert matte_api(2,2,2,2,1,p,inst,[],1.0,[],mut mask,mut z,texture,2,2,0) == 1
+    let alpha: Vec<u8> = [255,255,128,0]
+    assert mask == alpha
+    let dark: Vec<u8> = [0,0,0,255, 0,0,0,128, 255,255,255,0, 0,0,0,0]
+    assert matte_api(2,2,2,2,1,p,inst,[],1.0,[],mut mask,mut z,dark,2,2,1) == 1
+    assert mask[0] == 0 && mask[1] == 127 && mask[2] == 128
+}
+
+test "link-only layers write an antialiased matte using a byte stride" {
+    let p = tessera.initial(tessera.Layer { size:0.0 })
+    let z = Vec.filled<f32>(11*9,0.0)
+    let mask = Vec.filled<u8>(11*9,0)
+    let links: Vec<f32> = [
+        -4.0,0.0,0.0,2.0, 4.0,0.0,0.0,2.0,
+        1.0,1.0,1.0,1.0, 1.0,1.0,1.0,1.0
+    ]
+    assert matte_api(11,9,11,9,1,p,[],links,1.0,[],mut mask,mut z,[],0,0,0) == 1
+    assert mask[4*11+5] == 255 && mask[3*11+5] == 128 && mask[2*11+5] == 0
+}
+
+test "the portable matte rejects a bad selector or sizes before writing" {
+    let p = tessera.initial(tessera.Layer {})
+    let inst = Vec.filled<f32>(16,0.0)
+    assert tessera.sample(p,[],mut inst) == 1
+    let z = Vec.filled<f32>(4,42.0)
+    let mask = Vec.filled<u8>(4,73)
+    assert matte_api(2,2,2,2,1,p,inst,[],1.0,[],mut mask,mut z,[],0,0,2) == 0
+    assert matte_api(3,2,2,2,1,p,inst,[],1.0,[],mut mask,mut z,[],0,0,0) == 0
+    assert matte_api(2,2,2,2,1,p,inst[0..15],[],1.0,[],mut mask,mut z,[],0,0,0) == 0
+    assert matte_api(2,2,2,2,1,p,inst,[],1.0,[],mut mask,mut z,[],3,1,1) == 0
+    for v in mask { assert v == 73 }
+    for v in z { assert v == 42.0 }
+}

@@ -11,6 +11,8 @@ async function action(key,target) {
     ]);
     case 'find':return commandSearch();
     case 'ideas':return ideas();
+    case 'mattes':return maskIdeas();
+    case 'editMatte':if(l?.matte){select(l.matte,true);revealLayer();}return;
     case 'newLab':return newLab();
     case 'labLoop':case 'labReverse':case 'labSeed':case 'labFit':return changeLab(key);
     case 'typeIdeas':return typeIdeas();

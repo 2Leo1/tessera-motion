@@ -186,11 +186,13 @@ function inspect() {
   ]:[
     group('geometry',geometry), type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     l.simulation!=='none'?group('physics',labPanel(l)):'',
+    l.matte?group('masking',maskPanel(l)):'',
     group('layout',matrix),group('motion',moving),
     l.simulation==='none'?group('physics',labPanel(l)):'',group('stack',stackList(l)),
     group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
     group('colorTitle',colorRow('end_color')+field('palette')+field('material')+mapControls(l)+field('blend')+
       sliders('hue','shift','shine','glow')+command('accent','palette')),
+    l.matte?'':group('masking',maskPanel(l)),
     group('links',field('links')+sliders('stroke','skip','reveal','bevel')),
     group('advanced',sliders('turns','flatness','depth','scatter','phase','spread','pulse','taper','mix')+
       row('Seed','<input type="number" class="value full" data-meta="seed" min="0" max="4294967295" aria-label="Seed" value="'+l.seed+'">')),
@@ -306,6 +308,7 @@ function applyChoice(k,value) {
   const l=selected();
   if (!l || l.locked) return;
   edit(()=>{
+    if(k==='matte')return pickMatte(l,value);
     if (k==='target') {
       if (!value) {
         l.target=l.layout;l.morph='manual';l.mix=0;manualMorph.delete(l.id);
@@ -426,6 +429,10 @@ panel.addEventListener('change',e=>{
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
       if (k==='track'||k==='screen'||k==='wrap_trails')l[k]=a.checked;
+      if(k==='matteVisible'){
+        const source=scene.layers.find(q=>q.id===l.matte);
+        if(source&&!source.locked)source.enabled=a.checked;
+      }
       if (k==='lab_auto'){
         if(!a.checked && !l.keys.some(q=>q.field==='lab_time') && !l.bindings.some(q=>q.field==='lab_time')){
           l.lab_time=clamp((previewTime()-l.start)/((l.end||scene.duration)-l.start),0,1);

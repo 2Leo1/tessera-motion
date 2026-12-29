@@ -1,0 +1,52 @@
+namespace tessera.matte
+
+// Restore a fraction of the original backdrop. Doing this once after all
+// fragments and echoes avoids repeatedly applying a soft edge and preserves
+// the layer's original blend mode even when it depends on the backdrop.
+@inline(always)
+@overflow(wrap)
+priv fn channel(after: u8, before: u8, amount: u32) -> u8 {
+    // The full sum fits in 24 bits. The rounded quotient stays in 0..255.
+    ((after.to_u32()*(65536-amount)+before.to_u32()*amount+32768)>>16).to_u8()
+}
+
+@overflow(wrap)
+priv fn apply(mut dst: [u8], before: [u8], mask: [u8], stride: u64,
+              strength: f32, invert: bool) -> bool {
+    let size = mask.len()
+    if size == 0 || size > 134217728 || dst.len() != size*stride || before.len() != dst.len() ||
+       !(strength >= 0.0 && strength <= 1.0) { return false }
+    if strength == 0.0 { return true }
+    let scale = strength*(65536.0/255.0)
+    for i in 0..size {
+        let hide = if invert { mask[i] } else { 255u8-mask[i] }
+        if hide == 0 { continue }
+        let k = i*stride
+        if hide == 255 && strength == 1.0 {
+            dst[k] = before[k]
+            dst[k+1] = before[k+1]
+            dst[k+2] = before[k+2]
+        } else {
+            let weight = (hide.to_f32()*scale+0.5).to_u32_sat()
+            dst[k] = channel(dst[k],before[k],weight)
+            dst[k+1] = channel(dst[k+1],before[k+1],weight)
+            dst[k+2] = channel(dst[k+2],before[k+2],weight)
+        }
+    }
+    true
+}
+
+/// Composite an RGB24 layer against the RGB snapshot taken before drawing.
+/// Mask is a separate byte per pixel. Input and output buffers are disjoint.
+pub fn rgb(mut dst: [u8], before: [u8], mask: [u8], strength: f32, invert: bool) -> bool {
+    apply(mut dst,before,mask,3,strength,invert)
+}
+
+/// WebAssembly software output uses opaque RGBA8. Preserve its fourth byte
+/// like tm_raster. Strength 0 bypasses the mask. Invert 1 opens dark areas.
+/// Return 1 on success. Invalid inputs return 0 without changing output.
+@export("tm_matte_mix")
+pub fn mix_api(mut rgba: [u8], before: [u8], mask: [u8], strength: f32, invert: u32) -> u32 {
+    if invert > 1 { return 0 }
+    if apply(mut rgba,before,mask,4,strength,invert == 1) { 1 } else { 0 }
+}

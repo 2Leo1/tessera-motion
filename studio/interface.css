@@ -442,3 +442,13 @@ dialog.collection.samples .cards small{margin-left:auto;color:var(--soft);font-s
   dialog.collection.samples .cards small{display:none}
   dialog.collection.samples .cards{margin-top:8px}
 }
+@media(min-width:941px){
+  dialog.collection.samples.many{width:min(94vw,clamp(872px,calc(205vh - 374px),1120px))}
+  .collection.samples.many .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.collection.samples .cards small{white-space:nowrap}
+.collection.samples .cards small i{font-style:normal}
+@media(min-width:941px) and (max-width:1080px),(min-width:701px) and (max-width:810px){
+  .collection.samples .cards span{padding-left:4px;font-size:12px}
+  dialog.collection.samples .cards small i{display:none}
+}

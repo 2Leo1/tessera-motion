@@ -16,6 +16,7 @@ pub struct Invalid {
 }
 
 priv struct Plan {
+    matte: u64
     model: u64
     texture: u64
     run: u64
@@ -232,7 +233,8 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     }
     let size = project.layers.len()
     let models = load_models(project.assets)?
-    let textures = bitmaps(project)?
+    let active = sources(project.layers)
+    let textures = bitmaps(project,active.render)?
     let runs: Vec<Run> = [Run {}]
     let parents = parents_of(project.layers)
     let plans = Vec.with_capacity<Plan>(size)
@@ -241,7 +243,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let lines: u64 = 0
     let i: u64 = 0
     for layer in move project.layers {
-        if layer.enabled && layer.shape != "camera" {
+        if active.render[i] && layer.shape != "camera" {
             if needs_studio(layer.shape) {
                 fail Invalid {
                     message: "layers[$i] uses ${layer.shape}. Render it in Tessera Studio",
@@ -254,7 +256,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         }
         let end = if layer.end == 0.0 { project.duration } else { layer.end }
         let ranges: Vec<f32> = []
-        let model = if layer.shape == "letters" && layer.enabled {
+        let model = if layer.shape == "letters" && active.render[i] {
             let at = models.len()
             let mesh = title(layer, i)?
             if layer.lettering != "none" && !mesh.is_empty() {
@@ -276,7 +278,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
             if uses_texture(layer,project.assets[j].id) { break j }
         } else { project.assets.len() }
         plans.push(Plan {
-            model, texture, ranges: move ranges, run:simulation(layer,mut runs)?,
+            matte: active.index[i], model, texture, ranges: move ranges, run:simulation(layer,mut runs)?,
             enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, wrap_trails: layer.wrap_trails, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: compile_tracks(layer), mods: tessera.compile_modifiers(layer.mods),
@@ -302,9 +304,15 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let resolved = if options.samples == 1 { [] } else {
         Vec.filled<u8>(3 * width.to_u64() * height.to_u64(), 0)
     }
+    // Coverage and RGB backdrop live only until the masked layer is
+    // complete. Reuse those bytes for the final post-processing pass.
+    let workspace = tessera.finish.required(width,height,3,grading).to_u64()
+    if active.any {
+        workspace = std.num.max(workspace,4*surface.width.to_u64()*surface.height.to_u64())
+    }
     Renderer {
         options, width, height, grading,
-        scratch: Vec.filled<u8>(tessera.finish.required(width,height,3,grading).to_u64(),0),
+        scratch: Vec.filled<u8>(workspace,0),
         scene: Scene {
             background, fps: project.fps, duration: project.duration, bpm: project.bpm,
             analyzer: move project.analyzer, cues: move project.cues, plans: move plans, models: move models,
@@ -370,7 +378,7 @@ priv fn camera_at(scene: Scene, time: f64, mut b: Batch) -> bool {
 }
 
 priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u32,
-                    mut b: Batch, mut image: tessera.raster.Image) -> bool {
+                    mut b: Batch, mut image: tessera.raster.Image, mut mask: [u8], luma: bool) -> bool {
     if b.values[tessera.P_OPACITY] <= 0.0 || b.values[tessera.P_REVEAL] <= 0.0 { return true }
     let used = 16 * tessera.playback(b.values,plan.path,plan.path2,plan.mods,scene.runs[plan.run].samples,0,false,mut b.instances).to_u64()
     if used == 0 { return false }
@@ -398,32 +406,22 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
         if tessera.lettering.apply(b.values[tessera.P_LETTERING].to_u32_sat(), b.values[tessera.P_TEXT_UNIT].to_u32_sat(),
             b.values[tessera.P_TYPESET], b.values[tessera.P_OVERLAP], b.values[tessera.P_LIFT],
             plan.ranges, src, mut b.animated.slice_mut(0,src.len())) == 0 { return false }
-        if mapped {
-            tessera.raster.textured(mut image,b.values,instances,b.links.view_of()[0..length],opacity,
-                b.animated.view_of()[0..src.len()],level,scene.textures[plan.texture])
-        } else {
-            tessera.raster.custom(mut image,b.values,instances,b.links.view_of()[0..length],opacity,b.animated.view_of()[0..src.len()])
-        }
-    } else if mapped {
-        if plan.model < scene.models.len() {
-            tessera.raster.textured(mut image,b.values,instances,b.links.view_of()[0..length],opacity,
-                scene.models[plan.model],level,scene.textures[plan.texture])
-        } else {
-            tessera.raster.textured(mut image,b.values,instances,b.links.view_of()[0..length],opacity,
-                [],level,scene.textures[plan.texture])
-        }
-    } else if plan.model < scene.models.len() {
-        tessera.raster.custom(mut image, b.values, instances, b.links.view_of()[0..length], opacity, scene.models[plan.model])
-    } else {
-        tessera.raster.layer(mut image, b.values, instances, b.links.view_of()[0..length], opacity, level)
+        return paint_batch(scene,plan,b.values,instances,b.links.view_of()[0..length],opacity,
+            b.animated.view_of()[0..src.len()],level,mut image,mut mask,luma)
     }
-    true
+    if plan.model < scene.models.len() {
+        return paint_batch(scene,plan,b.values,instances,b.links.view_of()[0..length],opacity,
+            scene.models[plan.model],level,mut image,mut mask,luma)
+    }
+    paint_batch(scene,plan,b.values,instances,b.links.view_of()[0..length],opacity,
+                [],level,mut image,mut mask,luma)
 }
 
+// The caller evaluates the current exposure before entering the loop.
+// Empty mask selects the regular RGB target. Otherwise all exposures
+// accumulate in one raw coverage plane, independent of layer visibility.
 priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
-                  mut b: Batch, mut image: tessera.raster.Image) -> bool {
-    if plan.camera || !plan.enabled || time < plan.visible_from || time >= plan.end { return true }
-    if !evaluate(scene, plan, time, mut b) { return false }
+                  mut b: Batch, mut image: tessera.raster.Image, mut mask: [u8], luma: bool) -> bool {
     let n = b.values[tessera.P_ECHOES].to_u32()
     let shutter = b.values[tessera.P_SHUTTER].to_f64()
     let falloff = b.values[tessera.P_FALLOFF]
@@ -439,7 +437,7 @@ priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
             if at >= plan.visible_from && at < plan.visible_to {
                 let w = 1.0f32 - i.to_f32() / (n + 1).to_f32()
                 if !evaluate(scene, plan, at, mut b) { return false }
-                if !paint_layer(scene, plan, at, falloff * w * w, detail, mut b, mut image) {
+                if !paint_layer(scene, plan, at, falloff * w * w, detail, mut b, mut image, mut mask, luma) {
                     return false
                 }
             }
@@ -447,8 +445,8 @@ priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
         }
         if !evaluate(scene, plan, time, mut b) { return false }
     }
-    if time >= plan.visible_to { return true }
-    paint_layer(scene, plan, time, 1.0, detail, mut b, mut image)
+    if time < plan.visible_from || time >= plan.visible_to { return true }
+    paint_layer(scene, plan, time, 1.0, detail, mut b, mut image, mut mask, luma)
 }
 
 /// Draw at an absolute time in [0, duration). Invalid times leave the last frame intact.
@@ -459,9 +457,7 @@ pub fn draw(mut r: Renderer, time: f64) -> bool {
     r.batch.signals[5] = r.pointer_y
     r.batch.signals[6] = r.press
     if !camera_at(r.scene, time, mut r.batch) { return false }
-    for plan in r.scene.plans {
-        if !composite(r.scene, plan, time, r.options.detail, mut r.batch, mut r.image) { return false }
-    }
+    if !layers(r.scene,time,r.options.detail,mut r.batch,mut r.image,mut r.scratch) { return false }
     if r.options.samples == 1 {
         return tessera.finish.apply(r.width, r.height, 3, time, r.grading, mut r.image.pixels, mut r.scratch)
     }

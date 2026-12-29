@@ -1,6 +1,7 @@
 {
   "shapes":["rect","disc","ring","triangle","hexagon","star","heart","diamond","cube","sphere","cylinder","cone","torus","octahedron","icosahedron","knot","mobius","surface","text","image","shader","mesh","camera","letters"],
   "layouts":["single","ring","grid","line","spiral","phyllotaxis","sphere","torus","helix","wave","lissajous","heart","cloud","path","trefoil","rose","tunnel","mobius","cube","pendulum","shell","dna","hopf","butterfly","galaxy","hilbert","snowflake","crown","vortex","fern"],
+  "masks":["alpha","luma","alphaInvert","lumaInvert"],
   "sweeps":["sequence","horizontal","vertical","inDepth","outward","random"],
   "simulations":["none","marbles","billiards","cloth","string","school","gravity"],
   "entrances":["none","typewriter","rise","hinge","orbitIn","scatterIn","waveIn","zipper","flyIn","rollIn"],
@@ -72,11 +73,12 @@
     "lab_time":[0,0,1,0.001,"Sim time","Фаза"],
     "stagger":[0,-0.95,0.95,0.01,"Stagger","Задержка"],
     "arc_y":[0,-4,4,0.01,"Lift","Подъём"],
-    "arc_z":[0,-4,4,0.01,"Arc depth","Вылет"]
+    "arc_z":[0,-4,4,0.01,"Arc depth","Вылет"],
+    "mask_mix":[1,0,1,0.01,"Strength","Сила"]
   },
   "modifiers":["flow","tornado","attract","repel","follow","bend","twistX","twistY","twistZ","zigzag","strobe","lens","accordion","shear","lattice","wake","kaleidoscope","peel"],
   "modifierControls":{"amount":[1,-4,4,0.01],"rate":[1,-32,32,0.05],"phase":[0,-32,32,0.01],"spread":[0,-32,32,0.01],"turns":[3,0.1,32,0.1],"x":[0,-8,8,0.01],"y":[0,-8,8,0.01],"z":[0,-8,8,0.01],"reach":[1,0.01,8,0.01],"gain":[0,-4,4,0.01]},
-  "selectors":{"layout":"layouts","target":"layouts","motion":"motions","morph":"modes","palette":"palettes","shape":"shapes","links":"connections","material":"materials","blend":"blends","lettering":"entrances","text_unit":"units","simulation":"simulations","sweep":"sweeps"},
-  "defaults":{"shape":"disc","layout":"single","target":"ring","motion":"still","material":"flat","morph":"manual","links":"none","blend":"normal","palette":"gradient","color":"#ff663d","end_color":"#ffe991","name":"Layer","enabled":true,"seed":1,"start":0,"end":0,"text":"HELLO","font":"sans-serif","lettering":"none","text_unit":"glyph","extrusion":0.16,"tracking":0,"leading":1.25,"shader":"silk","source":"","id":"","locked":false,"parent":"","pin":0,"asset":"","decal":"","simulation":"none","sweep":"horizontal","lab_auto":true,"track":false,"screen":false,"backdrop":false,"wrap_trails":false,"path":[],"path2":[],"keys":[],"bindings":[],"mods":[]},
+  "selectors":{"layout":"layouts","target":"layouts","motion":"motions","morph":"modes","palette":"palettes","shape":"shapes","links":"connections","material":"materials","blend":"blends","lettering":"entrances","text_unit":"units","simulation":"simulations","sweep":"sweeps","mask_mode":"masks"},
+  "defaults":{"shape":"disc","layout":"single","target":"ring","motion":"still","material":"flat","morph":"manual","links":"none","blend":"normal","palette":"gradient","color":"#ff663d","end_color":"#ffe991","name":"Layer","enabled":true,"seed":1,"start":0,"end":0,"text":"HELLO","font":"sans-serif","lettering":"none","text_unit":"glyph","extrusion":0.16,"tracking":0,"leading":1.25,"shader":"silk","source":"","id":"","locked":false,"parent":"","pin":0,"asset":"","decal":"","matte":"","mask_mode":"alpha","simulation":"none","sweep":"horizontal","lab_auto":true,"track":false,"screen":false,"backdrop":false,"wrap_trails":false,"path":[],"path2":[],"keys":[],"bindings":[],"mods":[]},
   "tail":["seed","red","green","blue","red2","green2","blue2","progress","seconds","beat","low","mid","high","level","pointer_x","pointer_y","press","cue","track","lab_auto"]
 }
