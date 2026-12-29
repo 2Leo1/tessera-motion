@@ -202,10 +202,10 @@ def plan(args):
     if fmt == "mp4" and (width % 2 or height % 2):
         raise ValueError(f"MP4 needs even dimensions. Got {width}×{height}. Adjust --scale or use MKV.")
     if transparent and fmt in ("mp4", "webm"):
-        raise ValueError("For a transparent scene use .mov or .mkv in Studio, or choose an opaque background.")
+        raise ValueError("For a transparent scene use .mov or .mkv, or choose an opaque background.")
     first, count = frames(start, end, fps)
     return dict(width=width, height=height, fps=fps, start=start, end=end,
-                first=first, count=count, format=fmt)
+                first=first, count=count, format=fmt, transparent=transparent)
 
 
 def renderer(args, job):
@@ -216,7 +216,7 @@ def renderer(args, job):
             raise ValueError(f"Missing {path}. Build the native CLI or set TESSERA_CLI.")
         return [str(path.resolve()), "render", str(args.scene), "-", "--quality", args.quality,
                 "--start", str(job["start"]), "--end", str(job["end"]), "--fps", str(job["fps"]),
-                "--scale", str(args.scale), "--samples", str(args.samples)]
+                "--scale", str(args.scale), "--samples", str(args.samples)] + (["--rgba"] if job["transparent"] else [])
     runtime = Path(os.environ.get("TESSERA_JS") or ROOT / "build" / "tessera.js")
     if not os.environ.get("TESSERA_JS") and not runtime.is_file():
         runtime = ROOT / "portable" / "Tessera.html"
@@ -245,7 +245,7 @@ def encoder(args, job, target):
     command = [executable("ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error",
                "-xerror", "-progress", "pipe:1", "-nostats", "-n"]
     if args.backend == "native":
-        command += ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{job['width']}x{job['height']}"]
+        command += ["-f", "rawvideo", "-pixel_format", "rgba" if job["transparent"] else "rgb24", "-video_size", f"{job['width']}x{job['height']}"]
     else:
         command += ["-f", "image2pipe", "-vcodec", "png"]
     command += ["-framerate", str(job["fps"]), "-i", "pipe:0"]

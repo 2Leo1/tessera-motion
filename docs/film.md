@@ -18,7 +18,7 @@ For a machine without a browser or graphics display, try the native Blood render
 python3 tools/film.py examples/01-solar-silk.tessera native.mp4 --backend native --samples 2
 ```
 
-The native CLI reports which layers require Studio. It applies bloom from frame brightness, grain, vignette, RGB split and mirrors on the CPU. Per-layer glow needs WebGL 2. It outputs opaque RGB.
+The native CLI reports which layers require Studio. It applies bloom from frame brightness, grain, vignette, RGB split and mirrors on the CPU. Per-layer glow needs WebGL 2. The exporter automatically requests [RGBA frames](alpha.md) for transparent scenes and for edits with transparent sources. It uses RGB24 for opaque projects.
 
 ## Render a sequence
 

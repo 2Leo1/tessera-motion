@@ -82,4 +82,4 @@ The renderer keeps one raster surface, one depth buffer, one model cache and a w
 
 The native reader accepts files up to 128 MiB, 512 sources, 32,768 clips and one hour of output. It counts up to 384 MiB of structural array payloads before deserialization. The renderer budgets 512 MiB for retained scene data, including decoded images, generated type, procedural simulation samples and compiled tracks. Pixel buffers and temporary decode allocations use additional memory. Reduce `--scale` or `--samples` when rendering very large frames.
 
-Use Studio for system fonts, JPEG or WebP textures, transparent output and custom shaders. Native rendering supports [3D lettering](type.md), [PNG textures](png.md), [OBJ models](obj.md), [masks](mattes.md) and [frame effects](finish.md). GPU-specific glow may differ from CPU bloom.
+Use Studio for system fonts, JPEG or WebP textures and custom shaders. Native rendering supports [transparent output](alpha.md), [3D lettering](type.md), [PNG textures](png.md), [OBJ models](obj.md), [masks](mattes.md) and [frame effects](finish.md). GPU-specific glow may differ from CPU bloom.

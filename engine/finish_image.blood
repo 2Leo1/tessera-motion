@@ -330,6 +330,12 @@ priv fn grade_only(f: Film, mut pixels: [u8]) {
             let scale = falloff(px*px+py*py,f.vignette)
             let at = y*f.w+x
             let i = at*f.step
+            if f.step == 4 && pixels[i+3] == 0 {
+                pixels[i] = 0
+                pixels[i+1] = 0
+                pixels[i+2] = 0
+                continue
+            }
             let noise = if f.grain > 0.0 {
                 noise_value(at, f.seed, f.grain)
             } else { 0.0 }

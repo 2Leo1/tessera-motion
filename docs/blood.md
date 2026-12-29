@@ -104,4 +104,4 @@ renderer.save_png("start.png", 0.0)?
 
 Both save methods and `save_png` atomically replace files in an existing directory. Invalid scenes and invalid frame times leave earlier output in place. To load an existing file use `let film = tessera.native.open_project("input.tessera")?`. Check `tessera.validate(film)` for an empty success string or a specific field error.
 
-The native renderer supports [3D type](type.md), [PNG image layers and textures](png.md), OBJ meshes, mattes and frame effects. Use Studio for system fonts, JPEG or WebP textures, transparent output, shader layers and GPU glow. For video and image sequences see [export options](export-api.md).
+The native renderer supports [3D type](type.md), [PNG image layers and textures](png.md), OBJ meshes, mattes, [transparent output](alpha.md) and frame effects. Use Studio for system fonts, JPEG or WebP textures, shader layers and GPU glow. For video and image sequences see [export options](export-api.md).

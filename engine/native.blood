@@ -39,6 +39,7 @@ priv struct Plan {
 }
 
 priv struct Scene {
+    channels: u32
     size: Size
     logical: Size
     ortho: bool
@@ -81,6 +82,7 @@ pub struct Renderer {
     pub press: f32 = 0.0
     pub live_pointer: bool = false
     options: Options
+    output_channels: u32
     width: u32
     height: u32
     scenes: Vec<Scene>
@@ -98,6 +100,8 @@ pub struct Renderer {
 
 pub fn Renderer.width(r: Renderer) -> u32 { r.width }
 pub fn Renderer.height(r: Renderer) -> u32 { r.height }
+/// Three for RGB24, four for straight RGBA8. Fixed for the entire edit.
+pub fn Renderer.channels(r: Renderer) -> u32 { r.output_channels }
 pub fn Renderer.duration(r: Renderer) -> f64 {
     if r.schedule.frames == 0 { return r.scenes[0].duration }
     r.schedule.frames.to_f64()/r.schedule.fps.to_f64()
@@ -247,15 +251,15 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
 
 priv fn prepare_scene(move project: tessera.Project, output: Size, options: Options, mut a: Allocation)
                      -> Scene fails { Invalid } {
-    if project.transparent {
-        fail Invalid { message: "transparent output requires Tessera Studio", unsupported: true }
-    }
+    let channels = if project.transparent { 4u32 } else { 3u32 }
+    a.channels = std.num.max(a.channels,channels)
     let width = output.width
     let height = output.height
     retain(mut a, (project.performance.len()+project.cues.len())*8+project.analyzer.len()*4)?
     let background = tessera.rgb(project.background) ?? 0
     let grading = tessera.finish.Options {
-        density: width.to_f32()/project.width.to_f32(), background,
+        density: width.to_f32()/project.width.to_f32(),
+        background: if project.transparent { 0x1000000 } else { background },
         bloom: project.bloom, grain: project.grain, fringe: project.fringe,
         vignette: project.vignette, mirror: project.mirror,
     }
@@ -336,17 +340,17 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
     }
     // Coverage and RGB backdrop live only until the masked layer is
     // complete. Reuse those bytes for post processing and transitions.
-    let workspace = tessera.finish.required(width,height,3,grading).to_u64()
+    let workspace = tessera.finish.required(width,height,channels,grading).to_u64()
     if active.any {
         let n = options.samples.to_u64()
-        workspace = std.num.max(workspace,4*width.to_u64()*height.to_u64()*n*n)
+        workspace = std.num.max(workspace,(channels.to_u64()+1)*width.to_u64()*height.to_u64()*n*n)
     }
     a.workspace = std.num.max(a.workspace,workspace)
     a.count = std.num.max(a.count,count)
     a.longest = std.num.max(a.longest,longest)
     a.lines = std.num.max(a.lines,lines)
     Scene {
-        size:output, logical:Size {width:project.width,height:project.height},
+        channels, size:output, logical:Size {width:project.width,height:project.height},
         grading, ortho:project.projection == "ortho", background,
         duration: project.duration, bpm: project.bpm,
         analyzer: move project.analyzer, cues: move project.cues, performance: move project.performance,
@@ -454,7 +458,7 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
 }
 
 // The caller evaluates the current exposure before entering the loop.
-// Empty mask selects the regular RGB target. Otherwise all exposures
+// Empty mask selects the regular color target. Otherwise all exposures
 // accumulate in one raw coverage plane, independent of layer visibility.
 priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
                   mut b: Batch, mut image: tessera.raster.Image, mut mask: [u8], luma: bool) -> bool {
@@ -485,7 +489,8 @@ priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
     paint_layer(scene, plan, time, 1.0, detail, mut b, mut image, mut mask, luma)
 }
 
-/// The most recent frame as top-down packed RGB24. Valid until the next draw.
+/// The most recent frame as top-down packed RGB24 or straight RGBA8.
+/// Use r.channels() for the stride. Valid until the next draw.
 pub fn pixels(r: Renderer) -> [u8] {
     if r.options.samples == 1 { return r.image.pixels.view_of() }
     r.resolved.view_of()
@@ -494,6 +499,6 @@ pub fn pixels(r: Renderer) -> [u8] {
 /// Encode the latest frame as PNG. For many frames, reuse the renderer.
 pub fn png(r: Renderer) -> Vec<u8> {
     let enc = Encoder {}
-    encode(mut enc, r.width, r.height, pixels(r))
+    encode(mut enc, r.width, r.height, r.channels(), pixels(r))
     enc.bytes
 }

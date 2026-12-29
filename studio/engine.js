@@ -5,7 +5,7 @@
     constructor(canvas) {
       this.kind='software';
       this.canvas=canvas;
-      this.ctx=canvas.getContext('2d',{alpha:false});
+      this.ctx=canvas.getContext('2d',{alpha:true});
       if (!this.ctx) throw new Error('Canvas 2D unavailable');
       this.images=new WeakMap();
     }
@@ -40,12 +40,12 @@
       // framebuffer. Grading borrows the same space after the last layer.
       const total=pixels*4+Math.max(pixels*4+scratch+(sources?.size?5*pixels:0),finish);
       if (motion.extra < total) motion.set(scene,total);
-      if (scene.transparent) warnings.add('gpuAlpha');
       const b=motion.ptr, ptr=b+motion.scratch, buf=motion.e.memory.buffer;
       const bytes=new Uint8ClampedArray(buf,ptr,pixels*4);
-      const bg=parseInt(scene.background.slice(1),16);
+      const bg=scene.transparent?0x1000000:parseInt(scene.background.slice(1),16);
       // WebAssembly memory and the supported hosts are little-endian.
-      new Uint32Array(buf,ptr,pixels).fill((255<<24)|((bg&255)<<16)|(bg&65280)|(bg>>16));
+      new Uint32Array(buf,ptr,pixels).fill(scene.transparent?0:(255<<24)|((bg&255)<<16)|(bg&65280)|(bg>>16));
+      const resolve=scene.transparent?motion.e.tm_matte_alpha:motion.e.tm_matte_mix;
       const extra=ptr+pixels*8,before=extra+scratch,coverage=before+4*pixels;
       let masking=false,kind=0,strength=0;
       const masks=sources?.size?{
@@ -57,7 +57,7 @@
         },
         cover:()=>{masking=false;},
         end:()=>{
-          if(!motion.e.tm_matte_mix(ptr,pixels*4,before,pixels*4,coverage,pixels,strength,+(kind>=2)))
+          if(!resolve(ptr,pixels*4,before,pixels*4,coverage,pixels,strength,+(kind>=2)))
             throw new Error('Matte resolve');
         }
       }:null;
@@ -98,7 +98,7 @@
         if (!raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
             b+motion.valuesAt,T.WIDTH,b+motion.dstAt,16*s.count,b+motion.linksAt,16*s.segments,s.opacity,
             geomPtr,geo.length,masking?coverage:ptr,masking?pixels:4*pixels,ptr+pixels*4,pixels,
-            extra,texBytes,texture?.width||0,texture?.height||0,masking?1+(kind&1):0)) {
+            extra,texBytes,texture?.width||0,texture?.height||0,masking?1+(kind&1):scene.transparent?3:0)) {
           throw new Error('Raster · '+s.layer.name);
         }
       },{trails,masks});

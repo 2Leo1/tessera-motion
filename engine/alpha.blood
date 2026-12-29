@@ -1,0 +1,177 @@
+namespace tessera.raster
+
+// Values 0..3 select ordinary RGB blending. This private bit is set only
+// when the actual destination has four bytes per pixel and accepts alpha.
+priv const WRITE_RGBA: u32 = 8
+
+// Color terms in premultiplied byte units. Multiply includes the portion
+// of the source outside the backdrop. A fully clear layer cannot darken
+// an image, and a first multiply stroke keeps its own color.
+@inline(always)
+priv fn blended(old: u8, top: f32, src: f32, dst: f32, scale: f32, mode: u32) -> u8 {
+    let source = top.clamp(0.0,1.0)*src
+    let base = old.to_f32()*dst
+    let paint = match mode {
+        1 => base + source,
+        2 => base*(1.0 + (source-src)*(1.0/255.0)) + source*(1.0-dst),
+        3 => base + source*(1.0 - base*(1.0/255.0)),
+        _ => source + base*(1.0-src*(1.0/255.0)),
+    }
+    rounded(paint*scale)
+}
+
+// Straight RGBA8 at the surface boundary. Coverage is the union of the
+// two fragments. Convert only once after evaluating all overlap terms.
+priv fn over_rgba(mut dst: [u8], k: u64, c: Color, a: f32, mode: u32) {
+    let under = dst[k+3]
+    let src = a*255.0
+    if under == 0 || (a == 1.0 && mode == 0) {
+        let opacity = rounded(src)
+        if opacity == 0 { return }
+        dst[k] = rounded(c.r*255.0)
+        dst[k+1] = rounded(c.g*255.0)
+        dst[k+2] = rounded(c.b*255.0)
+        dst[k+3] = opacity
+        return
+    }
+    if under == 255 {
+        dst[k] = channel(dst[k],c.r,a,mode)
+        dst[k+1] = channel(dst[k+1],c.g,a,mode)
+        dst[k+2] = channel(dst[k+2],c.b,a,mode)
+        return
+    }
+    let opacity = src + under.to_f32()*(1.0-a)
+    let scale = 255.0/opacity
+    let base = under.to_f32()*(1.0/255.0)
+    dst[k] = blended(dst[k],c.r,src,base,scale,mode)
+    dst[k+1] = blended(dst[k+1],c.g,src,base,scale,mode)
+    dst[k+2] = blended(dst[k+2],c.b,src,base,scale,mode)
+    dst[k+3] = rounded(opacity)
+}
+
+// Resolve straight RGBA without averaging the hidden colors of transparent
+// samples. The largest possible numerator is 16*255*255 + 16*255/2.
+@overflow(wrap)
+priv fn resolve_alpha(image: Image, width: u64, height: u64, side: u64, mut dst: [u8]) {
+    let total = (side*side).to_u32()
+    let pitch = image.width.to_u64()*4
+    for y in 0..height {
+        for x in 0..width {
+            let at = (y*pitch+4*x)*side
+            let red = 0u32
+            let green = 0u32
+            let blue = 0u32
+            let weight = 0u32
+            for row in 0..side {
+                for col in 0..side {
+                    let k = at+row*pitch+4*col
+                    let a = image.pixels[k+3].to_u32()
+                    red += a*image.pixels[k].to_u32()
+                    green += a*image.pixels[k+1].to_u32()
+                    blue += a*image.pixels[k+2].to_u32()
+                    weight += a
+                }
+            }
+            let out = 4*(y*width+x)
+            let opacity = (weight+total/2)/total
+            dst[out+3] = opacity.to_u8()
+            if opacity == 0 {
+                dst[out] = 0
+                dst[out+1] = 0
+                dst[out+2] = 0
+            } else {
+                dst[out] = ((red+weight/2)/weight).to_u8()
+                dst[out+1] = ((green+weight/2)/weight).to_u8()
+                dst[out+2] = ((blue+weight/2)/weight).to_u8()
+            }
+        }
+    }
+}
+
+namespace tessera.matte
+
+// Restore premultiplied colors and coverage together, then recover straight
+// RGB. The weights sum to at most 255*65536. Even the rounded numerator
+// (255+0.5)*255*65536 fits in u32.
+@inline(always)
+@overflow(wrap)
+priv fn masked_channel(after: u8, before: u8, u: u32, v: u32, total: u32) -> u8 {
+    ((after.to_u32()*u+before.to_u32()*v+total/2)/total).to_u8()
+}
+
+/// Resolve a matte onto a straight RGBA8 image. Parameters match tm_matte_mix.
+/// Both color buffers are top-down, tightly packed and disjoint.
+@overflow(wrap)
+pub fn rgba(mut rgba: [u8], before: [u8], mask: [u8], strength: f32, invert: bool) -> bool {
+    let size = mask.len()
+    if size == 0 || size > 134217728 || rgba.len() != size*4 || before.len() != rgba.len() ||
+       !(strength >= 0.0 && strength <= 1.0) { return false }
+    if strength == 0.0 { return true }
+    let scale = strength*(65536.0/255.0)
+    for i in 0..size {
+        let hide = if invert { mask[i] } else { 255u8-mask[i] }
+        if hide == 0 { continue }
+        let k = i*4
+        let amount = (hide.to_f32()*scale+0.5).to_u32_sat()
+        let u = (65536-amount)*rgba[k+3].to_u32()
+        let v = amount*before[k+3].to_u32()
+        let sum = u+v
+        let opacity = (sum+32768)>>16
+        rgba[k+3] = opacity.to_u8()
+        if opacity == 0 {
+            rgba[k] = 0
+            rgba[k+1] = 0
+            rgba[k+2] = 0
+        } else if u == 0 {
+            rgba[k] = before[k]
+            rgba[k+1] = before[k+1]
+            rgba[k+2] = before[k+2]
+        } else if v != 0 {
+            rgba[k] = masked_channel(rgba[k],before[k],u,v,sum)
+            rgba[k+1] = masked_channel(rgba[k+1],before[k+1],u,v,sum)
+            rgba[k+2] = masked_channel(rgba[k+2],before[k+2],u,v,sum)
+        }
+    }
+    true
+}
+
+@export("tm_matte_alpha")
+pub fn alpha_api(mut target: [u8], before: [u8], mask: [u8], strength: f32, invert: u32) -> u32 {
+    if invert > 1 { return 0 }
+    if rgba(mut target,before,mask,strength,invert == 1) { 1 } else { 0 }
+}
+
+namespace tessera.native
+
+/// Convert straight RGBA8 to premultiplied (1) or back to straight (0).
+/// Clear hidden colors and round to the nearest byte. Invalid inputs return
+/// zero and leave the caller's image untouched.
+@overflow(wrap)
+pub fn associate(mut rgba: [u8], premultiply: u32) -> u32 {
+    if rgba.len() == 0 || rgba.len() % 4 != 0 || rgba.len() > 536870912 || premultiply > 1 { return 0 }
+    for i in 0..rgba.len()/4 {
+        let k = 4*i
+        let a = rgba[k+3].to_u32()
+        if a == 255 { continue }
+        if a == 0 {
+            rgba[k] = 0
+            rgba[k+1] = 0
+            rgba[k+2] = 0
+        } else if premultiply == 1 {
+            for j in k..k+3 {
+                rgba[j] = ((rgba[j].to_u32()*a+127)/255).to_u8()
+            }
+        } else {
+            for j in k..k+3 {
+                let v = (rgba[j].to_u32()*255+a/2)/a
+                rgba[j] = std.num.min(255u32,v).to_u8()
+            }
+        }
+    }
+    1
+}
+
+@export("tm_associate")
+pub fn associate_api(mut pixels: [u8], premultiply: u32) -> u32 {
+    associate(mut pixels,premultiply)
+}

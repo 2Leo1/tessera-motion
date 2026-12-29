@@ -1,0 +1,160 @@
+namespace tessera.raster
+
+test "straight coverage keeps the hue of a subpixel sample and clears invisible colors" {
+    let a = init_alpha(4,2,true)
+    a.pixels = [
+        255,0,96,128, 0,255,255,0, 100,111,200,0, 12,13,14,0,
+        255,0,96,255, 0,255,0,0, 0,0,0,0, 14,15,16,1,
+    ]
+    let out = Vec.filled<u8>(8,90)
+    assert resolve(a,2,mut out)
+    assert out[0] == 255 && out[1] == 0 && out[2] == 96 && out[3] == 96
+    for i in 4..8u64 { assert out[i] == 0 }
+    clear(mut a,0xffffff)
+    for byte in a.pixels { assert byte == 0 }
+    assert !resolve(a,2,mut out.slice_mut(0,7))
+    assert !reframe_alpha(mut a,8,2,4,2,false)
+    assert a.pixels.len() == 32
+    assert reframe(mut a,2,2,2,2,true)
+    clear(mut a,0x141516)
+    assert a.pixels.len() == 12 && a.pixels[11] == 22
+    assert reframe_alpha(mut a,4,2,4,2,true)
+    clear(mut a,0xffffff)
+    assert a.pixels.len() == 32 && a.pixels[11] == 0
+}
+
+test "all blend modes on a clear canvas preserve the first stroke and accumulate coverage" {
+    let a = Color { r:1.0,g:0.0,b:0.0,a:0.5 }
+    let b = Color { r:0.0,g:0.0,b:1.0,a:0.5 }
+    for mode in 0..4u32 {
+        let v: Vec<u8> = [35,160,119,0]
+        composite(mut v,0,a,1.0,WRITE_RGBA+mode)
+        assert v[0] == 255 && v[1] == 0 && v[2] == 0 && v[3] == 128
+        composite(mut v,0,b,1.0,WRITE_RGBA+mode)
+        assert v[3] == 192 && v[1] == 0
+        if mode == 0 {
+            assert v[0] == 85 && v[2] == 170
+        } else if mode == 2 {
+            assert v[0] == 85 && v[2] == 85
+        } else {
+            assert v[0] == 170 && v[2] == 170
+        }
+        let rgb: Vec<u8> = [16,179,52,255]
+        let rgba = rgb.clone()
+        composite(mut rgb,0,b,0.65,mode)
+        composite(mut rgba,0,b,0.65,WRITE_RGBA+mode)
+        assert rgb == rgba
+    }
+}
+
+namespace tessera.matte
+
+test "a soft mask restores coverage and associated colors together" {
+    let before: Vec<u8> = [73,11,220,0, 255,0,0,128, 20,37,11,0, 15,33,207,255]
+    let after: Vec<u8> = [0,255,0,255, 0,0,255,255, 255,255,255,255, 99,44,55,255]
+    let mask: Vec<u8> = [128,128,0,0]
+    assert alpha_api(mut after,before,mask,1.0,0) == 1
+    assert after[0] == 0 && after[1] == 255 && after[2] == 0 && after[3] == 128
+    assert after[4] == 85 && after[5] == 0 && after[6] == 170 && after[7] == 192
+    for i in 8..12u64 { assert after[i] == 0 }
+    for i in 12..16u64 { assert after[i] == before[i] }
+    let exact = after.clone()
+    assert alpha_api(mut after,before,mask,0.0,1) == 1
+    assert alpha_api(mut after,before,mask,1.0,2) == 0
+    assert alpha_api(mut after,before,mask,-0.1,1) == 0
+    assert alpha_api(mut after,before,mask,1.1,0) == 0
+    assert alpha_api(mut after,before,mask[0..3],1.0,1) == 0
+    assert after == exact
+}
+
+namespace tessera.native
+
+test "conversion is lossless in the associated domain at every byte pair" {
+    let v = Vec.filled<u8>(256*256*4,0)
+    for a in 0..256u32 {
+        for c in 0..256u32 {
+            let at = (a.to_u64()*256+c.to_u64())*4
+            v[at] = c.to_u8()
+            v[at+1] = (255-c).to_u8()
+            v[at+2] = 241
+            v[at+3] = a.to_u8()
+        }
+    }
+    assert associate_api(mut v,1) == 1
+    for i in 0..256*256u64 {
+        let a = (i/256).to_u32()
+        assert v[i*4] == (((i%256).to_u32()*a+127)/255).to_u8()
+        assert v[i*4+3] == a.to_u8()
+    }
+    let saved = v.clone()
+    assert associate_api(mut v,0) == 1
+    assert associate_api(mut v,1) == 1
+    assert associate_api(mut v,2) == 0
+    assert associate_api(mut v.slice_mut(0,3),0) == 0
+    assert associate_api(mut v.slice_mut(0,0),1) == 0
+    assert v == saved
+    let invalid: Vec<u8> = [75,102,93,0, 31,255,6,6]
+    assert associate_api(mut invalid,0) == 1
+    assert invalid[0] == 0 && invalid[1] == 0 && invalid[2] == 0
+    assert invalid[4] == 255 && invalid[5] == 255 && invalid[6] == 255 && invalid[7] == 6
+}
+
+test "software and native transparent layers share the same straight output" {
+    let l = tessera.Layer { shape:"disc",size:12.0,color:"#cf3194",opacity:0.6 }
+    let p = tessera.initial(l)
+    let scene = tessera.Project {
+        width:24,height:16,background:"#ffffff",transparent:true,layers:[move l],
+    }
+    let r = init(move scene,Options {})?
+    assert r.channels() == 4 && r.image.pixels.len() == 24*16*4
+    seek_grid(mut r,0,60)
+    let inst = Vec.filled<f32>(16,0.0)
+    assert tessera.sample(p,[],mut inst) == 1
+    let depth = Vec.filled<f32>(24*16,0.0)
+    let out = Vec.filled<u8>(24*16*4,0)
+    assert tessera.raster.surface_api(24,16,24,16,0,p,inst,[],1.0,[],mut out,mut depth,[],0,0,3) == 1
+    assert r.image.pixels == out
+    let i = (8*24+12)*4
+    assert out[i] == 207 && out[i+1] == 49 && out[i+2] == 148 && out[i+3] == 153
+    let encoded = png(r)
+    assert encoded[24] == 8 && encoded[25] == 6
+}
+
+test "mixed film alternates fitted RGB and transparent frames without copying buffers" {
+    let src = swatch("alpha","#ffffff",64,32)
+    src.project.transparent = true
+    src.project.layers = [
+        tessera.Layer { shape:"rect",size:90.0,color:"#ff3400",matte:"half" },
+        tessera.Layer { id:"half",shape:"rect",size:90.0,opacity:0.5,enabled:false }
+    ]
+    let movie = tessera.edit.Sequence {
+        width:64,height:64,sources:[move src,swatch("opaque","#1345c7",32,64)],clips:[
+            tessera.edit.Clip { id:"x",source:"alpha",frames:8,num:0 },
+            tessera.edit.Clip { id:"y",source:"opaque",frames:8,num:0,overlap:4 },
+            tessera.edit.Clip { id:"z",source:"alpha",frames:8,num:0,overlap:4,transition:"push" }
+        ]
+    }
+    for samples in 1..=4u32 {
+        let r = init_sequence(movie.clone(),Options { samples })?
+        assert r.channels() == 4 && r.previous.len() == 64*64*4
+        assert r.scratch.len() == 5*32*64*samples.to_u64()*samples.to_u64()
+        let at = 4*(32*64+32)
+        seek_grid(mut r,0,60)
+        assert pixels(r)[0] == 0 && pixels(r)[3] == 255
+        assert pixels(r)[at] == 255 && pixels(r)[at+3] == 128
+        let still = pixels(r).to_vec()
+        seek_grid(mut r,5,60)
+        assert pixels(r)[at+3] > 128 && pixels(r)[at+3] < 255
+        seek_grid(mut r,6,60)
+        let mix = pixels(r).to_vec()
+        assert mix[at+3] > 128 && mix[at+3] < 255
+        seek_grid(mut r,7,60)
+        assert pixels(r)[at] == 19 && pixels(r)[at+1] == 69
+        assert pixels(r)[at+2] == 199 && pixels(r)[at+3] == 255
+        seek_grid(mut r,9,60)
+        seek_grid(mut r,6,60)
+        assert pixels(r) == mix
+        seek_grid(mut r,12,60)
+        assert pixels(r) == still
+    }
+}

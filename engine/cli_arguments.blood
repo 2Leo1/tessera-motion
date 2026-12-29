@@ -53,11 +53,13 @@ priv enum Job {
         @cli.Command(short: "f") force: bool
     }
 
-    /// Export a PNG sequence or stream raw RGB24 frames.
+    /// Export a PNG sequence or stream raw RGB24 or RGBA8 frames.
     Render {
         @cli.Command(positional) input: str
-        /// Directory for frame-000000.png onward, or - for raw RGB24 on stdout.
+        /// Directory for PNG files from frame-000000.png, or - for raw stdout.
         @cli.Command(positional) output: str
+        /// Stream straight RGBA8 instead of RGB24. Required for transparent stdout.
+        rgba: bool
         /// First time in seconds, inclusive.
         @cli.Command(default: "0") start: f64
         /// Stop time in seconds, exclusive. Defaults to project duration.

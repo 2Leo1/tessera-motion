@@ -4,6 +4,7 @@ namespace tessera.native
 // geometry, tracks, rasters and procedural runs are kept just once.
 @derive(Copy)
 priv struct Allocation {
+    channels: u32 = 3
     count: u64 = 0
     longest: u64 = 0
     lines: u64 = 0
@@ -42,13 +43,17 @@ priv fn allocate(options: Options, size: Size, a: Allocation, move schedule: tes
                  move scenes: Vec<Scene>, move slots: Vec<u64>) -> Renderer {
     let w = size.width
     let h = size.height
-    let bytes = 3*w.to_u64()*h.to_u64()
+    let bytes = a.channels.to_u64()*w.to_u64()*h.to_u64()
     let resolved = if options.samples == 1 { [] } else { Vec.filled<u8>(bytes,0) }
     let previous = if a.overlap { Vec.filled<u8>(bytes,0) } else { [] }
     let sampled = if schedule.frames > 0 { Vec.filled<f64>(8,0.0) } else { [] }
-    let surface = tessera.raster.init(w*options.samples,h*options.samples,0,false)
+    let surface = if a.channels == 4 {
+        tessera.raster.init_alpha(w*options.samples,h*options.samples,false)
+    } else {
+        tessera.raster.init(w*options.samples,h*options.samples,0,false)
+    }
     Renderer {
-        options, width:w, height:h,
+        options, width:w, height:h, output_channels:a.channels,
         scratch:Vec.filled<u8>(a.workspace,0),
         scenes:move scenes, slots:move slots, schedule:move schedule,
         image:move surface, resolved:move resolved, previous:move previous,
@@ -97,12 +102,15 @@ priv fn use_schedule(move movie: tessera.edit.Sequence, options: Options, move s
     let logical = Size { width:movie.width,height:movie.height }
     let target = dimensions(logical,options)?
     let alloc = Allocation {}
+    for i in 0..movie.sources.len() {
+        if slots[i] != std.u64.MAX && movie.sources[i].project.transparent { alloc.channels = 4 }
+    }
     for i in 0..movie.clips.len() {
         let clip = movie.clips[i]
         if clip.overlap > 0 {
             alloc.overlap = true
             let kind = tessera.edit.transitions_id(clip.transition).to_u32()
-            let cost = tessera.edit.required(kind,target.width,target.height,3).to_u64()
+            let cost = tessera.edit.required(kind,target.width,target.height,alloc.channels).to_u64()
             alloc.workspace = std.num.max(alloc.workspace,cost)
         }
     }
@@ -163,7 +171,12 @@ priv fn draw_source(mut r: Renderer, index: u64, time: f64) -> bool {
     let w = s.size.width
     let h = s.size.height
     let n = r.options.samples
-    if !tessera.raster.reframe(mut r.image,w*n,h*n,s.logical.width,s.logical.height,s.ortho) { return false }
+    let ready = if s.channels == 4 {
+        tessera.raster.reframe_alpha(mut r.image,w*n,h*n,s.logical.width,s.logical.height,s.ortho)
+    } else {
+        tessera.raster.reframe(mut r.image,w*n,h*n,s.logical.width,s.logical.height,s.ortho)
+    }
+    if !ready { return false }
     tessera.raster.clear(mut r.image,s.background)
     r.batch.input_time = -1.0
     r.batch.recorded = !r.live_pointer && !s.performance.is_empty()
@@ -173,13 +186,13 @@ priv fn draw_source(mut r: Renderer, index: u64, time: f64) -> bool {
     if !camera_at(s,time,mut r.batch) { return false }
     if !layers(s,time,r.options.detail,mut r.batch,mut r.image,mut r.scratch) { return false }
     if n == 1 {
-        if !tessera.finish.apply(w,h,3,time,s.grading,mut r.image.pixels,mut r.scratch) { return false }
-        letterbox(mut r.image.pixels,s.size,r.width,r.height)
+        if !tessera.finish.apply(w,h,s.channels,time,s.grading,mut r.image.pixels,mut r.scratch) { return false }
+        pack(mut r.image.pixels,s.size,s.channels,r.output_channels,r.width,r.height)
     } else {
-        r.resolved.resize_u8(3*w.to_u64()*h.to_u64(),0)
+        r.resolved.resize_u8(s.channels.to_u64()*w.to_u64()*h.to_u64(),0)
         if !tessera.raster.resolve(r.image,n,mut r.resolved) { return false }
-        if !tessera.finish.apply(w,h,3,time,s.grading,mut r.resolved,mut r.scratch) { return false }
-        letterbox(mut r.resolved,s.size,r.width,r.height)
+        if !tessera.finish.apply(w,h,s.channels,time,s.grading,mut r.resolved,mut r.scratch) { return false }
+        pack(mut r.resolved,s.size,s.channels,r.output_channels,r.width,r.height)
     }
     true
 }
@@ -229,15 +242,16 @@ priv fn draw_sample(mut r: Renderer, n: u32) -> bool {
         } else {
             std.mem.swap(mut r.resolved,mut r.previous)
         }
+        if r.output_channels == 4 && associate(mut r.previous,1) == 0 { return false }
         r.outgoing = a
     }
     r.shown = Exposure {}
     if !draw_source(mut r,b.slot,std.f64.from_bits(b.clock)) { return false }
     let kind = r.sampled[6].to_u32()
     if r.options.samples == 1 {
-        return tessera.edit.mix(kind,r.width,r.height,3,weight,r.previous,mut r.image.pixels,mut r.scratch)
+        return join(kind,r.width,r.height,r.output_channels,weight,r.previous,mut r.image.pixels,mut r.scratch)
     }
-    tessera.edit.mix(kind,r.width,r.height,3,weight,r.previous,mut r.resolved,mut r.scratch)
+    join(kind,r.width,r.height,r.output_channels,weight,r.previous,mut r.resolved,mut r.scratch)
 }
 
 /// Draw at an absolute time in [0, duration). Invalid times leave the last frame intact.

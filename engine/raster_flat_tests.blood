@@ -103,9 +103,9 @@ test "disposable depth matches exact planes for masks, textures, perspective and
         v[tessera.P_SHAPE]=shape.to_f32()
         let edge:u32 = if shape == 19 { 2 } else { 0 }
         let texture = if shape == 19 { tile.view_of() } else { blank.view_of() }
-        for kind in 0..3u32 {
-            let stride = if kind == 0 { 4u64 } else { 1u64 }
-            let plane = if kind == 0 { 0u32 } else if kind == 1 { WRITE_ALPHA } else { WRITE_LUMA }
+        for kind in 0..4u32 {
+            let stride = if kind == 0 || kind == 3 { 4u64 } else { 1u64 }
+            let plane = if kind == 0 { 0u32 } else if kind == 1 { WRITE_ALPHA } else if kind == 2 { WRITE_LUMA } else { WRITE_RGBA }
             for test_case in 0..5u32 {
                 let single = test_case == 4
                 let ordered = test_case <= 1 || single
@@ -136,7 +136,7 @@ test "screen surface validates mode and preserves buffers on invalid calls" {
     let empty:Vec<f32> = []
     let color:Vec<u8> = [1,2,3,4]
     let depth:Vec<f32> = [9.0]
-    assert surface_api(1,1,1,1,0,v,empty,empty,1.0,empty,mut color,mut depth,[],0,0,3) == 0
+    assert surface_api(1,1,1,1,0,v,empty,empty,1.0,empty,mut color,mut depth,[],0,0,4) == 0
     assert surface_api(1,1,1,1,0,v,empty,empty,1.0,empty,mut color,mut depth,[],0,0,1) == 0
     assert surface_api(1,1,1,1,0,v,empty,empty,1.0,empty,mut color,mut depth.slice_mut(0,0),[],0,0,0) == 0
     assert color[0] == 1 && color[3] == 4 && depth[0] == 9.0

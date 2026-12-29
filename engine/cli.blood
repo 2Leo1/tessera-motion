@@ -63,7 +63,6 @@ priv fn inspect(project: tessera.Project, prefix: str, used: bool) needs { std.s
     check_bitmaps(project,prefix,used)?
     if used {
         warn(project,prefix)
-        if project.transparent { std.sys.Stdio.eprintln("${prefix}Studio required for transparent output.") }
     }
     let active = sources(project.layers)
     for i in 0..project.layers.len() {
@@ -82,8 +81,10 @@ priv fn inspect_file(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Inva
         let movie = parse_sequence(bytes)?
         let schedule = schedule_for(movie)?
         let slots = references(movie,schedule)
+        let alpha = false
         for i in 0..movie.sources.len() {
             let clip = slots[i]
+            if clip != std.u64.MAX && movie.sources[i].project.transparent { alpha = true }
             let used = clip != std.u64.MAX
             let prefix = if used { "clips[$clip] uses sources[$i].project: " } else { "sources[$i].project: " }
             inspect(movie.sources[i].project,prefix,used) catch {
@@ -92,12 +93,14 @@ priv fn inspect_file(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Inva
         }
         let duration = schedule.frames.to_f64()/schedule.fps.to_f64()
         let description = "${movie.width} x ${movie.height}   ${movie.fps} fps   $duration s   ${schedule.frames} frames"
-        std.sys.Stdio.write_out("Valid Tessera sequence   $description   ${movie.sources.len()} sources   ${movie.clips.len()} clips\n")?
+        let format = if alpha { "   RGBA8" } else { "" }
+        std.sys.Stdio.write_out("Valid Tessera sequence   $description   ${movie.sources.len()} sources   ${movie.clips.len()} clips$format\n")?
     } else {
         let p = parse(bytes)?
         inspect(p,"",true)?
         let description = "${p.width} x ${p.height}   ${p.fps} fps   ${p.duration} s   ${p.layers.len()} layers"
-        std.sys.Stdio.write_out("Valid Tessera scene   $description\n")?
+        let format = if p.transparent { "   RGBA8" } else { "" }
+        std.sys.Stdio.write_out("Valid Tessera scene   $description$format\n")?
     }
 }
 
@@ -146,9 +149,13 @@ priv fn still(input: str, output: str, options: Options, time: f64, force: bool)
 }
 
 priv fn sequence(input: str, output: str, options: Options, start: f64, end: Option<f64>,
-                 fps: Option<u32>, force: bool) needs { std.sys.Fs, std.sys.Stdio }
+                 fps: Option<u32>, rgba: bool, force: bool) needs { std.sys.Fs, std.sys.Stdio }
                  fails { Invalid, std.sys.IoError } {
+    if rgba && output != "-" { fail Invalid { message:"--rgba is for raw stdout only. PNG files preserve alpha automatically" } }
     let r = scene_renderer(input, options)?
+    if output == "-" && r.channels() == 4 && !rgba {
+        fail Invalid { message:"transparent output requires render INPUT - --rgba for straight RGBA8" }
+    }
     let rate = fps ?? r.fps()
     let span = timeline(start, end ?? r.duration(), r.duration(), rate)?
     let raw = output == "-"
@@ -163,12 +170,16 @@ priv fn sequence(input: str, output: str, options: Options, start: f64, end: Opt
         }
     }
     let enc = Encoder {}
+    let expand = rgba && r.channels() == 3
+    let chunk = if expand { Vec.filled<u8>(262144,255) } else { [] }
     for i in 0..span.count {
         sample_index(mut r,span,i)?
-        if raw {
+        if expand {
+            stream_opaque(pixels(r),mut chunk)?
+        } else if raw {
             std.sys.Stdio.write_out_no_sigpipe(pixels(r))?
         } else {
-            encode(mut enc, r.width(), r.height(), pixels(r))
+            encode(mut enc, r.width(), r.height(), r.channels(), pixels(r))
             save(frame_name(output, i), enc.bytes, force)?
             if (i + 1) % rate.to_u64() == 0 && i + 1 < span.count {
                 std.sys.Stdio.eprintln("Frame ${i+1} / ${span.count}")
@@ -197,7 +208,8 @@ priv fn measure(input: Option<str>, frames: u32, options: Options)
     let speed = std.text.fmt_f64_fixed(1000.0 / ms, 2)
     let per_frame = std.text.fmt_f64_fixed(ms, 3)
     let checksum = std.hash.crc32(pixels(r))
-    std.sys.Stdio.write_out("CPU   ${r.width()} x ${r.height()}   $frames frames   $per_frame ms/frame   $speed fps   RGB CRC32 $checksum\n")?
+    let format = if r.channels() == 4 { "RGBA" } else { "RGB" }
+    std.sys.Stdio.write_out("CPU   ${r.width()} x ${r.height()}   $frames frames   $per_frame ms/frame   $speed fps   $format CRC32 $checksum\n")?
 }
 
 priv fn dispatch(job: Job) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
@@ -216,8 +228,8 @@ priv fn dispatch(job: Job) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
         .Validate(input) => inspect_file(input)?,
         .Frame { input, output, time, quality, scale, samples, force } =>
             still(input, output, settings(quality, scale, samples), time, force)?,
-        .Render { input, output, start, end, fps, quality, scale, samples, force } =>
-            sequence(input, output, settings(quality, scale, samples), start, end, fps, force)?,
+        .Render { input, output, start, end, fps, quality, scale, samples, rgba, force } =>
+            sequence(input, output, settings(quality, scale, samples), start, end, fps, rgba, force)?,
         .Bench { input, frames, quality, scale, samples } =>
             measure(input, frames, settings(quality, scale, samples))?,
     }

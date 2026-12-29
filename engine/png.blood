@@ -15,9 +15,9 @@ priv fn finish_chunk(mut dst: Vec<u8>, start: u64) {
     dst.push_u32_be(crc)
 }
 
-// 8-bit RGB. Input is a dense top-to-bottom frame with no row padding.
-priv fn encode(mut enc: Encoder, width: u32, height: u32, pixels: [u8]) {
-    let stride = 3 * width.to_u64()
+// Color type 2 for RGB8, 6 for straight RGBA8. Input is tightly packed.
+priv fn encode(mut enc: Encoder, width: u32, height: u32, channels: u32, pixels: [u8]) {
+    let stride = channels.to_u64() * width.to_u64()
     let n = height.to_u64()
     enc.rows.clear()
     enc.rows.reserve_u8((stride + 1) * n)
@@ -32,7 +32,7 @@ priv fn encode(mut enc: Encoder, width: u32, height: u32, pixels: [u8]) {
     enc.bytes.push_u32_be(width)
     enc.bytes.push_u32_be(height)
     enc.bytes.push_byte(8)
-    enc.bytes.push_u32_be(0x02000000)
+    enc.bytes.push_u32_be(if channels == 4 { 0x06000000 } else { 0x02000000 })
     finish_chunk(mut enc.bytes, 8)
     let idat = enc.bytes.len()
     enc.bytes.push_u32_be(0)

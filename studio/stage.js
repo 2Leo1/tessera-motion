@@ -33,7 +33,7 @@ function adaptPreview(){
   }
 }
 function compatiblePreview(){
-  return !scene.transparent && !scene.layers.some(l=>l.enabled && (l.shape==='shader'||l.glow>0));
+  return !scene.layers.some(l=>l.enabled && (l.shape==='shader'||l.glow>0));
 }
 function previewWarning(e){
   const label=e.label?e.label+' · ':'';

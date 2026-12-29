@@ -1,0 +1,81 @@
+namespace tessera.native
+
+// The visible margins of fitted images are opaque black, including during
+// transparent edits. Empty pixels inside the scene retain their coverage.
+priv fn bars(mut rgba: [u8]) {
+    for i in 0..rgba.len()/4 {
+        let k = 4*i
+        rgba[k] = 0
+        rgba[k+1] = 0
+        rgba[k+2] = 0
+        rgba[k+3] = 255
+    }
+}
+
+// A mixed edit may have opaque scenes. Keep their entire render, including
+// color grading, on the ordinary RGB path. Expand the final result from the
+// last pixel backwards into the full-sized buffer with no second allocation.
+priv fn pack(mut pixels: Vec<u8>, size: Size, channels: u32, output: u32, w: u32, h: u32) {
+    if output == 3 {
+        letterbox(mut pixels,size,w,h)
+        return
+    }
+    if channels == 4 && size.width == w && size.height == h { return }
+    let pitch = w.to_u64()*4
+    let row = size.width.to_u64()*4
+    let left = ((w-size.width)/2).to_u64()*4
+    let top = ((h-size.height)/2).to_u64()
+    let bottom = top+size.height.to_u64()
+    let length = pitch*h.to_u64()
+    pixels.resize_u8(length,0)
+    let y = bottom
+    while y > top {
+        y -= 1
+        let first = y*pitch
+        let start = first+left
+        if channels == 4 {
+            pixels.copy_within(start,(y-top)*row,row)
+        } else {
+            let from = (y-top)*size.width.to_u64()*3
+            let x = size.width.to_u64()
+            while x > 0 {
+                x -= 1
+                let dst = start+4*x
+                let src = from+3*x
+                pixels[dst+3] = 255
+                pixels[dst+2] = pixels[src+2]
+                pixels[dst+1] = pixels[src+1]
+                pixels[dst] = pixels[src]
+            }
+        }
+        bars(mut pixels.slice_mut(first,start))
+        bars(mut pixels.slice_mut(start+row,first+pitch))
+    }
+    bars(mut pixels.slice_mut(0,top*pitch))
+    bars(mut pixels.slice_mut(bottom*pitch,length))
+}
+
+priv fn join(kind: u32, w: u32, h: u32, channels: u32, weight: f32, previous: [u8],
+             mut current: [u8], mut scratch: [u8]) -> bool {
+    if channels == 4 && associate(mut current,1) == 0 { return false }
+    if !tessera.edit.mix(kind,w,h,channels,weight,previous,mut current,mut scratch) { return false }
+    channels == 3 || associate(mut current,0) != 0
+}
+
+// Expand only when an explicit RGBA stream is requested for an opaque
+// scene. Stream in bounded chunks instead of allocating another full frame.
+priv fn stream_opaque(rgb: [u8], mut out: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let n = rgb.len()/3
+    let at = 0u64
+    while at < n {
+        let count = std.num.min(n-at,out.len()/4)
+        for i in 0..count {
+            let k = (at+i)*3
+            out[4*i] = rgb[k]
+            out[4*i+1] = rgb[k+1]
+            out[4*i+2] = rgb[k+2]
+        }
+        std.sys.Stdio.write_out_no_sigpipe(out[0..4*count])?
+        at += count
+    }
+}

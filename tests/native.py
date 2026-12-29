@@ -14,8 +14,8 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def pixels(payload):
-    """Read the renderer's RGB8 PNG subset and verify the checksum of every chunk."""
+def pixels(payload, channels=3):
+    """Read the renderer's RGB8 and RGBA8 PNG subset and verify the checksum of every chunk."""
     require(payload.startswith(b"\x89PNG\r\n\x1a\n"), "missing PNG signature")
     compressed = bytearray()
     position = 8
@@ -29,7 +29,8 @@ def pixels(payload):
         position += size + 12
         if tag == b"IHDR":
             width, height, depth, kind, compression, filtering, interlace = struct.unpack("!IIBBBBB", data)
-            require((depth, kind, compression, filtering, interlace) == (8, 2, 0, 0, 0), "PNG format")
+            expected_kind = {3: 2, 4: 6}[channels]
+            require((depth, kind, compression, filtering, interlace) == (8, expected_kind, 0, 0, 0), "PNG format")
         elif tag == b"IDAT":
             compressed.extend(data)
         elif tag == b"IEND":
@@ -38,7 +39,7 @@ def pixels(payload):
     else:
         raise AssertionError("PNG end missing")
     rows = zlib.decompress(compressed)
-    stride = width * 3 + 1
+    stride = width * channels + 1
     require(len(rows) == stride * height, "wrong PNG row count")
     require(all(b == 0 for b in rows[::stride]), "unexpected PNG filter")
     return width, height, b"".join(rows[p + 1 : p + stride] for p in range(0, len(rows), stride))

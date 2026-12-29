@@ -93,8 +93,13 @@ priv fn layers(scene: Scene, time: f64, detail: u32, mut b: Batch,
             scratch.copy_from_slice(size,image.pixels,0,image.pixels.len())
         }
         if !composite(scene,plan,time,detail,mut b,mut image,mut scratch.slice_mut(0,0),false) { return false }
-        if masked && !tessera.matte.rgb(mut image.pixels,scratch.view_of()[size..size*4],
-                                        scratch.view_of()[0..size],strength,mode >= 2) { return false }
+        if masked {
+            let before = scratch.view_of()[size..size+image.pixels.len()]
+            let mask = scratch.view_of()[0..size]
+            if scene.channels == 4 {
+                if !tessera.matte.rgba(mut image.pixels,before,mask,strength,mode >= 2) { return false }
+            } else if !tessera.matte.rgb(mut image.pixels,before,mask,strength,mode >= 2) { return false }
+        }
     }
     true
 }

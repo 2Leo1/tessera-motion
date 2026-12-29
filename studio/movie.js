@@ -97,7 +97,9 @@
       }
       const p=this.scratch;
       const pixels=i=>new Uint8ClampedArray(e.memory.buffer,p+i*size,size);
+      let hasAlpha=false;
       const receive=(i,slot)=>{
+        if(slot.motion.scene.transparent)hasAlpha=true;
         const rect=fitViewport(slot.motion.scene,this.scene,w,h);
         if(!rect)return bytes=>pixels(i).set(bytes);
         return bytes=>{
@@ -109,7 +111,12 @@
         };
       };
       return {receive,show:progress=>{
+        // tm_edit_mix interpolates associated color. ImageData expects
+        // straight color. Opaque pairs need neither conversion.
+        if(hasAlpha && (!e.tm_associate(p,size,1)||!e.tm_associate(p+size,size,1)))
+          throw new Error('Cannot prepare transition alpha');
         if(!e.tm_edit_mix(kind,w,h,4,progress,p,size,p+size,size,p+2*size,extra))throw new Error('Transition failed');
+        if(hasAlpha&&!e.tm_associate(p+size,size,0))throw new Error('Cannot resolve transition alpha');
         this.backend.ctx.putImageData(new ImageData(pixels(1),w,h),0,0);
       }};
     }

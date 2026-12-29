@@ -86,7 +86,7 @@ def backend(directory, browser=None):
     sound = directory / "метка (1);.wav"
     click(sound, 44100, 4410)
     for fmt, codec in CODECS.items():
-        transparent = bool(browser and fmt in ("mov", "mkv"))
+        transparent = fmt in ("mov", "mkv")
         write(scene, transparent=transparent)
         out = directory / "вложенная папка" / f"тест (A);.{fmt}"
         render(scene, out, *opts, "--audio", sound, "--start", "1f", "--end", "30f", "--force")

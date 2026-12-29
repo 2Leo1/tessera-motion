@@ -1,6 +1,6 @@
 namespace tessera.raster
 
-/// Opaque sRGB surface. Pixels are tightly packed RGB, top row first.
+/// Tightly packed sRGB surface. Pixels are RGB or straight RGBA, top row first.
 /// Reuse the image across frames to keep the depth buffer and mesh cache.
 pub struct Image {
     pub width: u32 = 0
@@ -40,16 +40,25 @@ priv fn camera(w: u32, h: u32, logical_w: u32, logical_h: u32, ortho: bool, stri
 /// Initialize a surface in output pixels. Background uses 0xRRGGBB.
 /// An empty image signals an invalid size or more than 128 Mi pixels.
 pub fn init(width: u32, height: u32, background: u32, ortho: bool) -> Image {
+    surface(width,height,background,ortho,3)
+}
+
+/// Initialize a straight RGBA8 surface with zero coverage.
+pub fn init_alpha(width: u32, height: u32, ortho: bool) -> Image {
+    surface(width,height,0,ortho,4)
+}
+
+priv fn surface(width: u32, height: u32, background: u32, ortho: bool, channels: u64) -> Image {
     let size = width.to_u64() * height.to_u64()
     if size == 0 || size > 134217728 { return Image {} }
     let models: Vec<Vec<f32>> = []
     for _i in 0..72u64 { models.push([]) }
     let image = Image {
         width, height, ortho,
-        pixels: Vec.filled<u8>(size * 3, 0),
+        pixels: Vec.filled<u8>(size * channels, 0),
         depth: Vec.filled<f32>(size, 0.0),
         models: move models,
-        camera: camera(width, height, width, height, ortho, 3),
+        camera: camera(width, height, width, height, ortho, channels),
     }
     if background != 0 { clear(mut image, background) }
     image
@@ -60,25 +69,40 @@ pub fn init(width: u32, height: u32, background: u32, ortho: bool) -> Image {
 /// original dimensions here. This changes neither buffer nor scene coordinates.
 pub fn viewport(mut image: Image, width: u32, height: u32) {
     if width == 0 || height == 0 { return }
-    image.camera = camera(image.width, image.height, width, height, image.ortho, 3)
+    image.camera = camera(image.width, image.height, width, height, image.ortho, image.camera.stride)
 }
 
-/// Reuse an existing surface for a different scene in an edit. The logical
+/// Reuse an existing surface for an RGB scene in an edit. The logical
 /// camera is independent of the output crop. Capacity of the original depth
 /// allocation bounds the pixel count and all multiplications below.
 pub fn reframe(mut image: Image, w: u32, h: u32, width: u32, height: u32, ortho: bool) -> bool {
+    resize(mut image,w,h,width,height,ortho,3)
+}
+
+/// Reuse an existing surface for a straight RGBA8 scene.
+pub fn reframe_alpha(mut image: Image, w: u32, h: u32, width: u32, height: u32, ortho: bool) -> bool {
+    resize(mut image,w,h,width,height,ortho,4)
+}
+
+priv fn resize(mut image: Image, w: u32, h: u32, width: u32, height: u32, ortho: bool, stride: u64) -> bool {
     let count = w.to_u64()*h.to_u64()
     if count == 0 || count > image.depth.len() || width == 0 || height == 0 { return false }
     image.width = w
     image.height = h
-    image.pixels.resize_u8(3*count,0)
+    image.pixels.resize_u8(stride*count,0)
+    image.camera.stride = stride
     image.ortho = ortho
     viewport(mut image,width,height)
     image.camera.disposable_depth = true
     true
 }
 
+/// Fill an RGB surface with 0xRRGGBB. RGBA surfaces clear to transparent.
 pub fn clear(mut image: Image, background: u32) {
+    if image.camera.stride == 4 {
+        for v in mut image.pixels { v = 0 }
+        return
+    }
     let r = ((background >> 16) & 255).to_u8()
     let g = ((background >> 8) & 255).to_u8()
     let b = (background & 255).to_u8()
@@ -90,7 +114,7 @@ pub fn clear(mut image: Image, background: u32) {
     }
 }
 
-/// Resolve a square supersampling grid into a packed RGB destination.
+/// Resolve supersamples into the same pixel format as the input surface.
 /// Invalid dimensions, buffer sizes and sample counts leave dst untouched.
 pub fn resolve(image: Image, samples: u32, mut dst: [u8]) -> bool {
     if samples == 0 || samples > 4 || image.width == 0 || image.height == 0 { return false }
@@ -99,9 +123,13 @@ pub fn resolve(image: Image, samples: u32, mut dst: [u8]) -> bool {
     let height = (image.height / samples).to_u64()
     let side = samples.to_u64()
     let count = samples * samples
-    if dst.len() != 3 * width * height || image.pixels.len() != dst.len() * count.to_u64() { return false }
+    if dst.len() != image.camera.stride * width * height || image.pixels.len() != dst.len() * count.to_u64() { return false }
     if samples == 1 {
         for i in 0..dst.len() { dst[i] = image.pixels[i] }
+        return true
+    }
+    if image.camera.stride == 4 {
+        resolve_alpha(image,width,height,side,mut dst)
         return true
     }
     let stride = image.width.to_u64() * 3
@@ -219,11 +247,17 @@ priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], t
 /// Built-in native geometry covers shape IDs 0 through 17.
 pub fn layer(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity: f32, detail: u32) {
     if p.len() < tessera.WIDTH || detail > 3 || image.models.is_empty() { return }
-    let s = style(p, opacity)
+    let s = target_style(image,p,opacity)
     if s.shape >= 18 { return }
     let index = prepare_mesh(mut image,s,detail)
     let texture: Vec<u8> = []
     draw(image.camera, s, instances, links, image.models[index], texture, mut image.pixels, mut image.depth)
+}
+
+priv fn target_style(image: Image, p: [f32], opacity: f32) -> Style {
+    let s = style(p,opacity)
+    if image.camera.stride == 4 { s.blend += WRITE_RGBA }
+    s
 }
 
 priv fn prepare_mesh(mut image: Image, s: Style, detail: u32) -> u64 {
@@ -243,7 +277,7 @@ priv fn prepare_mesh(mut image: Image, s: Style, detail: u32) -> u64 {
 pub fn textured(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity: f32,
                 mesh: [f32], detail: u32, bitmap: tessera.bitmap.Image) {
     if p.len() < tessera.WIDTH || detail > 3 || mesh.len()%24 != 0 || image.models.is_empty() { return }
-    let s = style(p,opacity)
+    let s = target_style(image,p,opacity)
     if bitmap.width == 0 || bitmap.height == 0 || bitmap.width > 4096 || bitmap.height > 4096 { return }
     s.texture_width = bitmap.width.to_u64()
     s.texture_height = bitmap.height.to_u64()
@@ -269,14 +303,20 @@ pub fn render_api(width: u32, height: u32, project_width: u32, project_height: u
 
 /// Render only color or coverage. The host still supplies one depth float
 /// per pixel for unordered or 3D geometry. Its contents are disposable.
-/// Modes 0, 1 and 2 select RGBA, alpha matte and luminance matte.
+/// Modes 0, 1, 2 and 3 select opaque RGBA, alpha matte, luminance matte
+/// and straight RGBA with composited alpha.
 @export("tm_surface")
 pub fn surface_api(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
     p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
     mut pixels: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32,
     mode: u32) -> u32 {
-    if mode > 2 { return 0 }
-    let plane = if mode == 0 { 0u32 } else if mode == 1 { WRITE_ALPHA } else { WRITE_LUMA }
+    let plane = match mode {
+        0 => 0u32,
+        1 => WRITE_ALPHA,
+        2 => WRITE_LUMA,
+        3 => WRITE_RGBA,
+        _ => { return 0 },
+    }
     portable(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
              mut pixels,mut depth,texture,texture_width,texture_height,plane,true)
 }
@@ -287,7 +327,7 @@ priv fn portable(width: u32, height: u32, project_width: u32, project_height: u3
     plane: u32, disposable_depth: bool) -> u32 {
     let count = width.to_u64()*height.to_u64()
     if project_width == 0 || project_height == 0 || count == 0 || count > 134217728 { return 0 }
-    let stride = if plane == 0 { 4u64 } else { 1u64 }
+    let stride = if plane == 0 || plane == WRITE_RGBA { 4u64 } else { 1u64 }
     if pixels.len() != stride*count || depth.len() != count || p.len() < tessera.WIDTH { return 0 }
     if instances.len() % 16 != 0 || links.len() % 16 != 0 || mesh.len() % 24 != 0 { return 0 }
     let s = style(p,opacity)
@@ -301,7 +341,7 @@ priv fn portable(width: u32, height: u32, project_width: u32, project_height: u3
     }
     let cam = camera(width, height, project_width, project_height, ortho != 0, stride)
     cam.disposable_depth = disposable_depth
-    if plane != 0 { s.blend = plane }
+    if plane == WRITE_RGBA { s.blend += WRITE_RGBA } else if plane != 0 { s.blend = plane }
     draw(cam, s, instances, links, mesh, texture, mut pixels, mut depth)
     1
 }
@@ -311,5 +351,6 @@ priv fn portable(width: u32, height: u32, project_width: u32, project_height: u3
 pub fn custom(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32]) {
     if p.len() < tessera.WIDTH || mesh.is_empty() || mesh.len()%24 != 0 { return }
     let texture: Vec<u8> = []
-    draw(image.camera, style(p,opacity), instances, links, mesh, texture, mut image.pixels, mut image.depth)
+    let s = target_style(image,p,opacity)
+    draw(image.camera, s, instances, links, mesh, texture, mut image.pixels, mut image.depth)
 }

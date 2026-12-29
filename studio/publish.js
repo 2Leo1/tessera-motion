@@ -127,7 +127,7 @@ function exportForm(scene,track,muted,context) {
     let problem='';
     if (visible.some(l=>l.shape==='shader' && l.source && !shadeStore.has(l.source))) {
       problem=tr('shaderPermission');
-    } else if (engine.kind!=='webgl2' && (projects.some(p=>p.transparent)||visible.some(l=>l.shape==='shader'))) {
+    } else if (engine.kind!=='webgl2' && visible.some(l=>l.shape==='shader')) {
       problem=L('Open on a WebGL 2 device for this scene.','Для этой сцены нужен WebGL 2.');
     }
     if (!html && !problem) {

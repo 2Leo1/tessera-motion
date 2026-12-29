@@ -5,7 +5,7 @@ test "PNG header, CRCs, data and reuse" {
     let rgb: Vec<u8> = [0,1,2, 77,88,99, 112,114,116, 255,99,1]
     for i in 0..3u64 {
         rgb[0] = i.to_u8()
-        encode(mut enc, 2, 2, rgb)
+        encode(mut enc, 2, 2, 3, rgb)
         let bytes = enc.bytes.view_of()
         assert std.bytes.load_u64_be(bytes, 0) == 0x89504E470D0A1A0A
         assert std.bytes.load_u32_be(bytes, 16) == 2

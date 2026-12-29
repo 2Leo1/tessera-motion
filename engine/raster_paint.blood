@@ -117,9 +117,9 @@ priv fn over_channel(bg: u8, top: f32, a: f32) -> u8 {
     return (mix(bg.to_f32(),v,a)+0.5).to_u32_sat().to_u8()
 }
 
-// Straight sRGB source over an opaque target. RGBA output (WebAssembly)
-// leaves alpha as supplied by the host, normally 255. The fourth channel is
-// not needed by native RGB, so both paths can share this inner loop.
+// The common opaque source-over path writes only three bytes, preserving
+// the host alpha in legacy WebAssembly calls. Tagged destinations select
+// coverage accumulation or straight RGBA compositing.
 @inline(always)
 priv fn composite(mut dst: [u8], k: u64, c: Color, coverage: f32, blend: u32) {
     let a = (c.a * coverage).min(1.0)
@@ -141,6 +141,10 @@ priv fn composite(mut dst: [u8], k: u64, c: Color, coverage: f32, blend: u32) {
 
 @inline(never)
 priv fn special(mut dst: [u8], k: u64, c: Color, a: f32, blend: u32) {
+    if blend >= WRITE_RGBA {
+        over_rgba(mut dst,k,c,a,blend-WRITE_RGBA)
+        return
+    }
     // Coverage planes use a single byte. Source-over on alpha is the
     // union of fragments. Luma accumulates premultiplied sRGB brightness,
     // so transparent pixels never open the mask or darken earlier strokes.
