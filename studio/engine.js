@@ -70,14 +70,14 @@
       this.backend = gl ? new T.GPU(canvas,gl,this.options) : new Software(canvas);
       this.assets=new T.Assets();
       this.motion=new T.Motion(project);
-      this.ready=this.assets.load(project);
+      this.ready=this.assets.load(project,this.motion);
     }
     get scene() { return this.motion.scene; }
     get kind() { return this.backend.kind; }
     // A replacement is committed only after all assets decode successfully.
     async open(source) {
       const scene=T.project(source), assets=new T.Assets();
-      await assets.load(scene);
+      await assets.load(scene,this.motion);
       this.motion.set(scene);
       this.assets=assets;
       this.ready=Promise.resolve();
@@ -85,7 +85,7 @@
     }
     compile() {
       this.motion.set(this.scene);
-      this.ready=this.assets.load(this.scene);
+      this.ready=this.assets.load(this.scene,this.motion);
       return this.ready;
     }
     resize(w=this.scene.width,h=this.scene.height) {

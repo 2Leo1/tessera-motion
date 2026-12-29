@@ -16,6 +16,7 @@ pub struct Invalid {
 }
 
 priv struct Plan {
+    model: u64
     enabled: bool
     start: f64
     end: f64
@@ -36,6 +37,7 @@ priv struct Scene {
     bpm: f32
     analyzer: Vec<f32>
     cues: Vec<f64>
+    models: Vec<Vec<f32>>
     plans: Vec<Plan>
 }
 
@@ -155,6 +157,25 @@ priv fn dimensions(p: tessera.Project, opts: Options) -> (u32, u32) fails { Inva
     (w, h)
 }
 
+priv fn load_models(assets: [tessera.Asset]) -> Vec<Vec<f32>> fails { Invalid } {
+    let models = Vec.with_capacity<Vec<f32>>(assets.len())
+    for i in 0..assets.len() {
+        let asset = assets[i]
+        if asset.kind == "obj" {
+            let triangles = tessera.obj.parse(asset.data) catch {
+                tessera.obj.InvalidObj { line, code } => {
+                    let reason = tessera.obj.explain(code)
+                    fail Invalid { message: "assets[$i] OBJ line $line: $reason" }
+                }
+            }
+            models.push(move triangles)
+        } else {
+            models.push([])
+        }
+    }
+    models
+}
+
 /// Compile a validated project to an offline renderer. All tracks, bindings
 /// and parent indices are resolved once, before the first frame.
 pub fn init(move project: tessera.Project, options: Options) -> Renderer fails { Invalid } {
@@ -166,6 +187,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let (width, height) = dimensions(project, options)?
     let background = tessera.rgb(project.background) ?? 0
     let size = project.layers.len()
+    let models = load_models(project.assets)?
     let parents = parents_of(project.layers)
     let plans = Vec.with_capacity<Plan>(size)
     let count: u64 = 0
@@ -173,7 +195,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let i: u64 = 0
     for layer in move project.layers {
         if layer.enabled {
-            if tessera.shapes_id(layer.shape) >= 18 {
+            if tessera.shapes_id(layer.shape) >= 18 && layer.shape != "mesh" {
                 fail Invalid {
                     message: "layers[$i] uses ${layer.shape}. Render it in Tessera Studio",
                     unsupported: true,
@@ -184,7 +206,11 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
             if layer.links != "none" { lines = std.num.max(lines, n * 2) }
         }
         let end = if layer.end == 0.0 { project.duration } else { layer.end }
+        let model = for j in 0..project.assets.len() {
+            if layer.shape == "mesh" && project.assets[j].id == layer.asset { break j }
+        } else { project.assets.len() }
         plans.push(Plan {
+            model,
             enabled: layer.enabled, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: compile_tracks(layer),
@@ -214,7 +240,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         options, width, height,
         scene: Scene {
             background, fps: project.fps, duration: project.duration, bpm: project.bpm,
-            analyzer: move project.analyzer, cues: move project.cues, plans: move plans,
+            analyzer: move project.analyzer, cues: move project.cues, plans: move plans, models: move models,
         },
         image: move surface, resolved: move resolved,
         batch: Batch {
@@ -265,7 +291,11 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
         else if used > 16 * 1024 { 3 }
         else if used > 16 * 96 { 0 }
         else { 1 }
-    tessera.raster.layer(mut image, b.values, instances, b.links.view_of()[0..length], opacity, level)
+    if plan.model < scene.models.len() {
+        tessera.raster.custom(mut image, b.values, instances, b.links.view_of()[0..length], opacity, scene.models[plan.model])
+    } else {
+        tessera.raster.layer(mut image, b.values, instances, b.links.view_of()[0..length], opacity, level)
+    }
     true
 }
 

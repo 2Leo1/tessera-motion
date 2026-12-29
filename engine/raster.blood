@@ -216,3 +216,11 @@ pub fn render_api(width: u32, height: u32, project_width: u32, project_height: u
     draw(cam, s, instances, links, mesh, texture, mut rgba, mut depth)
     1
 }
+
+/// Draw a user-supplied triangle list with the same instance and depth rules
+/// as the procedural meshes. Geometry stays shared between layers and frames.
+pub fn custom(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32]) {
+    if p.len() < tessera.WIDTH || mesh.is_empty() || mesh.len()%24 != 0 { return }
+    let texture: Vec<u8> = []
+    draw(image.camera, style(p,opacity), instances, links, mesh, texture, mut image.pixels, mut image.depth)
+}

@@ -1,0 +1,109 @@
+namespace tessera.obj
+
+priv fn issue(source: str) -> InvalidObj {
+    let _v=parse(source) catch {
+        InvalidObj { line,code } => { return InvalidObj { line,code } }
+    }
+    InvalidObj { line:0,code:0 }
+}
+
+priv fn signed_area(mesh: [f32]) -> f64 {
+    let result=0.0f64
+    for i in 0..mesh.len()/24 {
+        let a=position(mesh,i*3)
+        let ab=minus(position(mesh,i*3+1),a)
+        let ac=minus(position(mesh,i*3+2),a)
+        result+=cross(ab,ac).z*0.5
+    }
+    result
+}
+
+test "fit referenced vertices, reverse Y, preserve front face, keep V top-down" {
+    let mesh=parse("v 2 -1 0\nv 4 -1 0\nv 4 0 0\nv 2 0 0\nv 99 99 99\nvt 0.25 0.125\nvn 0 3 4\nf 1/1/1 2//1 3 4 1/1/1\n")?
+    assert mesh.len()==48
+    assert signed_area(mesh)==0.5
+    assert mesh[0]==-0.5 && mesh[1]==0.25 && mesh[2]==0.0
+    assert mesh[3]==0.0 && mesh[4]==-0.6 && mesh[5]==0.8
+    assert mesh[6]==0.25 && mesh[7]==0.875
+    assert mesh[13]==1.0 && mesh[14]==1.0 && mesh[15]==0.25
+}
+
+test "relative OBJ indices count each table separately" {
+    let mesh=parse("v 0 0 0\nv 3 0 0\nv 0 2 0\nvt .5\nvt 1 .25\nvn 1 0 0\nf -3/-1/-1 -2/-2 -1//-1\n")?
+    assert mesh.len()==24
+    assert mesh[6]==1.0 && mesh[7]==0.75
+    assert mesh[11]==1.0 && mesh[19]==0.0
+    assert mesh[22]==0.5 && mesh[23]==1.0
+}
+
+test "numbers, BOM, tabs, line continuation, comments and inert records" {
+    let mesh=parse("﻿mtllib ignored.mtl\r\n\tv +1e2 2E+2 3 1 # inline\r\nv 101 200 3 1 0 0\r\nv 101 2.01e2 3\ng Example\nf +1 \\\n2\t3#\n")?
+    assert mesh.len()==24
+    assert signed_area(mesh)==0.5
+    assert mesh[0]==-0.5 && mesh[1]==0.5 && mesh[2]==0.0
+}
+
+test "one angle-weighted normal per smoothing group and position" {
+    let m=parse("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 2\ns 4\nf 1 2 3\nf 1 3 4\ns off\nf 1 3 4\n")?
+    assert (m[3]-0.7071068).abs()<0.00001
+    assert (m[5]-0.7071068).abs()<0.00001
+    assert m[27]==m[3] && m[29]==m[5]
+    assert m[51]==1.0 && m[53]==0.0
+}
+
+test "concave n-gon retains area and winding in both directions" {
+    let source="v 0 0 0\nv 2 0 0\nv 2 1 0\nv 1 1 0\nv 1 2 0\nv 0 2 0\n"
+    let left=parse("${source}f 1 2 3 4 5 6")?
+    let right=parse("${source}f 6 5 4 3 2 1")?
+    assert left.len()==96 && right.len()==96
+    assert signed_area(left)==0.75 && signed_area(right)==-0.75
+    for i in 0..12u64 { assert left[8*i+5]==1.0 && right[8*i+5]==-1.0 }
+}
+
+test "triangulate faces on X and Y planes including flat runs" {
+    let mesh=parse("v 0 0 0\nv 0 0 1\nv 0 0 2\nv 0 1 2\nv 0 1 0\nv 1 0 2\nv 1 0 0\nf 1 2 3 4 5\nf 1 3 6 7\n")?
+    assert mesh.len()==5*24
+    for i in 0..9u64 { assert mesh[i*8+3]==-1.0 }
+    for i in 9..15u64 { assert mesh[i*8+4]==-1.0 }
+}
+
+test "large translations and small coordinate units survive normalization" {
+    let shifted=parse("v 1000000000000 1 0\nv 1000000000001 1 0\nv 1000000000000 2 0\nf 1 2 3\n")?
+    let tiny=parse("v 0 0 0\nv 1e-20 0 0\nv 0 1e-20 0\nf 1 2 3\n")?
+    assert shifted.len()==tiny.len()
+    for i in 0..shifted.len() { assert shifted[i]==tiny[i] }
+}
+
+test "bad shapes and references report their physical source line" {
+    let source="v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+    assert issue("").code==9
+    assert issue("# Nothing but comments\n").code==9
+    assert issue("${source}f 0 2 3").code==3
+    assert issue("${source}f 1 2 -4").code==3
+    assert issue("${source}f 1 2 3/1").code==3
+    assert issue("${source}f 1//1 2 3").code==3
+    assert issue("${source}f 1/ 2 3").code==4
+    assert issue("${source}f 1 2").code==5
+    assert issue("${source}f 1 1 3").code==6
+    assert issue("${source}f 1 2 9999999999999999999999").code==3
+    assert issue("${source}f 1 2 -9223372036854775808").code==3
+    assert issue("${source}# abc\r\nf 1 2 4").line==5
+    assert issue("${source}s -1").code==10
+    assert issue("${source}v 1 2").code==2
+    assert issue("v nan 0 0\n").code==2
+    assert issue("v 2 1e900 1\n").code==2
+    assert issue("v 0 0 0\nv 1 0 0\nv 2 0 0\nf 1 2 3").code==6
+    assert issue("v 0 0 0\nv 3 0 0\nv 1 2 0\nv 0 2 0\nf 1 3 2 4").code==6
+}
+
+test "short FFI buffers remain untouched and parse failure includes diagnostics" {
+    let short=Vec.filled<f32>(23,17.0)
+    let issue=Vec.filled<u32>(2,4)
+    assert ingest("v 0 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3",mut short,mut issue)==3
+    for x in short { assert x==17.0 }
+    assert issue[0]==0 && issue[1]==0
+    assert ingest("v 123 bad",mut short,mut issue)==0
+    assert issue[0]==1 && issue[1]==2
+    let bytes=Vec.filled<u8>(128,0)
+    assert issue_text(issue[1],mut bytes)==explain(issue[1]).len().to_u32()
+}

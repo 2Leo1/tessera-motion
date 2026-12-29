@@ -54,7 +54,7 @@
       this.files = new Map();
       this.labels = new Map();
     }
-    load(scene) {
+    load(scene,motion) {
       const current = new Map(), pending=[];
       for (const asset of scene.assets) {
         const cached = this.files.get(asset.id);
@@ -71,7 +71,7 @@
             pending.push(row.promise);
           } else {
             if (!T.decodeObj) throw new Error('OBJ module unavailable');
-            row.mesh = T.decodeObj(asset.data);
+            row.mesh = T.decodeObj(asset.data,motion);
           }
           current.set(asset.id,row);
         }

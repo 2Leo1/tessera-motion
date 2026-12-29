@@ -53,13 +53,14 @@ priv fn warn(project: tessera.Project) needs { std.sys.Stdio } {
 priv fn inspect(project: tessera.Project) needs { std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     let issue = tessera.validate(project)
     if issue != "" { fail Invalid { message: move issue } }
+    let _models = load_models(project.assets)?
     let count = project.layers.len()
     let description = "${project.width} x ${project.height}   ${project.fps} fps   ${project.duration} s   $count layers"
     std.sys.Stdio.write_out("Valid Tessera scene   $description\n")?
     warn(project)
     if project.transparent { std.sys.Stdio.eprintln("Studio required for transparent output.") }
     for i in 0..count {
-        if project.layers[i].enabled && tessera.shapes_id(project.layers[i].shape) >= 18 {
+        if project.layers[i].enabled && project.layers[i].shape != "mesh" && tessera.shapes_id(project.layers[i].shape) >= 18 {
             std.sys.Stdio.eprintln("Studio required for layers[$i] (${project.layers[i].shape}).")
         }
     }

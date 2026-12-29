@@ -95,3 +95,19 @@ test "morph between two paths also carries a child along its parent" {
     assert r.batch.instances[19] == 12.0
     assert r.batch.instances[23] == 16.0
 }
+
+test "OBJ is parsed once even if two layers share the same model" {
+    let project = tessera.Project {
+        width: 96, height: 64, background: "#000000",
+        assets: [tessera.Asset { id:"shape", kind:"obj", data:"v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n" }],
+        layers: [
+            tessera.Layer { shape:"mesh", asset:"shape", color:"#ff0000", size:30.0, x: -18.0 },
+            tessera.Layer { shape:"mesh", asset:"shape", color:"#ffffff", size:30.0, x: 18.0 }
+        ]
+    }
+    let r = init(move project, Options {})?
+    assert r.scene.models.len() == 1
+    seek(mut r, 1.0)
+    assert pixels(r)[(32*96+30)*3] == 255
+    assert pixels(r)[(32*96+66)*3+2] == 255
+}

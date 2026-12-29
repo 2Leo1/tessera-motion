@@ -1,0 +1,230 @@
+namespace tessera.obj
+
+/// OBJ is parsed as local geometry only. Materials, cameras and references to
+/// other files are inert, including in an imported scene.
+@derive(Copy)
+pub struct InvalidObj {
+    pub line: u32
+    pub code: u32
+}
+
+priv const MAX_BYTES: u64 = 32000000
+priv const MAX_RECORDS: u64 = 300000
+priv const MAX_CORNERS: u64 = 256
+priv const MAX_TRIANGLES: u64 = 100000
+
+pub fn explain(code: u32) -> str {
+    match code {
+        1 => "source exceeds 32,000,000 bytes",
+        2 => "expected a finite coordinate in range",
+        3 => "invalid vertex, UV or normal index",
+        4 => "invalid face syntax",
+        5 => "a face needs 3 to 256 corners",
+        6 => "degenerate or self-intersecting face",
+        7 => "limit of 100,000 triangles exceeded",
+        8 => "limit of 300,000 records per table exceeded",
+        9 => "no polygonal faces",
+        10 => "invalid smoothing group",
+        11 => "polygon is too complex to triangulate",
+        12 => "invalid vertex, UV or normal component count",
+        13 => "mesh precision is too small at this scale",
+        _ => "invalid OBJ",
+    }
+}
+
+@derive(Copy)
+priv struct Point {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    z: f64 = 0.0
+}
+
+@derive(Copy)
+priv struct UV {
+    u: f32 = 0.0
+    v: f32 = 0.0
+}
+
+@derive(Copy)
+priv struct Corner {
+    v: u32
+    vt: u32 = 0
+    vn: u32 = 0
+    smooth: u32 = 0
+}
+
+priv fn plus(a: Point, b: Point) -> Point { Point { x:a.x+b.x, y:a.y+b.y, z:a.z+b.z } }
+priv fn minus(a: Point, b: Point) -> Point { Point { x:a.x-b.x, y:a.y-b.y, z:a.z-b.z } }
+priv fn times(a: Point, k: f64) -> Point { Point { x:a.x*k, y:a.y*k, z:a.z*k } }
+priv fn dot(a: Point, b: Point) -> f64 { a.x*b.x+a.y*b.y+a.z*b.z }
+priv fn cross(a: Point, b: Point) -> Point {
+    Point { x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x }
+}
+priv fn magnitude(p: Point) -> f64 { p.x.abs().max(p.y.abs()).max(p.z.abs()) }
+priv fn unit(p: Point) -> Point {
+    let len = dot(p,p).sqrt()
+    if len == 0.0 { return Point {} }
+    times(p, 1.0/len)
+}
+
+priv struct Document {
+    // All three index tables reserve zero for an absent attribute.
+    positions: Vec<Point> = [Point {}]
+    uv: Vec<UV> = [UV {}]
+    normals: Vec<Point> = [Point {}]
+    triangles: Vec<Corner> = []
+    face: Vec<Corner> = []
+    polygon: Vec<Projected> = []
+    group: u32 = 0
+    budget: u64 = 50000000
+}
+
+priv fn space(data: [u8], i: u64) -> bool {
+    let c = data[i]
+    if c == 92 {
+        return i+1<data.len() && (data[i+1]==10 || data[i+1]==13)
+    }
+    c == 32 || (c>=9 && c<=13)
+}
+
+priv fn token(line: [u8], mut at: u64) -> [u8] {
+    while at < line.len() && space(line, at) { at += 1 }
+    let from = at
+    while at < line.len() && line[at]!=35 && !space(line, at) { at += 1 }
+    line[from..at]
+}
+
+// Keep the physical line number of the first token across a continuation.
+priv fn record(data: [u8], mut at: u64, mut number: u32) -> [u8] {
+    let first = at
+    let comment = false
+    while at < data.len() {
+        let c = data[at]
+        at += 1
+        if c==35 { comment = true }
+        if c!=10 && c!=13 { continue }
+        let continued = at>=2 && data[at-2]==92 && !comment
+        if c==13 && at < data.len() && data[at]==10 { at += 1 }
+        number += 1
+        if !continued { break }
+    }
+    data[first..at]
+}
+
+priv fn real(word: [u8], line: u32) -> f64 fails { InvalidObj } {
+    if word.len() == 0 || word.len() > 96 { fail InvalidObj { line, code: 2 } }
+    let v = std.num.parse_f64_bytes(word) ?? std.f64.NAN
+    if !v.is_finite() || v.abs()>1.0e30 || (v!=0.0 && v.abs()<1.0e-30) {
+        fail InvalidObj { line, code: 2 }
+    }
+    v
+}
+
+priv fn point(line: [u8], mut at: u64, number: u32) -> Point fails { InvalidObj } {
+    let x = real(token(line, mut at), number)?
+    let y = real(token(line, mut at), number)?
+    let z = real(token(line, mut at), number)?
+    // Mirror OBJ's up axis. Triangle winding is reversed on output.
+    Point { x, y:-y, z }
+}
+
+priv fn index(word: [u8], table: u64, line: u32) -> u32 fails { InvalidObj } {
+    let raw = std.num.parse_i64_bytes(word) ?? 0
+    let size = table.to_i64()
+    if raw == 0 || raw >= size || raw <= -size { fail InvalidObj { line, code:3 } }
+    if raw < 0 { return (size+raw).to_u32() }
+    raw.to_u32()
+}
+
+priv fn corner(doc: Document, word: [u8], line: u32) -> Corner fails { InvalidObj } {
+    let a: u64 = 0
+    while a < word.len() && word[a]!=47 { a+=1 }
+    let q = Corner { v:index(word[0..a],doc.positions.len(),line)?, smooth:doc.group }
+    if a == word.len() { return q }
+    let b = a+1
+    while b < word.len() && word[b]!=47 { b+=1 }
+    if b>a+1 { q.vt = index(word[a+1..b],doc.uv.len(),line)? }
+    if b<word.len() {
+        if b+1==word.len() { fail InvalidObj { line, code:4 } }
+        q.vn = index(word[b+1..word.len()],doc.normals.len(),line)?
+    } else if b==a+1 { fail InvalidObj { line, code:4 } }
+    q
+}
+
+priv fn group(word: [u8], line: u32) -> u32 fails { InvalidObj } {
+    if word.len()==3 && word[0]=='o' && word[1]=='f' && word[2]=='f' { return 0 }
+    if word.len()==2 && word[0]=='o' && word[1]=='n' { return 1 }
+    let id = std.num.parse_i64_bytes(word) ?? -1
+    if id<0 || id>4294967295 { fail InvalidObj { line, code:10 } }
+    id.to_u32()
+}
+
+priv fn attribute(mut doc: Document, line: [u8], suffix: u8, mut at: u64, number: u32) fails { InvalidObj } {
+    if suffix=='t' {
+        if doc.uv.len()>MAX_RECORDS { fail InvalidObj { line:number, code:8 } }
+        let u = real(token(line,mut at),number)?
+        let coord = token(line,mut at)
+        let v = if coord.len()==0 { 0.0f64 } else { real(coord,number)? }
+        doc.uv.push(UV { u:u.to_f32(), v:(1.0-v).to_f32() })
+    } else if suffix=='n' {
+        if doc.normals.len()>MAX_RECORDS { fail InvalidObj { line:number, code:8 } }
+        let n = point(line,mut at,number)?
+        doc.normals.push(unit(n))
+    } else {
+        if doc.positions.len()>MAX_RECORDS { fail InvalidObj { line:number, code:8 } }
+        doc.positions.push(point(line,mut at,number)?)
+    }
+    // OBJ permits an optional weight. Common vertex color extensions append
+    // RGB(A) instead. Check numeric syntax but leave painting to the layer.
+    let extras: u32 = 0
+    while at < line.len() {
+        let word = token(line,mut at)
+        if word.len()==0 { break }
+        let _v = real(word,number)?
+        extras += 1
+        if extras>5 { fail InvalidObj { line:number, code:12 } }
+    }
+    if (suffix=='n' && extras>0) || (suffix=='t' && extras>1) || (suffix==0 && extras==2) {
+        fail InvalidObj { line:number, code:12 }
+    }
+}
+
+priv fn read(data: [u8]) -> Document fails { InvalidObj } {
+    if data.len()>MAX_BYTES { fail InvalidObj { line:0, code:1 } }
+    let doc = Document {}
+    let number: u32 = 1
+    let offset: u64 = 0
+    if data.len()>=3 && data[0]==239 && data[1]==187 && data[2]==191 { offset=3 }
+    while offset<data.len() {
+        let current = number
+        let line = record(data,mut offset,mut number)
+        let at: u64 = 0
+        let kind = token(line,mut at)
+        if kind.len()==0 { continue }
+        if kind.len()==1 && kind[0]=='v' {
+            attribute(mut doc,line,0,mut at,current)?
+        } else if kind.len()==2 && kind[0]=='v' && (kind[1]=='n' || kind[1]=='t') {
+            attribute(mut doc,line,kind[1],mut at,current)?
+        } else if kind.len()==1 && kind[0]=='s' {
+            doc.group=group(token(line,mut at),current)?
+        } else if kind.len()==1 && kind[0]=='f' {
+            doc.face.clear()
+            while at<line.len() {
+                let word=token(line,mut at)
+                if word.len()==0 { break }
+                if doc.face.len()>MAX_CORNERS { fail InvalidObj { line:current, code:5 } }
+                let c=corner(doc,word,current)?
+                doc.face.push(c)
+            }
+            if doc.face.len()>3 && doc.face[0].v==doc.face[doc.face.len()-1].v {
+                let _end=doc.face.pop() ?? Corner { v:0 }
+            }
+            let n=doc.face.len()
+            if n<3 || n>MAX_CORNERS { fail InvalidObj { line:current, code:5 } }
+            if doc.triangles.len()/3+n-2>MAX_TRIANGLES { fail InvalidObj { line:current, code:7 } }
+            triangulate(mut doc,current)?
+        }
+    }
+    if doc.triangles.is_empty() { fail InvalidObj { line:0, code:9 } }
+    doc
+}
