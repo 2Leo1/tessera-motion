@@ -1,6 +1,6 @@
 // Static examples ship as tiny renders from the same projects. Decode these
 // without asking for a second GPU context. One live canvas moves with focus.
-function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
+function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption=null}={}){
   let frameId=0,timer=0,stopped=false,renderer=null,active=-1,current=-1,hoveredAt=0,lastPaint=0;
   const cards=items.map((item,i)=>'<button data-'+tag+'="'+i+'"><canvas class="still" width="416" height="234"></canvas><span>'+
     esc(item.name)+(item.note?'<small>'+esc(item.note)+'<i> · '+esc(item.detail)+'</i></small>':'')+'</span></button>').join('');
@@ -18,7 +18,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
   dialog.classList.add('collection');
   if(tag==='example'){
     const sub=document.createElement('small');
-    sub.textContent=L('An example replaces the current scene. Undo brings it back.',
+    sub.textContent=caption||L('An example replaces the current scene. Undo brings it back.',
       'Пример заменит текущую сцену. Вернуть её можно через «Отменить».');
     dialog.classList.add('samples');
     if(items.length>9)dialog.classList.add('many');

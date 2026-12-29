@@ -21,11 +21,16 @@
       <button data-go="undo" data-icon="undo"></button><button data-go="redo" data-icon="redo"></button>
       <button data-go="find" data-icon="search"></button>
     </div>
+    <div id="source-actions" hidden>
+      <button data-go="cancelSource" data-icon="close"></button>
+      <button data-go="applySource" class="primary"><i data-icon="check"></i><span data-l="applySource"></span></button>
+    </div>
     <div id="project">
       <span id="dirty"></span>
       <button data-go="name"><span id="filename"></span><i data-icon="down"></i></button>
     </div>
     <div class="cluster rightActions">
+      <button data-go="story" id="story"><i data-icon="film"></i><span data-l="story"></span></button>
       <button data-go="scenes"><i data-icon="scenes"></i><span data-l="scenes"></span></button>
       <button data-go="save"><i data-icon="save"></i><span data-l="save"></span></button>
       <button class="primary" data-go="export"><i data-icon="export"></i><span data-l="export"></span></button>
@@ -98,6 +103,7 @@
     <button id="showInspector" class="soft" data-go="inspector"><i data-icon="layers"></i><span data-l="props"></span></button>
   </main>
   <div id="popover" hidden></div>
+  <dialog id="montage" aria-labelledby="film-title"></dialog>
   <dialog id="dialog"></dialog>
   <div id="status" role="status" aria-live="polite"></div>
   <input type="file" id="file" hidden>

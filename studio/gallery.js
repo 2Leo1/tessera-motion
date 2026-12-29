@@ -1,4 +1,4 @@
-function gallery(){
+function gallery(insert=null){
   const kind={
     'Solar silk':L('Particles','Частицы'),'China blue':'3D','Undercurrent':tr('newShader'),
     'Synapse':tr('links'),'Cathode':L('Type','Текст'),'Shift register':'2D','Pollen press':'2D',
@@ -17,9 +17,11 @@ function gallery(){
     'Pollen press':L('Butterfly · Drag a diamond to retime the flight.','Butterfly · Сдвинь ромб на дорожке, чтобы изменить время полёта.')
   };
   const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
-  cardsDialog(tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+    caption:insert?L('Adds a new clip after the selection.','Новый клип появится после выделенного.'):null,
     activate:async (_,i)=>{
       const project=LIBRARY[i];
+      if(insert)return insert(project,i);
       await replaceScene(project,{play:true});
       if(hints[project.name])status(hints[project.name],4500);
     }

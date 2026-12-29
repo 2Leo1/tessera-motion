@@ -109,7 +109,7 @@ async function importFile(file,type) {
   if (dialog.open)dismiss(false);
   if(type==='open') {
     const raw=await file.text();
-    await replaceScene(raw,{clean:true});
+    if(await openDocument(raw))return;
     const custom=scene.layers.filter(l=>l.source&&!shadeStore.has(l.source));
     if(custom.length) status(tr('shaderPermission'),6000);
     return;
@@ -166,11 +166,11 @@ function fileType(f) {
   return 'open';
 }
 el('file').addEventListener('change',e=>importFile(e.target.files[0],pendingImport).catch(report));
-window.addEventListener('dragover',e=>{ e.preventDefault();if(!dialog.open&&!performanceTake)document.body.classList.add('importing'); });
+window.addEventListener('dragover',e=>{ e.preventDefault();if(!dialog.open&&!montage.open&&!performanceTake)document.body.classList.add('importing'); });
 window.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('importing');});
 window.addEventListener('drop',e=>{
   e.preventDefault();document.body.classList.remove('importing');
-  if(performanceTake||dialog.open||!e.dataTransfer.files.length)return;
+  if(performanceTake||dialog.open||montage.open||!e.dataTransfer.files.length)return;
   const file=e.dataTransfer.files[0];
   importFile(file,fileType(file)).catch(report);
 });

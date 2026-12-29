@@ -93,7 +93,7 @@ function updateDirty() {
   topState();
 }
 function stash(force=false) {
-  if ((!dirty&&!force) || gesture?.mode==='take' || performanceTake) return;
+  if (editingSource || (!dirty&&!force) || gesture?.mode==='take' || performanceTake) return;
   const data=T.serialize(scene);
   if (data.length<=3200000 && pref(storageKey,data)) return;
   if (!el('dirty').dataset.warned) {

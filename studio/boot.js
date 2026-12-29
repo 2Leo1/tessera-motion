@@ -6,9 +6,13 @@ async function action(key,target) {
   const l=selected();
   switch(key) {
     case 'menu': return popup(target,[
-      ['find','search'],['ideas','spark'],'-',['fresh','plus'],['open','open'],['save','save'],pref(storageKey)&&['restore','reset'],'-',
+      ['find','search'],['ideas','spark'],['story','film'],!editingSource&&pref(filmDraft)&&['restoreFilm','reset'],'-',['fresh','plus'],['open','open'],['save','save'],pref(storageKey)&&['restore','reset'],'-',
       ['settings','frame'],['perf','scan'],['audio','music'],['perform','perform'],['export','export'],'-',['language','globe'],['help','help']
     ]);
+    case 'story':return openStory();
+    case 'applySource':return finishSource(true);
+    case 'cancelSource':return finishSource(false);
+    case 'restoreFilm':return openStory(pref(filmDraft),true);
     case 'perform':return interactionDialog();
     case 'find':return commandSearch();
     case 'ideas':return ideas();
@@ -135,7 +139,7 @@ dialog.addEventListener('click',e=>{
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dismiss();
 });
 document.addEventListener('keydown',e=>{
-  if(e.isComposing || dialog.open || busy || performanceTake)return;
+  if(e.isComposing || dialog.open || montage.open || busy || performanceTake)return;
   let key=e.key.toLowerCase();
   const mod=e.ctrlKey||e.metaKey;
   if(!/^[a-z]$/.test(key) && /^Key[A-Z]$/.test(e.code))key=e.code.slice(-1).toLowerCase();
@@ -232,7 +236,7 @@ document.addEventListener('keydown',e=>{
     jump(frame+(key==='arrowright'?1:-1)*(e.shiftKey?10:1));return;
   }
   if(key==='end'){jump(frames()-1);e.preventDefault();return;}
-  const k=({home:'start',g:'scenes',v:'select',h:'hand',r:'take',i:'perform',p:'pen',t:'text',f:'focus',m:'cue',
+  const k=({home:'start',g:'scenes',v:'select',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
     '?':'help',a:'linkMode','=':'zoomIn','+':'zoomIn','-':'zoomOut','0':'zoomReset'})[key];
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });
@@ -246,7 +250,8 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',()=>stash());
 window.addEventListener('beforeunload',event=>{
-  if(!dirty)return;
+  if(film?.dirty)film.stash();
+  if(!dirty&&!film?.dirty&&!editingSource?.wasDirty)return;
   stash();
   if(location.hash.includes('test'))return;
   event.preventDefault();event.returnValue='';
@@ -280,12 +285,20 @@ async function boot() {
   // A small console API supports scripts and lets integration tests inspect
   // user-visible editor state without reaching into event handler closures.
   T.studio=Object.freeze({
-    get time(){return seconds();},get exactTime(){return cursorTime();},get frame(){return frame;},get playing(){return playing;},
-    get current(){return sel;},get stats(){return lastStats;},get renderer(){return engine.kind;},
-    save:()=>T.serialize(scene,true),open:source=>replaceScene(source,{clean:true}),
-    play:start,pause,seek:t=>jump(frameFor(t)),undo:()=>undo(false),redo:()=>undo(true),
-    render:()=>{draw();return lastStats;},get canvas(){return cpuStage&&!cpuStage.hidden?cpuStage:canvas;},
-    get previewRenderer(){return cpuStage&&!cpuStage.hidden?'software':engine.kind;}
+    get time(){return montage.open?film.pos/film.doc.fps:seconds();},
+    get exactTime(){return montage.open?film.pos/film.doc.fps:cursorTime();},
+    get frame(){return montage.open?film.pos:frame;},get playing(){return montage.open?film.playing:playing;},
+    get current(){return montage.open?film.clip().id:sel;},get stats(){return montage.open?film.stats:lastStats;},
+    get renderer(){return montage.open?film.viewer.kind:engine.kind;},
+    save:()=>montage.open?T.serialize(film.doc,true):T.serialize(scene,true),open:source=>openDocument(source),
+    get film(){return montage.open?film?.state():null;},
+    play:()=>montage.open?film.play():start(),pause:()=>montage.open?film.pause():pause(),
+    seek:t=>{if(montage.open){film.seek(t*film.doc.fps,true);film.strip.reveal();}else jump(frameFor(t));},
+    undo:()=>montage.open?film.history():undo(false),redo:()=>montage.open?film.history(true):undo(true),
+    render:()=>{if(montage.open)return film.viewer.frame(film.pos,film.doc.fps,{aa:true,preview:true});
+      draw();return lastStats;},
+    get canvas(){return montage.open?el('film-preview'):cpuStage&&!cpuStage.hidden?cpuStage:canvas;},
+    get previewRenderer(){return montage.open?film.viewer.kind:cpuStage&&!cpuStage.hidden?'software':engine.kind;}
   });
   document.documentElement.dataset.ready='true';
 }

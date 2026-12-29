@@ -1,4 +1,6 @@
 const dictionary={
+  story:'Montage|Монтаж',applySource:'Update film|В монтаж',cancelSource:'Discard scene edits|Отменить правки сцены',
+  restoreFilm:'Recover montage|Вернуть монтаж',
   typeIdeas:'Animate text…|Оживить текст…',lettering:'Entrance|Эффект',text_unit:'Group by|Деление',
   scenes:'Scenes|Сцены',save:'Save|Сохранить',export:'Export|Экспорт',layer:'Layer|Слой',props:'Properties|Свойства',
   open:'Open project…|Открыть проект…',fresh:'New project|Новый проект',menu:'Project menu|Меню проекта',
@@ -28,7 +30,7 @@ const dictionary={
   restart:'Start over|Начать заново',changed:'Unsaved changes|Есть изменения',help:'Quick guide|Как работать',
   markers:'Rhythm marker|Отметка ритма',added:'Marker added|Метка добавлена',runner:'Press Space or tap to pause|Пробел или касание для паузы'
 };
-const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',hand:'H',take:'R',perform:'I',pen:'P',text:'T',focus:'F',cue:'M'};
+const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',hand:'H',take:'R',perform:'I',story:'B',pen:'P',text:'T',focus:'F',cue:'M'};
 if(!navigator.platform.includes('Mac'))Object.keys(keys).forEach(k=>keys[k]=keys[k].replace('⌘','Ctrl'));
 const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 let lang=location.hash.includes('ru')?'ru':'en';

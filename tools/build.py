@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build'
 ENGINE = ROOT / 'engine'
 WEB = ROOT / 'studio'
-CORE = ['scene', 'budget', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing', 'svg', 'type', 'typography', 'sequence', 'movie']
+CORE = ['scene', 'budget', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing', 'svg', 'type', 'typography', 'sequence', 'cuts', 'movie']
 def run(cmd, cwd=ENGINE, **kwargs):
     print('+', ' '.join(map(str,cmd)),flush=True)
     subprocess.run(cmd,cwd=cwd,check=True,**kwargs)
@@ -72,7 +72,7 @@ def studio():
     write(OUT/'tessera.js',runtime)
     example_files = sorted((ROOT/'examples').glob('*.tessera'))
     library = [json.loads(read(f)) for f in example_files]
-    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','find','boot']
+    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','montage','splice','strip','find','boot']
     editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';',
               'const POSTERS = '+json_string(posters(example_files))+';']
     editor.extend(read(WEB/(module+'.js')) for module in ui)
@@ -84,7 +84,8 @@ def studio():
         if '</script' in src.lower():
             raise ValueError(f'Raw script terminator in {name}')
         scripts.append(f'<script id="{name}">\n{src}\n</script>')
-    html = read(WEB/'index.html').replace('<!-- tessera-css -->','<style>\n'+read(WEB/'interface.css')+'\n</style>')
+    css = '\n'.join(read(WEB/name) for name in ['interface.css','timeview.css','montage.css'] if (WEB/name).exists())
+    html = read(WEB/'index.html').replace('<!-- tessera-css -->','<style>\n'+css+'\n</style>')
     html = html.replace('<!-- tessera-scripts -->','\n'.join(scripts))
     write(OUT/'Tessera.html',html)
     print('Built',OUT/'Tessera.html',len(html.encode('utf-8')),'bytes')

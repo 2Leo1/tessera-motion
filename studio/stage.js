@@ -285,7 +285,7 @@ matte.addEventListener('wheel',e=>{
 },{passive:false});
 matte.addEventListener('pointermove',e=>{if(!gesture&&!performanceTake)inputPointer(e,false);});
 document.addEventListener('pointerdown',e=>{
-  if (performanceTake||e.button===2||dialog.open||busy||gesture||e.target.closest('#popover'))return;
+  if (montage.open||performanceTake||e.button===2||dialog.open||busy||gesture||e.target.closest('#popover'))return;
   if (!pop.hidden && !e.target.closest('[data-go]'))closePop();
   // Pointer capture suppresses the browser's normal focus transfer. Finish
   // any inspector edit and move shortcuts off the previously focused key.

@@ -98,9 +98,10 @@
       const p=this.scratch;
       const pixels=i=>new Uint8ClampedArray(e.memory.buffer,p+i*size,size);
       const receive=(i,slot)=>{
-        const rect=fitViewport(slot.motion.scene,this.scene,w,h),dest=pixels(i);
-        if(!rect)return bytes=>dest.set(bytes);
+        const rect=fitViewport(slot.motion.scene,this.scene,w,h);
+        if(!rect)return bytes=>pixels(i).set(bytes);
         return bytes=>{
+          const dest=pixels(i);
           new Uint32Array(dest.buffer,dest.byteOffset,w*h).fill(0xff000000);
           const stride=rect.width*4;
           for(let y=0;y<rect.height;y++)
