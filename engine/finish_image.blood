@@ -8,12 +8,24 @@ priv struct Pixel {
     a: f32
 }
 
+// Stateless grain in output-pixel coordinates. Truncating to 24 random
+// bits keeps the conversion exact and independent of floating-point modes.
 @inline(always)
-priv fn rounded(value: f32) -> u8 {
-    (value + 0.5).clamp(0.0, 255.0).to_u32().to_u8()
+@overflow(wrap)
+priv fn noise_value(at: u64, seed: u32, scale: f32) -> f32 {
+    let v = at.to_u32()*0x9e3779b9 + seed
+    v = (v ^ (v >> 16))*0x7feb352d
+    v = (v ^ (v >> 15))*0x846ca68b
+    ((v >> 8).to_f32() - 8388608.0) * scale
 }
 
 @inline(always)
+priv fn rounded(value: f32) -> u8 {
+    (value + 0.5).min(255.0).to_u32_sat().to_u8()
+}
+
+@inline(always)
+@overflow(wrap)
 priv fn coverage(src: [u8], i: u64, step: u64) -> f32 {
     if step == 4 { src[i+3].to_f32() } else { 255.0 }
 }
@@ -30,11 +42,12 @@ priv struct Tap {
 // Bilinear sampling uses pixel-center coordinates. At either border clamp
 // both taps to the edge, including on one-pixel-wide or one-pixel-high inputs.
 @inline(always)
+@overflow(wrap)
 priv fn sample_at(w: u64, h: u64, step: u64, base: u64, x: f32, y: f32) -> Tap {
     let px = x.clamp(0.0, (w-1).to_f32())
     let py = y.clamp(0.0, (h-1).to_f32())
-    let ix = px.to_u32().to_u64()
-    let iy = py.to_u32().to_u64()
+    let ix = px.to_u32_sat().to_u64()
+    let iy = py.to_u32_sat().to_u64()
     let x0 = base + (iy*w + ix)*step
     Tap { x0, x1: if ix+1 < w { x0+step } else { x0 },
         row: if iy+1 < h { w*step } else { 0 },
@@ -42,6 +55,7 @@ priv fn sample_at(w: u64, h: u64, step: u64, base: u64, x: f32, y: f32) -> Tap {
 }
 
 @inline(always)
+@overflow(wrap)
 priv fn channel(src: [u8], p: Tap, c: u64) -> f32 {
     let x = p.x0+c
     let y = p.x1+c
@@ -53,6 +67,7 @@ priv fn channel(src: [u8], p: Tap, c: u64) -> f32 {
 }
 
 @inline(always)
+@overflow(wrap)
 priv fn radiance(mut c: Pixel, src: [u8], f: Film, sx: f32, sy: f32) {
     let q = sample_at(f.small_w, f.small_h, 3, 0, sx*0.25-0.375, sy*0.25-0.375)
     c.r += channel(src,q,0)*(1.0-c.r*(0.55/255.0))
@@ -68,6 +83,7 @@ priv fn falloff(radius2: f32, vignette: f32) -> f32 {
 }
 
 @inline(always)
+@overflow(wrap)
 priv fn store(c: Pixel, factor: f32, grain: f32, seed: u32, at: u64, step: u64, mut dst: [u8]) {
     let i = at*step
     let scale = factor
@@ -84,7 +100,7 @@ priv fn store(c: Pixel, factor: f32, grain: f32, seed: u32, at: u64, step: u64, 
         }
     }
     let noise = if grain > 0.0 {
-        (tessera.layout.random(at.to_u32(), seed)-0.5) * (255.0*grain)
+        noise_value(at, seed, grain)
     } else { 0.0 }
     dst[i] = rounded(c.r*scale + noise)
     dst[i+1] = rounded(c.g*scale + noise)
@@ -92,6 +108,7 @@ priv fn store(c: Pixel, factor: f32, grain: f32, seed: u32, at: u64, step: u64, 
 }
 
 // With no off-axis lookups these two cases need no frame-sized scratch.
+@overflow(wrap)
 priv fn reflect(f: Film, mut pixels: [u8]) {
     if f.mirror == 1 {
         for y in 0..f.h {
@@ -111,6 +128,7 @@ priv fn reflect(f: Film, mut pixels: [u8]) {
     }
 }
 
+@overflow(wrap)
 priv fn develop(buf: [u8], f: Film, mut pixels: [u8]) {
     for y in 0..f.h {
         let dy = y.to_f32()-f.cy
@@ -125,10 +143,8 @@ priv fn develop(buf: [u8], f: Film, mut pixels: [u8]) {
             let k = alpha * (1.0/255.0)
             let c = Pixel { r: pixels[i].to_f32()*k, g: pixels[i+1].to_f32()*k,
                             b: pixels[i+2].to_f32()*k, a: alpha }
-            if f.lit {
-                let sx = if f.mirror == 1 { f.cx-dx.abs() } else { x.to_f32() }
-                radiance(mut c, buf, f, sx, sy)
-            }
+            let sx = if f.mirror == 1 { f.cx-dx.abs() } else { x.to_f32() }
+            radiance(mut c, buf, f, sx, sy)
             let mask = falloff(u*u+v*v, f.vignette)
             store(c, mask, f.grain, f.seed, at, f.step, mut pixels)
         }
@@ -137,11 +153,13 @@ priv fn develop(buf: [u8], f: Film, mut pixels: [u8]) {
 
 // Capture premultiplied colors so hidden RGB under transparent pixels cannot
 // bleed across a sampled edge. Straight colors are restored in store().
-priv fn capture(pixels: [u8], f: Film, mut buf: [u8]) {
+@overflow(wrap)
+priv fn capture(pixels: [u8], f: Film, mut buf: [u8]) -> bool {
     if f.step == 3 {
         for i in 0..(f.w*f.h*3) { buf[f.snapshot+i] = pixels[i] }
-        return
+        return true
     }
+    let opaque = true
     for i in 0..(f.w*f.h) {
         let src = i*4
         let dst = f.snapshot+src
@@ -151,35 +169,49 @@ priv fn capture(pixels: [u8], f: Film, mut buf: [u8]) {
             buf[dst+1] = pixels[src+1]
             buf[dst+2] = pixels[src+2]
         } else {
+            opaque = false
             for c in 0..3u64 {
                 buf[dst+c] = ((pixels[src+c].to_u32()*alpha.to_u32()+127)/255).to_u8()
             }
         }
         buf[dst+3] = alpha
     }
+    opaque
 }
 
 @inline(always)
+@overflow(wrap)
 priv fn image_tap(f: Film, sx: f32, sy: f32) -> Tap {
     sample_at(f.w, f.h, f.step, f.snapshot, sx, sy)
 }
 
 @inline(always)
+@overflow(wrap)
 priv fn dispersed(src: [u8], f: Film, sx: f32, sy: f32, dx: f32, dy: f32) -> Pixel {
-    let p = image_tap(f, sx, sy)
-    let g = channel(src,p,1)
-    let a = if f.step == 4 { channel(src,p,3) } else { 255.0 }
-    if f.split == 0.0 {
-        return Pixel { r: channel(src,p,0), g, b: channel(src,p,2), a }
+    let g = 0.0f32
+    let a = 255.0f32
+    if f.mirror <= 2 {
+        // The green channel is already on an integer pixel in these modes.
+        let index = f.snapshot + (sy.to_u32_sat().to_u64()*f.w + sx.to_u32_sat().to_u64())*f.step
+        g = src[index+1].to_f32()
+        if !f.opaque { a = src[index+3].to_f32() }
+    } else {
+        let p = image_tap(f, sx, sy)
+        g = channel(src,p,1)
+        if !f.opaque { a = channel(src,p,3) }
+        if f.split == 0.0 {
+            return Pixel { r: channel(src,p,0), g, b: channel(src,p,2), a }
+        }
     }
     let red = image_tap(f, sx+dx, sy+dy)
     let blue = image_tap(f, sx-dx, sy-dy)
-    if f.step == 4 {
+    if !f.opaque {
         a = a.max(channel(src,red,3).max(channel(src,blue,3)))
     }
     Pixel { r: channel(src,red,0), g, b: channel(src,blue,2), a }
 }
 
+@overflow(wrap)
 priv fn span(src: [u8], f: Film, y: u64, first: u64, end: u64,
              sine: f32, cosine: f32, mut pixels: [u8]) {
     let dy = y.to_f32()-f.cy
@@ -208,6 +240,7 @@ priv fn span(src: [u8], f: Film, y: u64, first: u64, end: u64,
 // The shader folds polar angles back into a single sector. On each scanline
 // the active sector decreases monotonically from left to right. Split the row
 // at its boundaries and rotate the span, avoiding per-pixel atan2/sin/cos.
+@overflow(wrap)
 priv fn remap(src: [u8], f: Film, mut pixels: [u8]) {
     if f.mirror <= 2 {
         for y in 0..f.h { span(src, f, y, 0, f.w, 0.0, 1.0, mut pixels) }
@@ -229,5 +262,80 @@ priv fn remap(src: [u8], f: Film, mut pixels: [u8]) {
             n -= 1
         }
         if first < f.w { span(src, f, y, first, f.w, 0.0, 1.0, mut pixels) }
+    }
+}
+
+// Sample a vertical pair once per low-resolution column. The horizontal
+// interpolation reuses this pair across four output pixels.
+@inline(always)
+@overflow(wrap)
+priv fn edge(buf: [u8], x: u64, top: u64, bottom: u64, v: f32) -> Pixel {
+    let a = top + x*3
+    let b = bottom + x*3
+    let r = buf[a].to_f32()
+    let g = buf[a+1].to_f32()
+    let blue = buf[a+2].to_f32()
+    Pixel { r: r + v*(buf[b].to_f32()-r), g: g + v*(buf[b+1].to_f32()-g),
+            b: blue + v*(buf[b+2].to_f32()-blue), a: 255.0 }
+}
+
+@overflow(wrap)
+priv fn light_rows(buf: [u8], f: Film, mut pixels: [u8]) {
+    let graded = f.vignette > 0.0 || f.grain > 0.0
+    for y in 0..f.h {
+        let n = (y+2)/4
+        let top = if n == 0 { 0u64 } else { (n-1)*f.small_w*3 }
+        let bottom = std.num.min(n, f.small_h-1)*f.small_w*3
+        let weight = ((y+2)%4).to_f32()*0.25 + 0.125
+        let py = (y.to_f32()-f.cy)*f.inv_h
+        let prev = edge(buf, 0, top, bottom, weight)
+        let first = 0u64
+        for col in 0..(f.small_w+1) {
+            let last = std.num.min(f.w, col*4+2)
+            let next = edge(buf, std.num.min(f.small_w-1, col), top, bottom, weight)
+            if graded || prev.r+prev.g+prev.b+next.r+next.g+next.b > 0.0 {
+                for x in first..last {
+                    let u = ((x+2)%4).to_f32()*0.25+0.125
+                    let at = y*f.w+x
+                    let i = at*f.step
+                    let c = Pixel { r: pixels[i].to_f32(), g: pixels[i+1].to_f32(),
+                                    b: pixels[i+2].to_f32(), a: 255.0 }
+                    if f.step == 4 && pixels[i+3] != 255 {
+                        c.a = pixels[i+3].to_f32()
+                        let k = c.a * (1.0/255.0)
+                        c.r *= k
+                        c.g *= k
+                        c.b *= k
+                    }
+                    c.r += (prev.r+(next.r-prev.r)*u)*(1.0-c.r*(0.55/255.0))
+                    c.g += (prev.g+(next.g-prev.g)*u)*(1.0-c.g*(0.55/255.0))
+                    c.b += (prev.b+(next.b-prev.b)*u)*(1.0-c.b*(0.55/255.0))
+                    if c.a != 255.0 { c.a = c.a.max(c.r.max(c.g.max(c.b))).min(255.0) }
+                    let px = (x.to_f32()-f.cx)*f.inv_w
+                    store(c, falloff(px*px+py*py,f.vignette), f.grain, f.seed, at, f.step, mut pixels)
+                }
+            }
+            first = last
+            prev = next
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn grade_only(f: Film, mut pixels: [u8]) {
+    for y in 0..f.h {
+        let py = (y.to_f32()-f.cy)*f.inv_h
+        for x in 0..f.w {
+            let px = (x.to_f32()-f.cx)*f.inv_w
+            let scale = falloff(px*px+py*py,f.vignette)
+            let at = y*f.w+x
+            let i = at*f.step
+            let noise = if f.grain > 0.0 {
+                noise_value(at, f.seed, f.grain)
+            } else { 0.0 }
+            pixels[i] = rounded(pixels[i].to_f32()*scale + noise)
+            pixels[i+1] = rounded(pixels[i+1].to_f32()*scale + noise)
+            pixels[i+2] = rounded(pixels[i+2].to_f32()*scale + noise)
+        }
     }
 }

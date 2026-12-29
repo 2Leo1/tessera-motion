@@ -1,0 +1,199 @@
+namespace tessera.finish
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn render(w: u32, h: u32, channels: u32, t: f64, fx: Options,
+               mut pixels: [u8], mut scratch: [u8]) -> bool {
+    apply(w,h,channels,t,fx,mut pixels,mut scratch)
+}
+
+priv fn fill_gradient(w: u32, h: u32, step: u32) -> Vec<u8> {
+    let v = Vec.filled<u8>((w*h*step).to_u64(),255)
+    for i in 0..(w*h).to_u64() {
+        let j = i*step.to_u64()
+        v[j] = ((17*i+9)%256).to_u8()
+        v[j+1] = ((39*i+51)%256).to_u8()
+        v[j+2] = ((11*i+125)%256).to_u8()
+    }
+    v
+}
+
+test "finish scratch sizes include exact quarter images for partial tiles" {
+    assert required(1920,1080,3,Options {}) == 0
+    assert required(1920,1080,4,Options { vignette: 0.1, grain: 0.2, mirror: 2 }) == 0
+    assert required(1920,1080,3,Options { bloom: 1.0 }) == 777600
+    assert required(1920,1080,3,Options { bloom: 1.0, fringe: 1.0, mirror: 16 }) == 6998400
+    assert required(1920,1080,4,Options { bloom: 1.0, fringe: 1.0, mirror: 16 }) == 9072000
+    assert required(9,5,4,Options { bloom: 1.0, mirror: 7 }) == 216
+    assert required(8192,4096,4,Options { bloom: 3.0, fringe: 40.0 }) == 146800640
+    assert required(8192,4097,4,Options { bloom: 3.0 }) == 0
+}
+
+test "identity is byte exact and invalid input cannot write either buffer" {
+    let pixels = fill_gradient(5,3,4)
+    let original = pixels.clone()
+    let buf = Vec.filled<u8>(30,9)
+    assert render(5,3,4,0.0,Options {},mut pixels,mut buf)
+    assert !apply(0,1,3,0.0,Options {},mut pixels,mut buf)
+    assert !apply(std.u32.MAX,7,3,0.0,Options {},mut pixels,mut buf)
+    assert !apply(5,3,2,0.0,Options {},mut pixels,mut buf)
+    assert !apply(6,3,4,0.0,Options {},mut pixels,mut buf)
+    assert !apply(5,3,4,std.f64.NAN,Options {},mut pixels,mut buf)
+    assert !apply(5,3,4,1.0,Options { density: 0.0 },mut pixels,mut buf)
+    assert !apply(5,3,4,1.0,Options { vignette: std.f32.NAN },mut pixels,mut buf)
+    assert !apply(5,3,4,1.0,Options { grain: 1.01 },mut pixels,mut buf)
+    assert !apply(5,3,4,1.0,Options { mirror: 17 },mut pixels,mut buf)
+    assert !apply(5,3,4,1.0,Options { bloom: -1.0 },mut pixels,mut buf)
+    assert !apply(5,3,4,1.0,Options { fringe: std.f32.INFINITY },mut pixels,mut buf)
+    assert !apply(5,3,4,1.0,Options { bloom: 1.0, fringe: 1.0 },mut pixels,mut buf)
+    assert pixels == original
+    for v in buf { assert v == 9 }
+}
+
+test "simple mirrors keep the left or upper source, including odd center lines" {
+    let input = fill_gradient(5,3,4)
+    let buf: Vec<u8> = []
+    let a = input.clone()
+    let b = input.clone()
+    assert render(5,3,4,0.0,Options { mirror: 1 },mut a,mut buf)
+    assert render(5,3,4,0.0,Options { mirror: 2 },mut b,mut buf)
+    for y in 0..3u64 {
+        for x in 0..5u64 {
+            for c in 0..4u64 {
+                let j = (y*5+x)*4+c
+                assert a[j] == input[(y*5+std.num.min(x,4-x))*4+c]
+                assert b[j] == input[(std.num.min(y,2-y)*5+x)*4+c]
+            }
+        }
+    }
+}
+
+test "four sectors fold the long side into a 45 degree octant in physical pixels" {
+    let input = fill_gradient(13,7,3)
+    let pixels = input.clone()
+    let buf = Vec.filled<u8>(pixels.len(),0)
+    assert render(13,7,3,0.0,Options { mirror: 4 },mut pixels,mut buf)
+    for y in 0..7u64 {
+        for x in 0..13u64 {
+            let dx = std.num.max(x,12-x)-6
+            let dy = std.num.max(y,6-y)-3
+            let from = ((3-std.num.min(dx,dy))*13+6+std.num.max(dx,dy))*3
+            for c in 0..3u64 { assert pixels[(y*13+x)*3+c] == input[from+c] }
+        }
+    }
+}
+
+test "fringe splits red outward and blue inward with clamped linear taps" {
+    let v = Vec.filled<u8>(9*3,0)
+    for x in 0..9u64 {
+        for c in 0..3u64 { v[x*3+c] = (x*30).to_u8() }
+    }
+    let buf = Vec.filled<u8>(v.len(),0)
+    assert apply(9,1,3,0.0,Options { fringe: 1.0 },mut v,mut buf)
+    assert v[12] == 120 && v[13] == 120 && v[14] == 120
+    assert v[18] > v[19] && v[19] > v[20] && v[19] == 180
+    assert v[0] == 0 && v[24] == 240
+}
+
+test "vignette preserves the middle and grain is achromatic and seekable" {
+    let buf: Vec<u8> = []
+    let v = Vec.filled<u8>(17*17*3,128)
+    assert apply(17,17,3,0.0,Options { vignette: 1.0 },mut v,mut buf)
+    assert v[0] < 30 && v[3*(8*17+8)] == 128 && v[0] == v[v.len()-1]
+    let fx = Options { grain: 0.8 }
+    let a = Vec.filled<u8>(512*3,128)
+    let b = a.clone()
+    let c = a.clone()
+    assert apply(32,16,3,0.375,fx,mut a,mut buf)
+    assert apply(32,16,3,2.0,fx,mut b,mut buf)
+    assert apply(32,16,3,0.375,fx,mut c,mut buf)
+    assert a == c && a != b
+    for i in 0..512u64 {
+        assert a[i*3] == a[i*3+1] && a[i*3] == a[i*3+2]
+        assert a[i*3] >= 103 && a[i*3] <= 153
+    }
+}
+
+test "soft light stays colored and falls off beyond the bright source" {
+    let fx = Options { bloom: 1.0, density: 0.5 }
+    let pixels = Vec.filled<u8>(100*100*3,0)
+    for y in 48..52u64 {
+        for x in 48..52u64 { pixels[(y*100+x)*3] = 255 }
+    }
+    let buf = Vec.filled<u8>(required(100,100,3,fx).to_u64(),101)
+    assert render(100,100,3,1.0,fx,mut pixels,mut buf)
+    let base: u64 = 3*100*50
+    assert pixels[base+3*50] == 255
+    assert pixels[base+3*52] > pixels[base+3*65]
+    assert pixels[base+3*52] == pixels[base+3*47]
+    assert pixels[base+3*52+1] == 0 && pixels[base+3*52+2] == 0
+    assert pixels[base+3*97] == 0
+}
+
+test "the clear color emits no halo, and uniform dark colors stay dark" {
+    let a = Vec.filled<u8>(23*11*3,178)
+    let b = a.clone()
+    let fx = Options { bloom: 1.0, background: 0xb2b2b2 }
+    let tmp = Vec.filled<u8>(required(23,11,3,fx).to_u64(),0)
+    assert apply(23,11,3,0.0,fx,mut a,mut tmp)
+    assert a == b
+    assert apply(23,11,3,0.0,Options { bloom: 1.0 },mut b,mut tmp)
+    assert b[0] > a[0]
+    for value in b { assert value == b[0] }
+    let dark = Vec.filled<u8>(23*11*3,63)
+    assert apply(23,11,3,0.0,fx,mut dark,mut tmp)
+    for value in dark { assert value == 63 }
+}
+
+test "hidden transparent pixels cannot emit light or leak through bilinear edges" {
+    let fx = Options { bloom: 2.0, fringe: 1.5, mirror: 7, vignette: 0.5 }
+    let a = Vec.filled<u8>(11*13*4,255)
+    for i in 0..(11*13u64) { a[i*4+3] = 0 }
+    let tmp = Vec.filled<u8>(required(11,13,4,fx).to_u64(),231)
+    assert render(11,13,4,0.0,fx,mut a,mut tmp)
+    for value in a { assert value == 0 }
+    let b: Vec<u8> = [200,0,0,128]
+    assert apply(1,1,4,0.0,Options { mirror: 9 },mut b,mut tmp)
+    assert b[0] >= 199 && b[0] <= 201 && b[1] == 0 && b[2] == 0 && b[3] == 128
+}
+
+test "every symmetry gives equal opaque RGB and RGBA results with all effects" {
+    for mirror in 0..17u32 {
+        let fx = Options { density: 0.73, bloom: 0.72, fringe: 1.8, mirror, vignette: 0.39, grain: 0.21 }
+        let a = fill_gradient(13,7,3)
+        let b = fill_gradient(13,7,4)
+        let buf = Vec.filled<u8>(required(13,7,4,fx).to_u64()+1,222)
+        assert render(13,7,3,0.9,fx,mut a,mut buf)
+        assert render(13,7,4,0.9,fx,mut b,mut buf)
+        for i in 0..91u64 {
+            for j in 0..3u64 { assert a[i*3+j] == b[i*4+j] }
+            assert b[i*4+3] == 255
+        }
+        assert buf[buf.len()-1] == 222
+    }
+}
+
+test "a zero-alpha color cannot contaminate neighboring channels in a split" {
+    let v: Vec<u8> = [
+        255,0,255,0, 255,0,255,0, 0,200,0,128,
+        255,0,255,0, 255,0,255,0
+    ]
+    let tmp = Vec.filled<u8>(v.len(),201)
+    assert apply(5,1,4,0.0,Options { fringe: 3.7 },mut v,mut tmp)
+    for i in 0..5u64 {
+        assert v[i*4] == 0 && v[i*4+2] == 0
+    }
+    assert v[9] >= 199 && v[9] <= 201 && v[11] == 128
+}
+
+test "partial rows and repeated scratch use preserve the unused suffix" {
+    let fx = Options { bloom: 1.0, density: 1.5, grain: 0.21, vignette: 0.33 }
+    let small = fill_gradient(1,17,4)
+    small.push(93)
+    let cached = small.clone()
+    let tmp = Vec.filled<u8>(required(1,17,4,fx).to_u64()+1,81)
+    assert render(1,17,4,0.75,fx,mut small,mut tmp)
+    for i in 0..(tmp.len()-1) { tmp[i] = 192 }
+    assert render(1,17,4,0.75,fx,mut cached,mut tmp)
+    assert small == cached
+    assert small[68] == 93 && tmp[tmp.len()-1] == 81
+}

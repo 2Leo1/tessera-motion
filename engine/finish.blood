@@ -14,7 +14,8 @@ pub struct Options {
     pub background: u32 = 0x1000000
 }
 
-@derive(Copy)
+// Shared by the scanline kernels. Size checks bound every index and product
+// before entering their wrapping arithmetic. Slice accesses stay checked.
 priv struct Film {
     w: u64
     h: u64
@@ -27,6 +28,7 @@ priv struct Film {
     small_h: u64
     snapshot: u64
     lit: bool
+    opaque: bool
     split: f32
     vignette: f32
     grain: f32
@@ -74,19 +76,25 @@ pub fn apply(w: u32, h: u32, channels: u32, time: f64, fx: Options,
         cx: (w.to_f32()-1.0)*0.5, cy: (h.to_f32()-1.0)*0.5,
         inv_w: 1.0/w.to_f32(), inv_h: 1.0/h.to_f32(), small_w, small_h,
         snapshot: if halo { 6*small_w*small_h } else { 0 },
-        lit: halo, split: density*fx.fringe, vignette: fx.vignette,
-        grain: fx.grain*0.24, seed: ((tick-tick.floor())*4294967296.0).to_u32_sat(),
+        lit: halo, opaque: channels == 3, split: density*fx.fringe, vignette: fx.vignette,
+        grain: fx.grain * (61.2/16777216.0), seed: ((tick-tick.floor())*4294967296.0).to_u32_sat(),
         mirror: fx.mirror
     }
     if halo {
         f.lit = glow(pixels, f, fx.bloom, fx.background, density, mut scratch)
     }
     if warp {
-        capture(pixels, f, mut scratch)
+        f.opaque = capture(pixels, f, mut scratch)
         remap(scratch, f, mut pixels)
     } else {
         if fx.mirror != 0 { reflect(f, mut pixels) }
-        if f.lit || grade { develop(scratch, f, mut pixels) }
+        if f.lit && f.mirror == 0 {
+            light_rows(scratch, f, mut pixels)
+        } else if f.lit {
+            develop(scratch, f, mut pixels)
+        } else if grade {
+            grade_only(f, mut pixels)
+        }
     }
     true
 }
