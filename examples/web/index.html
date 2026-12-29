@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase loom · Tessera</title>
+  <link rel="stylesheet" href="hello.css">
+  <script defer src="../../build/tessera.js"></script>
+  <script defer src="scene.js"></script>
+  <script defer src="hello.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+      <path d="M2 5h32l-4 7H2zm0 10h26l-4 7H2zm0 10h20l-4 7H2z"/>
+    </svg>
+    <strong>Tessera</strong><small>Web SDK</small>
+    <button id="source" disabled><span aria-hidden="true">&lt;/&gt;</span> Code</button>
+    <button id="save" disabled>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>
+      Save project
+    </button>
+  </header>
+
+  <section class="stage" aria-label="Animation player">
+    <canvas tabindex="0" aria-label="A twisting ribbon. Drag or use arrow keys to rotate it."></canvas>
+    <h1>Phase loom</h1>
+    <p id="hint">Drag to turn</p>
+    <div class="transport">
+      <button id="play" aria-label="Pause" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4v12m8-12v12"/></svg>
+      </button>
+      <input id="seek" aria-label="Seek in seconds" type="range" min="0" max="7.99" step=".01" value="0">
+      <output for="seek" id="time" aria-live="off">0.00 s</output>
+    </div>
+    <p role="alert" hidden></p>
+  </section>
+
+  <section class="controls" aria-label="Scene controls">
+    <label>Morph <output for="mix"></output>
+      <input id="mix" type="range" min="0" max="100" value="12">
+    </label>
+    <label>Twist <output for="twist"></output>
+      <input id="twist" type="range" min="-8" max="8" step=".1" value="4">
+    </label>
+    <label>Hue <output for="hue"></output>
+      <input id="hue" type="range" min="-180" max="180" value="0">
+    </label>
+    <button id="reset" disabled>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3v5h5M3 8a7 7 0 1 1 1 6"/></svg>
+      Reset
+    </button>
+  </section>
+</main>
+<dialog>
+  <form method="dialog"><strong>scene.js</strong><button>Close</button></form>
+  <pre></pre>
+</dialog>
+<noscript>Enable JavaScript to play this example.</noscript>
+</body>
+</html>

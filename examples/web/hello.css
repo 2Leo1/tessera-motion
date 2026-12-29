@@ -1,0 +1,82 @@
+:root {
+  color-scheme: dark;
+  --ink: #e7eef1;
+  --sea: #91f5d1;
+  --muted: #9cabb8;
+  --track: #36434f;
+  font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: #101922;
+}
+* { box-sizing: border-box }
+body, h1, p { margin: 0 }
+body { display: grid; min-height: 100vh; align-items: center }
+main { width: min(94%, 1280px); margin: 0 auto; padding: 22px 0 }
+header, form, button, .transport { display: flex; align-items: center }
+header { gap: 12px; padding: 0 0 20px }
+strong { font-size: 23px; letter-spacing: -.05em }
+small { color: var(--muted); border-left: 1px solid var(--track); padding-left: 13px }
+.logo { width: 32px; fill: var(--sea) }
+button {
+  background: transparent; gap: 9px; color: inherit; border: 1px solid #42505d;
+  font: inherit; font-size: 14px; font-weight: 560; padding: 0 16px;
+  min-height: 44px; border-radius: 9px; cursor: pointer; justify-content: center;
+}
+button svg { width: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linejoin: round }
+button:hover { background: #273442 }
+button:disabled { opacity: .5 }
+#source { margin-left: auto }
+#source span { font: 14px monospace; color: var(--sea) }
+#save { color: #0a211b; background: var(--sea); border: none }
+#save:hover { background: #bdffea }
+.stage { position: relative; background: #0a1119; border-radius: 18px; overflow: hidden }
+canvas {
+  display: block; width: 100%; height: clamp(320px, min(65vh, 51vw), 670px);
+  touch-action: none; cursor: grab; outline-offset: -5px; border-radius: inherit;
+}
+canvas:active { cursor: grabbing }
+h1, #hint, .transport, [role=alert] { position: absolute; margin: 0 }
+h1, #hint { pointer-events: none; text-shadow: 0 1px 5px #05090f }
+h1 { top: 24px; left: 30px; font-size: 27px; letter-spacing: -.05em; font-weight: 550 }
+#hint { right: 30px; top: 32px; color: var(--muted); font-size: 14px }
+.transport { left: 25px; right: 25px; bottom: 12px; gap: 14px }
+#play { border: none; width: 44px; padding: 0; flex-shrink: 0 }
+#play svg { stroke-width: 4 }
+output, pre { font-family: "SFMono-Regular", Consolas, monospace }
+output { color: var(--sea); white-space: nowrap; font-size: 14px; text-align: right }
+#time { width: 6em; color: var(--ink) }
+.controls { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; align-items: center; gap: 6%; padding: 28px 8px 0 }
+label { font-size: 15px; font-weight: 550 }
+label output { float: right }
+input { width: 100%; margin: 0; cursor: pointer; height: 44px; appearance: none; background: transparent }
+input::-webkit-slider-runnable-track { height: 4px; background: var(--rail); border-radius: 5px }
+input::-moz-range-track { height: 4px; background: var(--rail); border-radius: 5px }
+input { --rail: linear-gradient(90deg, var(--sea) var(--value), var(--track) var(--value)) }
+input::-webkit-slider-thumb { width: 14px; height: 14px; background: #eef9f8; border: 0; border-radius: 50%; margin-top: -5px; appearance: none }
+input::-moz-range-thumb { width: 14px; height: 14px; background: #eef9f8; border: 0; border-radius: 50% }
+input:active { --sea: #ff9165 }
+:focus-visible { outline: 2px solid #ffac81 }
+dialog { width: min(94vw, 820px); border: 1px solid var(--track); border-radius: 16px; padding: 20px; background: #101922 }
+dialog::backdrop { background: #05080db8 }
+form { justify-content: space-between }
+pre { color: var(--sea); overflow: auto; line-height: 1.65; font-size: 14px; padding-bottom: 8px }
+[role=alert] { inset: 30% 10% auto; padding: 16px; background: #482824; border-radius: 12px }
+@media (max-width: 680px) {
+  main { padding: 12px 0 }
+  header { gap: 8px; padding-bottom: 12px }
+  header small, #source span { display: none }
+  strong { font-size: 19px }
+  .logo { width: 25px }
+  button { font-size: 13px; padding: 0 11px; gap: 5px }
+  canvas { height: clamp(270px, 44vh, 430px) }
+  h1 { font-size: 21px; left: 17px; top: 15px }
+  #hint { font-size: 12px; right: 17px; top: 22px }
+  .transport { left: 4px; right: 16px; bottom: 7px; gap: 9px }
+  .controls { grid-template-columns: 1fr auto; gap: 4px 12px; padding: 20px 6px 0 }
+  label { grid-column: 1/-1 }
+  #reset { grid-column: 1/-1; margin-top: 6px }
+}
+@media (max-width: 360px) {
+  .logo { display: none }
+  button { padding: 0 9px }
+}
