@@ -98,18 +98,45 @@ function inkTiming(mode,layer,sceneDuration,n,loops,index) {
   }
   return timing;
 }
+// Recognize only exact shortcut tracks, including their times. If the artist
+// moved even one key the track is theirs. Offer to fit its values while
+// preserving key times and curves instead of quietly replacing their work.
+function inkPattern(layer,duration){
+  const n=layer.cels.length;
+  const keys=layer.keys.filter(k=>k.field==='pose').sort((a,b)=>a.time-b.time);
+  if(layer.bindings.some(b=>b.field==='pose'))return null;
+  if(!keys.length)return {mode:'swing'};
+  if(keys.length<3||layer.motion==='drawOn'||layer.keys.some(k=>k.field==='growth'))return null;
+  const closed=layer.loop_cels;
+  const mode=closed?(layer.hold_cels?'hold':'cycle'):'swing';
+  if(!closed&&layer.hold_cels)return null;
+  const loops=(keys.length-1)/(closed?n:2);
+  if(!Number.isInteger(loops)||loops<1||loops>16)return null;
+  const expected=inkTiming(mode,null,(layer.end||duration)-layer.start,n,loops,0).keys;
+  if(keys.length!==expected.length)return null;
+  return keys.every((k,i)=>Math.abs(k.time-expected[i].time-layer.start)<1e-7&&
+    k.value===expected[i].value&&k.ease===expected[i].ease)?{mode,loops}:null;
+}
+function fitInkKeys(layer,n){
+  const count=layer.cels.length;
+  const scale=layer.loop_cels?n/count:(n-1)/Math.max(1,count-1);
+  const fit=v=>1+(v-1)*scale;
+  return {pose:fit(layer.pose),keys:layer.keys.map(k=>k.field==='pose'?{...k,value:fit(k.value)}:k)};
+}
 function inkPad(target=null){
   if(target&&(target.locked||target.shape!=='sketch'))return;
   const old=target?.cels;
+  const original=target&&inkPattern(target,scene.duration);
   let cels=old?old.slice():[{strokes:[]}];
   const initial=target?Math.max(1,currentValue(target,'pose')):1;
-  let index=target?.loop_cels?Math.round(initial-1)%cels.length:Math.min(cels.length-1,Math.round(initial-1));
+  const begin=target?.hold_cels?Math.floor(initial-1+.000004):Math.round(initial-1);
+  let index=target?.loop_cels?begin%cels.length:Math.min(cels.length-1,begin);
   let action='pen',gesture=null,toolRadius=.46;
   let raf=0,stopped=false,preview=null,view=null,dirty=true;
   const past=[],future=[];
   const maxLoops=n=>Math.max(1,Math.min(16,Math.floor(32/n)));
   const modes={
-    keep:L('Keep timeline','Как на шкале'),write:L('Draw on','Прорисовать'),
+    keep:L('Keep timeline','Как на шкале'),fit:L('Keep key times','Оставить время'),write:L('Draw on','Прорисовать'),
     swing:L('Back and forth','Туда и обратно'),cycle:L('Smooth loop','Плавно по кругу'),
     hold:L('Frame by frame','Покадрово'),fixed:L('Still','Без движения')
   };
@@ -155,7 +182,7 @@ function inkPad(target=null){
       range('radius',L('Pull radius','Радиус движения'),.06,2,.005,toolRadius)+
       '</div><div class="ipad-block ipad-anim">'+
       '<label class="ipad-select">'+tr('motionName')+'<select id="ipad-mode">'+Object.keys(modes)
-        .filter(k=>target||k!=='keep').map(k=>option(k,modes[k],k===(target?'keep':'write'))).join('')+'</select></label>'+
+        .filter(k=>target||!['keep','fit'].includes(k)).map(k=>option(k,modes[k],k===(target?'keep':'write'))).join('')+'</select></label>'+
       range('loops',L('Cycles','Повторы'),1,16,1,clamp(Math.round(scene.duration/2.5),1,16))+
       check('match',L('Match by shape','Подбирать по форме'),target?.match_strokes??true)+
       '<p id="ipad-hint"></p></div>'+
@@ -187,7 +214,8 @@ function inkPad(target=null){
   };
   let ghost=true;
 function settings(){
-    const timing=inkTiming(mode.value,target,scene.duration,cels.length,value('loops'),index);
+    const timing=mode.value==='fit'?fitInkKeys(target,cels.length):
+      inkTiming(mode.value,target,scene.duration,cels.length,value('loops'),index);
     return {shape:'sketch',cels,color:get('color').value,match_strokes:get('match').checked,
       nib:value('nib'),pointed:value('pointed'),...timing};
   }
@@ -253,13 +281,18 @@ function settings(){
     get('apply').disabled=get('play').disabled=get('seek').disabled=!complete();
     for(const k of ['swing','cycle','hold'])mode.querySelector('[value="'+k+'"]').disabled=single;
     for(const k of ['fixed','write'])mode.querySelector('[value="'+k+'"]').disabled=!single;
+    if(target)mode.querySelector('[value="fit"]').disabled=!canFit();
     get('undo').disabled=!past.length;
     get('redo').disabled=!future.length;
     for(const name of ['pen','pull','erase','ghost']){
       const on=name==='ghost'?ghost:name===action;
       get(name).classList.toggle('on',on);get(name).setAttribute('aria-pressed',String(on));
     }
-    get('hint').textContent=action==='pull'?
+    get('hint').textContent=mode.value==='keep'&&cels.length!==old?.length?
+      L('Original keys may skip new drawings. Pick a motion to include all poses.','Старые ключи могут пропустить новые рисунки. Выбери стиль, чтобы включить все позы.'):
+      mode.value==='fit'?L('Retimes drawing numbers, leaving the timing and easing of your keys intact.',
+        'Новые номера рисунков подстроятся под время и плавность твоих ключей.'):
+      action==='pull'?
       L('Drag near a line. Shift moves the whole drawing.','Тяни рядом с линией. С Shift движется весь рисунок.'):
       action==='erase'?L('Touch a line to remove that stroke.','Коснись линии, чтобы стереть штрих.'):
       single?L('Duplicate the drawing, then pull a line to make another pose.','Сделай дубль и потяни за линию, чтобы задать вторую позу.'):
@@ -281,13 +314,15 @@ function settings(){
     const setup=settings(),colour=setup.color;
     const base={shape:'sketch',size:960*span,nib:setup.nib,pointed:setup.pointed};
     if(preview){
-      const live=mode.value==='keep'?{
+      const live=mode.value==='keep'||mode.value==='fit'?{
         pose:target.pose,hold_cels:target.hold_cels,loop_cels:target.loop_cels,
         phase:target.phase,amount:target.amount,speed:target.speed,
         motion:target.motion==='drawOn'?'drawOn':'still',growth:target.growth,
         keys:target.keys.filter(k=>['pose','growth','nib','pointed','speed','amount','phase'].includes(k.field))
       }:{};
-      layers.push({...base,...live,...setup,id:'ink',start:target?.start||0,end:target?.end||0});
+      const layer={...base,...live,...setup,id:'ink',start:target?.start||0,end:target?.end||0};
+      if(layer.keys)layer.keys=layer.keys.filter(k=>['pose','growth','nib','pointed','speed','amount','phase'].includes(k.field));
+      layers.push(layer);
     }else{
       const paper=(i,color,opacity)=>{
         if(cels[i]?.strokes.length)layers.push({...base,id:'pose'+i,cels:[cels[i]],color,opacity});
@@ -322,6 +357,7 @@ function settings(){
         const l=view.scene.layers[0],p=view.motion.at('ink',t,true)?.[P.pose]??l.pose;
         const i=Math.max(0,(l.hold_cels?Math.floor(p+.000004):Math.round(p))-1);
         const here=l.loop_cels?i%cels.length:Math.min(cels.length-1,i);
+        preview.here=here;preview.position=p;preview.loop=l.loop_cels;preview.held=l.hold_cels;
         for(let j=0;j<strip.children.length;j++)strip.children[j].classList.toggle('here',j===here);
         get('info').textContent=L('Preview','Просмотр')+' · '+tr('pose')+' '+(here+1)+' / '+cels.length;
       }
@@ -338,7 +374,7 @@ function settings(){
   function play(run,u=preview?.u??0){
     if(gesture||!complete())return;
     if(!preview)dirty=true;
-    preview={run,start:u,u,origin:performance.now()};
+    preview={...preview,run,start:u,u,origin:performance.now()};
     labels();request();
     get('touch').hidden=true;
   }
@@ -371,7 +407,27 @@ function snapshotPad(){
       index=i;refreshBook();
     }
   }
-  function insert(cel,pull=false,after=index){
+  function canFit(){
+    if(!target||target.hold_cels||target.cels.length<2||target.bindings.some(b=>b.field==='pose'))return false;
+    const adjusted=fitInkKeys(target,cels.length);
+    return adjusted.pose<=33&&adjusted.keys.some(k=>k.field==='pose')&&
+      adjusted.keys.every(k=>k.field!=='pose'||k.value<=33);
+  }
+  function countChanged(){
+    const n=cels.length;
+    if(n===1){
+      if(mode.value!=='keep')mode.value='fixed';
+      return;
+    }
+    if(['fixed','write'].includes(mode.value))mode.value='swing';
+    if(mode.value==='keep'&&original){
+      mode.value=original.mode;
+      if(original.loops)get('loops').value=original.loops;
+    }else if(mode.value==='keep'&&canFit())mode.value='fit';
+    else if(mode.value==='fit'&&!canFit())mode.value='keep';
+  }
+  const shown=()=>preview?.here??index;
+  function insert(cel,pull=false,after=shown()){
     if(gesture||cels.length>=32||!complete())return;
     if(total()+weight(cel)>32768){
       info(L('Too many points. Use a second layer.','Слишком много точек. Добавь второй слой.'),true);return;
@@ -380,7 +436,7 @@ function snapshotPad(){
     index=after+1;
     cels.splice(index,0,cel);
     action=pull?'pull':'pen';
-    if(['fixed','write'].includes(mode.value))mode.value='swing';
+    countChanged();
     refreshBook();
   }
   function middle(){
@@ -388,9 +444,13 @@ function snapshotPad(){
     try{
       // A new pose is selected after drawing. At the end of an open strip
       // insert before it, so the first pair can be blended immediately.
-      const close=['cycle','hold'].includes(mode.value)||mode.value==='keep'&&target?.loop_cels;
-      const left=index===cels.length-1&&!close?index-1:index;
-      const cel=T.tween(view.motion,cels[left],cels[(left+1)%cels.length],.5,{match:get('match').checked});
+      const close=['cycle','hold'].includes(mode.value)||['keep','fit'].includes(mode.value)&&target?.loop_cels;
+      const p=preview?.position??1;
+      const f=p-Math.floor(p);
+      const near=shown();
+      const exact=preview&&!preview.held&&f>.00001&&f<.99999&&(close||p<cels.length);
+      const left=exact?(Math.floor(p)-1)%cels.length:near===cels.length-1&&!close?near-1:near;
+      const cel=T.tween(view.motion,cels[left],cels[(left+1)%cels.length],exact?f:.5,{match:get('match').checked});
       insert({strokes:cel.strokes.map(a=>a.map(x=>+x.toFixed(6)))},true,left);
     }catch(err){info(err.message,true);}
   }
@@ -463,7 +523,7 @@ function snapshotPad(){
   draw.onpointerdown=e=>{
     if(gesture||!e.isPrimary||(e.button!==0&&e.button!==5))return;
     e.preventDefault();
-    if(preview)pickPose(+strip.querySelector('.here')?.dataset.cel||0);
+    if(preview)pickPose(shown());
     const kind=e.button===5?'erase':action;
     const limit=Math.min(4096-weight(cels[index]),32768-total());
     if(kind==='pen'&&(papers().length>=128||!limit)){info(strokeInfo(),true);return;}
@@ -486,25 +546,25 @@ function snapshotPad(){
     refreshBook();
   };
   get('add').onclick=()=>insert({strokes:[]});
-  get('copy').onclick=()=>insert(cels[index],true);
+  get('copy').onclick=()=>insert(cels[shown()],true);
   get('mid').onclick=middle;
   get('delete').onclick=()=>{
     if(gesture||cels.length<=1)return;
-    save();cels.splice(index,1);
+    save();index=shown();cels.splice(index,1);
     index=Math.min(index,cels.length-1);
-    if(cels.length===1&&mode.value!=='keep')mode.value='fixed';
+    countChanged();
     refreshBook();
   };
   get('clear').onclick=()=>{
     if(gesture||!papers().length)return;
-    save();cels[index]={strokes:[]};action='pen';refreshBook();
+    save();index=shown();cels[index]={strokes:[]};action='pen';refreshBook();
   };
   get('undo').onclick=()=>back();get('redo').onclick=()=>back(false);
   strip.onclick=e=>{
     const b=e.target.closest('button');
     if(b)pickPose(+b.dataset.cel);
   };
-  get('return').onclick=()=>pickPose(+strip.querySelector('.here')?.dataset.cel||0);
+  get('return').onclick=()=>pickPose(shown());
   get('play').onclick=()=>play(!preview?.run);
   get('seek').oninput=()=>play(false,value('seek'));
 for(const name of ['smooth','radius','nib','pointed','color','match','loops','mode']){

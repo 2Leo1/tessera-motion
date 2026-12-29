@@ -122,6 +122,48 @@ async function test(name){
     await q('#inspector [data-go=editInk]').click();
     assert.equal(await pad('mode').inputValue(),'keep');
     await click('apply');assert.deepEqual((await get()).keys,edited.keys);
+    // Adding the last pose after reload must include it in subsequent motion.
+    phase='reopen generated timing';
+    await p.evaluate(()=>Tessera.studio.seek(1.5));
+    await q('#inspector [data-go=editInk]').click();
+    await q('[data-cel="2"]').click();
+    await click('copy');
+    assert.equal(await pad('mode').inputValue(),'swing');
+    assert.equal(await pad('loops').inputValue(),'2');
+    await click('apply');
+    const fourth=await get();
+    assert.equal(fourth.cels.length,4);
+    assert.deepEqual(fourth.keys.filter(k=>k.field==='pose').map(k=>k.value),[1,4,1,4,1]);
+    // Unlike a generated track, a moved key has to remain at its exact time.
+    phase='custom timing';
+    const custom=T.project(original);
+    const ks=custom.layers[0].keys;
+    ks[1].time=1.09;ks[2].ease='expo';
+    await p.evaluate(source=>Tessera.studio.open(source),T.serialize(custom));
+    await q('#inspector [data-go=editInk]').click();
+    await click('copy');
+    assert.equal(await pad('mode').inputValue(),'fit');
+    await click('apply');
+    const adjusted=await get();
+    assert.deepEqual(adjusted.keys.map(k=>[k.time,k.ease]),ks.map(k=>[k.time,k.ease]));
+    assert.equal(adjusted.keys[1].value,4);
+    await p.evaluate(source=>Tessera.studio.open(source),original);
+    // Pause on an exact subframe and bake that pose rather than a fixed 50% blend.
+    phase='insert exact exposure';
+    await q('#inspector [data-go=editInk]').click();
+    await pad('seek').evaluate(a=>{a.value='.18';a.dispatchEvent(new Event('input',{bubbles:true}));});
+    await step();
+    await click('mid');await click('apply');
+    const result=await get();
+    assert.equal(result.cels.length,4);
+    const sample=new T.Motion(T.project(original));
+    const at=sample.at(sample.scene.layers[0].id,6*.18,true)[T.P.pose];
+    assert(at>2&&at<3);
+    const expected=T.tween(sample,edited.cels[1],edited.cels[2],at-2);
+    sample.dispose();
+    assert.deepEqual(result.cels[2].strokes.map(x=>x.map(n=>Math.round(n*1e5)+0)),
+      expected.strokes.map(x=>x.map(n=>Math.round(+n.toFixed(6)*1e5)+0)));
+    await p.evaluate(source=>Tessera.studio.open(source),original);
     phase='studies';
     await p.keyboard.press('k');
     for(const choice of ['tide','lace','wings']){

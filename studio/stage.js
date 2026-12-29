@@ -203,7 +203,7 @@ function stageDown(e,g) {
   // the second tap finish the edit on the title under the original point.
   if(tool==='select'&&titleTap?.reflow&&sel===titleTap.id&&!e.altKey&&
      performance.now()-titleTap.time<470&&Math.hypot(e.clientX-titleTap.x,e.clientY-titleTap.y)<8){
-    engine.pointer(0,0,false);enterTitle(selected());e.preventDefault();return false;
+    engine.pointer(0,0,false);enterOnStage(selected());e.preventDefault();return false;
   }
   let picked;
   try {
@@ -300,8 +300,11 @@ function useDrawing(points) {
   if(!hiddenMotion)start();
 }
 let titleTap=null;
-function enterTitle(l){
+function enterOnStage(l){
   titleTap=null;
+  if(!l||l.locked)return;
+  if(l.shape==='sketch')return inkPad(l);
+  if(['tube','lathe','solid'].includes(l.shape))return drawVolume(l);
   pause();
   expanded.add('text');
   if(document.body.classList.contains('focus')){
@@ -325,11 +328,11 @@ function stageFinish(g) {
     commit();
     const l=selected(),t=performance.now(),last=titleTap;
     titleTap=null;
-    if(!g.moved&&g.mode==='drag'&&l&&!l.locked&&['text','letters'].includes(l.shape)){
+    if(!g.moved&&g.mode==='drag'&&l&&!l.locked&&['text','letters','sketch','tube','lathe','solid'].includes(l.shape)){
       // Pointer capture and prevented mousedown can suppress a browser's
       // dblclick event. Pair taps on the same object, never drags.
       if(last&&l.id===last.id&&t-last.time<470&&Math.hypot(g.x-last.x,g.y-last.y)<8){
-        enterTitle(l);return;
+        enterOnStage(l);return;
       }
       titleTap={time:t,id:l.id,x:g.x,y:g.y,reflow:compact()&&!document.body.classList.contains('props')};
     }
