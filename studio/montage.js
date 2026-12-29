@@ -5,7 +5,7 @@ const montage=el('montage'),filmDraft='montage.v2';
 let film=null,editingSource=null;
 function playShowcase(){
   if(editingSource)throw new Error(L('Finish editing your scene first','Заверши правку сцены перед открытием фильма'));
-  const sources=SHOWCASE.sources.map(s=>s.project?s:{id:s.id,project:{...LIBRARY[s.library],
+  const sources=SHOWCASE.sources.map(s=>s.project?s:{id:s.id,project:{...exampleAt(s.library),
     ...(s.performance?{performance:s.performance}:{})}});
   openStory({...SHOWCASE,sources});
   if(!hiddenMotion&&montage.open)film.play();

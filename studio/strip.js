@@ -158,7 +158,7 @@ class FilmStrip {
       const preview=r.posters.get(p);
       if(preview)thumb.style.backgroundImage='url("'+preview+'")';
       else{
-        const match=LIBRARY.findIndex(s=>s.name===p.name&&s.layers.length===p.layers.length);
+        const match=LIBRARY.findIndex(s=>s.name===p.name&&exampleCount(s)===p.layers.length);
         const pic=POSTERS.example?.[match];
         if(pic)thumb.style.backgroundImage='url("'+pic+'")';
         else thumb.innerHTML=icon('film',20);

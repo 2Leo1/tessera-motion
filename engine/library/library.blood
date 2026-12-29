@@ -1,0 +1,23 @@
+namespace packlib
+
+// An embedded gallery entry is one RFC 1950 stream. The host supplies the
+// exact byte count from the build. Never expose a prefix, a second stream
+// or unchecked bytes to the JSON parser when the input is damaged.
+@export("tm_library")
+pub fn unpack(data: [u8], mut out: [u8]) -> u32 {
+    let n = out.len()
+    if n==0 || n>16777216 || data.len()<8 || data.len()>16777216 || n>data.len()*1032 { return 0 }
+    let bytes = Vec.with_capacity<u8>(n)
+    let options = std.compress.deflate.Options { max_out:n }
+    let size = std.compress.deflate.inflate_zlib_into(data,options,mut bytes) catch {
+        std.compress.deflate.Error.Malformed => return 0,
+        std.compress.deflate.Error.Truncated => return 0,
+        std.compress.deflate.Error.OutputTooLarge => return 0,
+        std.compress.deflate.Error.ChecksumMismatch => return 0,
+        std.compress.deflate.Error.BlockLimit => return 0,
+        std.compress.deflate.Error.UnsupportedDictionary => return 0,
+    }
+    if size!=n { return 0 }
+    for i in 0..n { out[i] = bytes[i] }
+    n.to_u32()
+}

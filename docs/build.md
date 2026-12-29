@@ -43,9 +43,12 @@ python3 tools/build.py --native
 
 Open `build/Tessera.html` directly in a modern browser. The build also writes `build/tessera.js` for [web hosts](engine.md), `build/engine.wasm` for kernel tests and `build/tessera` for CPU rendering. The JS library already contains the WebAssembly bytes.
 
+The portable HTML also embeds a small [Blood decoder](../engine/library/library.blood) built as `build/library.wasm`. It expands the rendering kernel once at startup. The first example is ready to open immediately. Other examples are compressed individually when that saves space. Browsing poster thumbnails needs no scene decoding. Previewing a card or opening a project decodes its scene on demand. All of this works offline. The standalone `tessera.js` SDK embeds the original kernel and has no gallery dependency.
+
 - Omit `--native` for a web-only build.
-- Use `--skip-wasm` to reuse an existing module after a web-only edit. Rebuild normally after changing Blood code or the catalog.
-- To reproduce the kernel step in `engine/`, set `BLOOD_CC` to the WebAssembly compiler for that command and run `blood build tessera --target wasm32-unknown --emit cdylib --opt s -o ../build/engine.wasm`. The `s` optimization targets size. Rebundle the JS and HTML afterward.
+- Use `--skip-wasm` to reuse both `build/engine.wasm` and `build/library.wasm` after a web-only edit. Rebuild normally after changing Blood code or the catalog.
+- To reproduce the kernel step in `engine/`, set `BLOOD_CC` to the WebAssembly compiler for that command and run `blood build tessera --target wasm32-unknown --emit cdylib --opt s -o ../build/engine.wasm`. The `s` optimization targets size.
+- To reproduce the decoder step in `engine/library/`, use the same WebAssembly toolchain and run `blood build packlib --target wasm32-unknown --emit cdylib --opt z -o ../../build/library.wasm`. Rebundle with `python3 tools/build.py --skip-wasm` from the root after either command.
 
 The build checks [catalog.json](../catalog.json) against the generated Blood module. If you edit the catalog, run `python3 tools/catalog.py` before rebuilding.
 
@@ -81,5 +84,7 @@ node node_modules/playwright/cli.js install chromium
 python3 tests/doc_examples.py
 python3 tools/verify.py --no-video
 ```
+
+The [gallery test](../tests/library.cjs) in this suite checks that both WebAssembly modules have zero imports, compares every example with the source files, verifies that the editor reuses decoded scenes and opens an interactive export without WebGL. Run `node tests/library.cjs chromium` to check just the portable runtime.
 
 For other browsers install `firefox` and `webkit` with the same Playwright CLI. Pass `--browser webkit` to the documentation test or `--all` to the [verification runner](../tools/verify.py). Some Studio checks require WebGL 2. Omit `--no-video` when FFmpeg and ffprobe are available for [film export tests](film.md).

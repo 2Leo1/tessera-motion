@@ -1,0 +1,26 @@
+namespace packlib
+
+test "packed gallery entries reproduce UTF-8 bytes at their exact length" {
+    let raw = std.bytes.of_str("{\"name\":\"Звезда\",\"layers\":[]}")
+    let src = std.compress.deflate.deflate_zlib(raw)
+    let out = Vec.filled<u8>(raw.len()+2,19)
+    assert unpack(src,mut out[1..raw.len()+1])==raw.len().to_u32()
+    for i in 0..raw.len() { assert out[i+1]==raw[i] }
+    assert out[0]==19 && out[raw.len()+1]==19
+}
+
+test "packed gallery entries reject a bad size, missing bytes, extra data or a bad checksum" {
+    let src = std.compress.deflate.deflate_zlib([1,2,3,4,5,6,7,8])
+    let out = [17u8;9]
+    assert unpack([],mut out)==0
+    assert unpack(src,mut out[0..0])==0
+    assert unpack(src,mut out[0..7])==0
+    assert unpack(src,mut out)==0
+    assert unpack(src.view_of()[0..src.len()-1],mut out[0..8])==0
+    src.push(0)
+    assert unpack(src,mut out[0..8])==0
+    let i = src.len()-2
+    src[i] = src[i]^1
+    assert unpack(src.view_of()[0..i+1],mut out[0..8])==0
+    for v in out { assert v==17 }
+}

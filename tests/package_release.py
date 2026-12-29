@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -31,10 +32,21 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def packed(data):
+    return {"size": len(data), "packed": base64.b64encode(zlib.compress(data)).decode()}
+
+
+def packed_scene(scene):
+    raw = json.dumps(scene, ensure_ascii=False, separators=(",", ":")).encode()
+    return dict(packed(raw), name=scene["name"], layerCount=len(scene["layers"]))
+
+
 def write_studio(root):
     scenes = []
     for n in range(1, 10):
         scene = {"version": 1, "name": f"Scene {n}", "layers": [{"shape": "disc"}]}
+        if n == 9:
+            scene["layers"][0]["name"] = "Ночная звезда"
         name = release.DEMO if n == 2 else f"examples/{n:02}-scene.tessera"
         put(root / name, json.dumps(scene))
         scenes.append(scene)
@@ -46,13 +58,14 @@ def write_studio(root):
     put(root / "catalog.json", "{}")
     put(root / "shaders/body.frag", "void main(){}")
     runtime = {"catalog": {}, "glsl": {"body.frag": "void main(){}"},
-               "binary": base64.b64encode(release.WASM).decode()}
+               "binary": packed(release.WASM), "decoder": base64.b64encode(release.WASM + b"tm_library").decode()}
+    rows = [*scenes[:-1], packed_scene(scenes[-1])]
     film = dict(version=2, kind="sequence", sources=[dict(id="shot", library=0)])
     put(root / release.SHOWCASE, json.dumps(dict(film, sources=[dict(id="shot", project=scenes[0])])))
     put(root / "portable/Tessera.html",
         f'<script id="runtime">globalThis.Tessera = {json.dumps(runtime)};</script>'
         '<script id="io"></script>'
-        f'<script id="editor">const LIBRARY = {json.dumps(scenes)};const SHOWCASE = {json.dumps(film)};</script>')
+        f'<script id="editor">const LIBRARY = {json.dumps(rows)};const SHOWCASE = {json.dumps(film)};</script>')
     put(root / "docs/studio.md", "Open [Studio](../portable/Tessera.html) or read [the guide](studio-ru.md)")
     put(root / "docs/studio-ru.md", "Начни здесь")
     put(root / "docs/shaders.md", "Choose a shader\n\n## From code\nnever include")
@@ -246,6 +259,35 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.build()
         self.assertFalse(self.output.exists())
+
+    def test_packed_gallery_tamper(self):
+        page = self.source / "portable/Tessera.html"
+        original = page.read_text("utf-8")
+        rows = json.JSONDecoder().raw_decode(original.split("const LIBRARY = ")[1])[0]
+        last = rows[-1]
+        data = base64.b64decode(last["packed"])
+        altered = packed(zlib.decompress(data).replace(b"disc", b"ring"))
+        variants = [rows + [last], rows[:-1], rows[::-1], [packed_scene(rows[0]), *rows[1:]]]
+        for field in ({"layerCount": True}, {"layerCount": 2}, {"size": last["size"] + 1},
+                      {"extra": "scene"}, {"packed": "!?"}, altered):
+            variants.append([*rows[:-1], dict(last, **field)])
+        for body in (data[:-1], data + b"x", data + data, zlib.compress(b"x" * 100000)):
+            variants.append([*rows[:-1], dict(last, packed=base64.b64encode(body).decode())])
+        for i, bad in enumerate(variants):
+            put(page, original.replace(json.dumps(rows), json.dumps(bad)))
+            with self.subTest(case=i), self.assertRaises(ValueError):
+                release.common_files(self.source)
+
+    def test_packed_runtime(self):
+        page = self.source / "portable/Tessera.html"
+        original = page.read_text("utf-8")
+        runtime = json.JSONDecoder().raw_decode(original.split("globalThis.Tessera = ")[1])[0]
+        for field in ({"decoder": None}, {"decoder": base64.b64encode(release.WASM).decode()},
+                      {"binary": packed(b"wrong")}, {"binary": packed(release.WASM + b"/Users/example/private")},
+                      {"binary": dict(runtime["binary"], size=2**31)}):
+            put(page, original.replace(json.dumps(runtime), json.dumps(dict(runtime, **field))))
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                release.common_files(self.source)
 
     def test_path_validation(self):
         for path in ["/tmp/a", "../a", "C:/a", "a\\b", "a//b", "a/.", "a/x.", "a/NUL.zip", "cat\0", "кириллица"]:

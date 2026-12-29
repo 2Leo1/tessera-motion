@@ -57,10 +57,10 @@ function gallery(insert=null){
     'Deep listening':['Corona','geometry','size']
   };
   const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
-  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Nocturne'?.275:raw.name==='Heliotrope'?.4:raw.name==='Cat & Clockwork'?.275:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map((raw,i)=>({name:raw.name,get model(){return T.project(exampleAt(i));},offset:raw.name==='Nocturne'?.275:raw.name==='Heliotrope'?.4:raw.name==='Cat & Clockwork'?.275:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(exampleCount(raw))})),{
     caption:insert?L('Adds a new clip after the selection.','Новый клип появится после выделенного.'):null,
     activate:async (_,i)=>{
-      const project=LIBRARY[i];
+      const project=exampleAt(i);
       if(insert)return insert(project,i);
       await replaceScene(project,{play:true});
       if(lesson[project.name])revealLesson(...lesson[project.name]);

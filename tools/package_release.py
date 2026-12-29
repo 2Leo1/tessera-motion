@@ -165,6 +165,39 @@ class StudioPage(HTMLParser):
             self.scripts.append(dict(attrs).get("id"))
 
 
+def unpack(entry):
+    """Bound the output and require exactly one complete RFC 1950 stream."""
+    size, payload = entry["size"], entry["packed"]
+    check(type(size) is int and 0 < size <= 16 * 1024 * 1024 and isinstance(payload, str),
+          "Invalid packed item")
+    data = base64.b64decode(payload, validate=True)
+    check(8 <= len(data) <= 16 * 1024 * 1024 and size <= len(data) * 1032, "Invalid packed length")
+    check(base64.b64encode(data).decode("ascii") == payload, "Noncanonical packed data")
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(data, size + 1)
+    except zlib.error as exc:
+        raise ValueError("Invalid Studio zlib stream") from exc
+    check(len(raw) == size and decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail,
+          "Truncated, oversized or trailing packed data")
+    return raw
+
+
+def gallery(rows, scenes):
+    error = "Stale Studio gallery or unlisted scene"
+    check(isinstance(rows, list) and len(rows) == len(scenes), error)
+    for index, (row, scene) in enumerate(zip(rows, scenes)):
+        check(isinstance(row, dict), error)
+        if "layers" in row:
+            check(row == scene, error)
+            continue
+        check(index > 0 and set(row) == {"name", "layerCount", "size", "packed"}, error)
+        check(row["name"] == scene["name"] and type(row["layerCount"]) is int
+              and row["layerCount"] == len(scene["layers"]), error)
+        expected = json.dumps(scene, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        check(row["size"] == len(expected) and unpack(row) == expected, error)
+
+
 def studio(root, scenes):
     data = read(root, "portable/Tessera.html")
     page = data.decode("utf-8")
@@ -179,13 +212,22 @@ def studio(root, scenes):
         return json.JSONDecoder().raw_decode(page, position + len(marker))[0]
 
     runtime = embedded("globalThis.Tessera = ")
-    kernel = public("embedded engine", base64.b64decode(runtime["binary"], validate=True))
-    check(kernel.startswith(WASM), "Invalid Studio WebAssembly")
+    binary = runtime["binary"]
+    if isinstance(binary, dict):
+        check(set(binary) == {"size", "packed"} and isinstance(runtime.get("decoder"), str),
+              "Missing Studio decoder")
+        codec = public("Studio decoder", base64.b64decode(runtime["decoder"], validate=True))
+        check(codec.startswith(WASM) and b"tm_library" in codec, "Invalid Studio decoder")
+        kernel = unpack(binary)
+    else:
+        check(isinstance(binary, str) and "decoder" not in runtime, "Invalid Studio binary")
+        kernel = base64.b64decode(binary, validate=True)
+    check(public("embedded engine", kernel).startswith(WASM), "Invalid Studio WebAssembly")
     check(runtime["catalog"] == json.loads(read(root, "catalog.json")), "Stale Studio catalog")
     shaders = {p.name: read(root, f"shaders/{p.name}").decode().replace("\r\n", "\n")
                for p in (root / "shaders").iterdir() if p.is_file() and not p.name.startswith(".")}
     check(shaders and runtime["glsl"] == shaders, "Stale Studio shaders")
-    check(embedded("const LIBRARY = ") == scenes, "Stale Studio gallery or unlisted scene")
+    gallery(embedded("const LIBRARY = "), scenes)
     plan = embedded("const SHOWCASE = ")
     sources = []
     for entry in plan["sources"]:

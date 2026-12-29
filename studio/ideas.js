@@ -1,3 +1,19 @@
+// The starter and incompressible scenes stay raw. Poster labels can use
+// metadata without decoding or normalising the other examples.
+function exampleCount(row){
+  return row.layerCount??row.layers.length;
+}
+function exampleAt(index){
+  const row=LIBRARY[index];
+  if(Array.isArray(row.layers))return row;
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(T.unpack(row));
+  const scene=JSON.parse(text);
+  if(scene?.name!==row.name||!Array.isArray(scene.layers)||scene.layers.length!==row.layerCount)
+    throw new Error(L('Damaged gallery example','Повреждён пример в галерее'));
+  LIBRARY[index]=scene;
+  return scene;
+}
+
 // Static examples ship as tiny renders from the same projects. Decode these
 // without asking for a second GPU context. One live canvas moves with focus.
 function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption=null}={}){
@@ -85,7 +101,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
     const live=!queue.length;
     const i=live?active:queue.shift();
     if(i>=0 && (!live || !lastPaint || now-lastPaint>41 || current!==i)) {
-      const item=items[i],model=item.model;
+      const item=items[i];
       const out=buttons[i].querySelector('.still');
       try{
         if(!renderer){
@@ -98,6 +114,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
           }
         }
         if(current!==i){
+          const model=item.model;
           renderer.motion.set(model);
           if(tag==='example'&&model.assets.length){
             preparing=true;
@@ -111,7 +128,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
           current=i;
         }
         const dt=live?Math.max(0,now-hoveredAt)/1000:0;
-        const span=item.span||model.duration;
+        const span=item.span||renderer.scene.duration;
         const offset=live && tag==='typecard'?0:item.offset??.18;
         if(live && canvas.parentNode!==buttons[i])buttons[i].appendChild(canvas);
         T.preview(renderer.backend,renderer.motion,renderer.assets,(item.begin||0)+(dt+span*offset)%span,{quality:'draft'});
@@ -121,6 +138,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
           ctx.drawImage(canvas,(out.width-canvas.width)/2,(out.height-canvas.height)/2);
         }
       }catch(e){
+        current=-1;
         buttons[i].title=e.message;
         const ctx=out.getContext('2d');
         ctx.fillStyle='#ffb36b';ctx.font='20px system-ui';ctx.fillText('⚠ '+tr('perf'),15,120);

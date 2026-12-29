@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import zlib
 
 from showcase import assemble
 
@@ -31,8 +32,10 @@ def build_wasm():
     if cc:
         env['BLOOD_CC'] = cc
         env['PATH'] = str(Path(cc).parent) + os.pathsep + env['PATH']
-    run(['blood','build','tessera','--target','wasm32-unknown','--emit','cdylib',
-         '--opt','s','-o',str(OUT/'engine.wasm')],env=env)
+    for folder, target, name, opt in [(ENGINE, 'tessera', 'engine', 's'),
+                                     (ENGINE/'library', 'packlib', 'library', 'z')]:
+        run(['blood','build',target,'--target','wasm32-unknown','--emit','cdylib',
+             '--opt',opt,'-o',str(OUT/(name+'.wasm'))],cwd=folder,env=env)
 
 def json_string(data):
     return json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
@@ -44,13 +47,34 @@ def write(path,text):
     with open(path,'w',encoding='utf-8',newline='\n') as f:
         f.write(text)
 
-def bundle(modules=CORE):
+def packed(data):
+    if not 0 < len(data) <= 16 * 1024 * 1024:
+        raise ValueError('Embedded items must fit in 16 MiB')
+    return dict(size=len(data), packed=base64.b64encode(zlib.compress(data, 9)).decode('ascii'))
+
+
+def wasm_bytes(name):
+    path = OUT / name
+    if not path.is_file():
+        raise SystemExit(f'Missing build/{name}. Run python3 tools/build.py without --skip-wasm first.')
+    data = path.read_bytes()
+    if not data.startswith(b'\0asm\x01\0\0\0'):
+        raise SystemExit(f'Invalid build/{name}. Rebuild with python3 tools/build.py.')
+    return data
+
+
+def bundle(modules=CORE, *, portable=False):
+    wasm = wasm_bytes('engine.wasm')
     data = {
         'catalog': json.loads(read(ROOT/'catalog.json')),
         'glsl': {f.name:read(f) for f in sorted((ROOT/'shaders').glob('*')) if f.is_file() and not f.name.startswith('.')},
-        'binary':base64.b64encode((OUT/'engine.wasm').read_bytes()).decode('ascii'),
+        'binary':packed(wasm) if portable else base64.b64encode(wasm).decode('ascii'),
     }
+    if portable:
+        data['decoder'] = base64.b64encode(wasm_bytes('library.wasm')).decode('ascii')
     source = ['globalThis.Tessera = ' + json_string(data) + ';\n']
+    if portable:
+        source.append(read(WEB/'library.js'))
     for name in modules:
         source.append(read(WEB/(name+'.js')))
     return '\n'.join(source)
@@ -70,9 +94,23 @@ def posters(files):
     return {'example':[shot(f.stem,f) for f in files], 'lab':[shot('lab-'+s,WEB/'lab.js') for s in sims]}
 
 
+def pack_library(scenes):
+    # The opening shot stays directly usable before a Motion instance exists.
+    # An already compressed image can make its enclosing scene grow in zlib.
+    rows = []
+    for index, scene in enumerate(scenes):
+        if not index:
+            rows.append(scene)
+            continue
+        data = json.dumps(scene, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
+        row = dict(name=scene['name'], layerCount=len(scene['layers']), **packed(data))
+        rows.append(row if len(json_string(row).encode()) < len(data) else scene)
+    return rows
+
+
 def studio():
-    runtime = bundle()
-    write(OUT/'tessera.js',runtime)
+    write(OUT/'tessera.js',bundle())
+    runtime = bundle(portable=True)
     example_files = sorted((ROOT/'examples').glob('*.tessera'))
     library = [json.loads(read(f)) for f in example_files]
     ui = ['icons','labels','editor','panel','modifiers','timeline','organize','brush','handles','stage','record','performance','dialogs','media','sculpt','vectors','loft','inkpad','publish','gallery','ideas','lab','mattes','contact','pins','montage','splice','strip','find','boot']
@@ -86,7 +124,7 @@ def studio():
         shared = sorted(set(ids.findall(read(WEB/(module+'.js')))).intersection(page_ids))
         if shared:
             raise ValueError(f'{module}.js shadows editor IDs {shared}')
-    editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';',
+    editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(pack_library(library))+';',
               'const POSTERS = '+json_string(posters(example_files))+';',
               'const SHOWCASE = '+json_string(assemble(library, compact=True))+';']
     editor.extend(read(WEB/(module+'.js')) for module in ui)
@@ -107,7 +145,7 @@ def studio():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--skip-wasm',action='store_true',help='Use an existing build/engine.wasm')
+    parser.add_argument('--skip-wasm',action='store_true',help='Use existing build/engine.wasm and build/library.wasm')
     parser.add_argument('--native',action='store_true',help='Build the native renderer as well')
     args=parser.parse_args()
     OUT.mkdir(exist_ok=True)
