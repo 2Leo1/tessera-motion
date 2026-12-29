@@ -1,0 +1,236 @@
+namespace tessera.relief
+
+test "relief closes open squares and emits twelve triangles" {
+    let xyz: Vec<f32> = [-1.0,-1.0,0.0,1.0,-1.0,0.0,1.0,1.0,0.0,-1.0,1.0,0.0]
+    let out: Vec<f32> = []
+    assert extrude(xyz,[4],0.5,mut out)==36
+    let mesh = Vec.filled<f32>(36*8+1,7.0)
+    assert relief_api(xyz,[4],0.5,mut mesh)==36
+    assert mesh[36*8]==7.0
+}
+
+priv fn shape(data: str, depth: f32) -> Vec<f32> fails { tessera.svg.InvalidPath } {
+    let d = tessera.svg.parse(data,0.0)?
+    let ends: Vec<u32> = []
+    for c in d.contours { ends.push(c.first+c.count) }
+    let empty: Vec<f32> = []
+    let n = extrude(d.xyz,ends,depth,mut empty)
+    assert n>0 && n%3==0
+    let mesh = Vec.filled<f32>(8*n.to_u64(),std.f32.NAN)
+    assert extrude(d.xyz,ends,depth,mut mesh)==n
+    mesh
+}
+
+priv fn check_solid(m: [f32], depth: f32, area: f64, perimeter: f64) {
+    let front = 0.0f64
+    let back = 0.0f64
+    let side = 0.0f64
+    let volume = 0.0f64
+    for i in 0..m.len()/24 {
+        let k = 24*i
+        let x = m[k].to_f64()
+        let y = m[k+1].to_f64()
+        let z = m[k+2].to_f64()
+        let ux = m[k+8].to_f64()-x
+        let uy = m[k+9].to_f64()-y
+        let uz = m[k+10].to_f64()-z
+        let vx = m[k+16].to_f64()-x
+        let vy = m[k+17].to_f64()-y
+        let vz = m[k+18].to_f64()-z
+        let dx = uy*vz-uz*vy
+        let dy = uz*vx-ux*vz
+        let dz = ux*vy-uy*vx
+        let size = (dx*dx+dy*dy+dz*dz).sqrt()
+        assert size>0.0
+        for j in 0..3u64 {
+            let at = k+8*j
+            assert m[at].abs()<=1.0 && m[at+1].abs()<=1.0 && m[at+2].abs()==depth*0.5
+            assert (m[at+3].to_f64()-dx/size).abs()<0.000001
+            assert (m[at+4].to_f64()-dy/size).abs()<0.000001
+            assert (m[at+5].to_f64()-dz/size).abs()<0.000001
+            let u = m[at+6]
+            let v = m[at+7]
+            assert u>=0.0 && v>=0.0 && u<=1.0 && v<=1.0
+            if dz!=0.0 {
+                assert u==0.5+0.5*m[at] && v==0.5+0.5*m[at+1]
+                assert z*dz>0.0
+            } else {
+                assert (v==0.0 && m[at+2]>0.0) || (v==1.0 && m[at+2]<0.0)
+            }
+        }
+        if dz>0.0 { front += size/2.0 }
+        else if dz<0.0 { back += size/2.0 }
+        else { side += size/2.0 }
+        volume += (x*dx+y*dy+z*dz)/6.0
+    }
+    assert (front-area).abs()<0.00001
+    assert (back-area).abs()<0.00001
+    assert (side-perimeter*depth.to_f64()).abs()<0.00002
+    assert (volume-area*depth.to_f64()).abs()<0.00002
+}
+
+priv fn same_position(m: [f32], a: u64, b: u64) -> bool {
+    m[a*8]==m[b*8] && m[a*8+1]==m[b*8+1] && m[a*8+2]==m[b*8+2]
+}
+
+// Independent of the sweep's node IDs. Every directed edge in the emitted
+// mesh must have an exact reverse, including cap-to-wall joins.
+priv fn closed(m: [f32]) {
+    for i in 0..m.len()/8 {
+        let copies = 0u64
+        let next = if i%3==2 { i-2 } else { i+1 }
+        for j in 0..m.len()/8 {
+            let after = if j%3==2 { j-2 } else { j+1 }
+            if same_position(m,i,after) && same_position(m,next,j) { copies += 1 }
+        }
+        assert copies==1
+    }
+}
+
+test "relief nested holes and islands ignore input winding and preserve exact mesh seams" {
+    let m = shape("M-1 -1 H1 V1 H-1 Z M-.75 -.75 H.75 V.75 H-.75 Z M-.25 -.25 H.25 V.25 H-.25 Z",0.5)?
+    let reversed = shape("M-1 -1 V1 H1 V-1 Z M-.75 -.75 H.75 V.75 H-.75 Z M-.25 -.25 V.25 H.25 V-.25 Z",0.5)?
+    assert m==reversed
+    check_solid(m,0.5,2.0,16.0)
+    closed(m)
+}
+
+test "relief concavity, duplicate endpoints, open paths and a retraced spur" {
+    let m = shape("M-1 -1 H1 V0 H0 V1 H-1 V-1 Z M0 0 L1 1",2.0)?
+    check_solid(m,2.0,3.0,8.0)
+    closed(m)
+    let square = shape("M-1 -1 H1 V1 H0 V.25 V1 H-1",0.001)?
+    check_solid(square,0.001,4.0,8.0)
+    closed(square)
+}
+
+test "relief self-intersections, shared sides and partially overlapping subpaths" {
+    let bow = shape("M-1 -1 L1 1 H-1 L1 -1 Z",0.5)?
+    check_solid(bow,0.5,2.0,4.0+4.0*std.f64.sqrt(2.0))
+    let touching = shape("M-1 -1 H0 V1 H-1 Z M0 -1 H1 V1 H0 Z",0.5)?
+    check_solid(touching,0.5,4.0,8.0)
+    closed(touching)
+    let overlap = shape("M-1 -1 H.5 V1 H-1 Z M-.5 -1 H1 V1 H-.5 Z",1.0)?
+    check_solid(overlap,1.0,2.0,10.0)
+    closed(overlap)
+}
+
+test "relief alpha mask matches rotated outer contour, hole and island at every pixel" {
+    let mesh = shape("M-1 -1 H1 V1 H-1 Z M-.625 -.625 H.625 V.625 H-.625 Z M-.25 -.25 H.25 V.25 H-.25 Z",0.25)?
+    let p = tessera.initial(tessera.Layer { size:13.0,color:"#ffffff" })
+    p[tessera.P_SHAPE] = 23.0
+    let inst: Vec<f32> = [12.0,-5.0,0.0,0.0,5.0,12.0,0.0,0.0,0.0,0.0,13.0,0.0,1.0,1.0,1.0,1.0]
+    let image = tessera.raster.init_alpha(48,48,true)
+    tessera.raster.custom(mut image,p,inst,[],1.0,mesh)
+    for i in 0..2304u64 {
+        let x = (i%48).to_f64()-23.5
+        let y = (i/48).to_f64()-23.5
+        let r = (12.0*x+5.0*y).abs().max((12.0*y-5.0*x).abs())/169.0
+        let solid = r<0.25 || (r>0.625 && r<1.0)
+        let expected = if solid { 255u8 } else { 0u8 }
+        assert image.pixels[i*4+3]==expected
+    }
+}
+
+test "relief random radial contours agree with shoelace area and perimeter" {
+    for s in 1..25u32 {
+        let n = 7+s%11
+        let xyz: Vec<f32> = []
+        for i in 0..n {
+            let r = 0.1+0.9*tessera.layout.random(i,s)
+            let (y,x) = std.f32.sin_cos(std.f32.TAU*i.to_f32()/n.to_f32())
+            xyz.push(r*x)
+            xyz.push(r*y)
+            xyz.push(0.0)
+        }
+        let length = 0.0f64
+        let area = 0.0f64
+        for i in 0..n.to_u64() {
+            let j = ((i+1)%n.to_u64())*3
+            let x = xyz[i*3].to_f64()
+            let y = xyz[i*3+1].to_f64()
+            let u = xyz[j].to_f64()
+            let v = xyz[j+1].to_f64()
+            area += (x*v-y*u)*0.5
+            length += ((u-x)*(u-x)+(v-y)*(v-y)).sqrt()
+        }
+        let depth = 0.125+s.to_f32()/16.0
+        let empty: Vec<f32> = []
+        let count = extrude(xyz,[n],depth,mut empty)
+        assert count>0
+        let mesh = Vec.filled<f32>(count.to_u64()*8,0.0)
+        assert extrude(xyz,[n],depth,mut mesh)==count
+        check_solid(mesh,depth,area,length)
+    }
+}
+
+test "relief symmetric star resolves all crossings without one-row slivers" {
+    // Every fifth vertex of a regular 13-gon. Mirrored half-grid coordinates
+    // must stay mirrored when the two sides meet on the horizontal axis.
+    let points: Vec<f32> = [1.0,0.0,-0.748510748,0.663122658,0.12053668,-0.992708874,
+        0.568064747,0.8229838659,-0.970941817,-0.239315664,0.885456026,-0.464723172,
+        -0.354604887,0.935016243]
+    let xyz: Vec<f32> = []
+    for i in 0..13u64 {
+        let j = if i<7 { i } else { 13-i }
+        xyz.push(points[j*2])
+        xyz.push(if i<7 { points[j*2+1] } else { -points[j*2+1] })
+        xyz.push(0.0)
+    }
+    let empty: Vec<f32> = []
+    let n = extrude(xyz,[13],0.5,mut empty)
+    assert n>0
+    let mesh = Vec.filled<f32>(n.to_u64()*8,0.0)
+    assert extrude(xyz,[13],0.5,mut mesh)==n
+    for i in 0..mesh.len()/24 {
+        let k = 24*i
+        if mesh[k+5]<=0.0 { continue }
+        let u = mesh[k+8]-mesh[k]
+        let v = mesh[k+9]-mesh[k+1]
+        let a = mesh[k+16]-mesh[k]
+        let b = mesh[k+17]-mesh[k+1]
+        assert u*b-v*a>0.00001
+    }
+}
+
+test "relief rejects invalid layouts and never partially writes a buffer" {
+    let v: Vec<f32> = [-1.0,-1.0,std.f32.NAN,1.0,-1.0,0.0,0.0,1.0,0.0]
+    let p = Vec.filled<f32>(8*24,7.0)
+    assert extrude(v,[3],0.0,mut p)==-3
+    assert extrude(v,[3],2.01,mut p)==-3
+    assert extrude(v,[3],std.f32.NAN,mut p)==-3
+    assert extrude(v,[3],std.f32.INFINITY,mut p)==-3
+    assert extrude(v[0..8],[3],0.5,mut p)==-1
+    assert extrude(v,[4],0.5,mut p)==-1
+    assert extrude(v,[2],0.5,mut p)==-1
+    assert extrude(v,[0,3],0.5,mut p)==-1
+    assert extrude(v,[2,2,3],0.5,mut p)==-1
+    assert extrude(v,[],0.5,mut p)==-1
+    assert extrude(v,[3],0.5,mut p[0..191])==-6
+    v[6] = std.f32.NAN
+    assert extrude(v,[3],0.5,mut p)==-2
+    v[6] = 1.01
+    assert extrude(v,[3],0.5,mut p)==-2
+    v[6] = 0.0
+    let excess = Vec.filled<f32>(8193*3,0.0)
+    assert extrude(excess,[8193],0.5,mut p)==-5
+    let tiny: Vec<f32> = [-1.0,0.0,0.0,1.0,0.0000001,0.0,0.0,-1.0,0.0,0.0,1.0,0.0]
+    assert extrude(tiny,[4],0.5,mut p)==-7
+    for value in p { assert value==7.0 }
+    // Input Z never contributes to the solid, even when it is non-finite.
+    assert extrude(v,[3],0.5,mut p)==24
+    check_solid(p,0.5,2.0,2.0+2.0*std.f64.sqrt(5.0))
+}
+
+test "relief degenerate paths, coincident loops and zero area yield no solid" {
+    let d = tessera.svg.parse("M0 0 H10 V10 H0 Z M0 0 V10 H10 V0 Z",0.0)?
+    let p = Vec.filled<f32>(24,7.0)
+    assert extrude(d.xyz,[5,10],0.25,mut p)==-4
+    assert extrude([],[],0.25,mut p)==-4
+    assert extrude(d.xyz[0..6],[2],0.25,mut p)==-4
+    let line: Vec<f32> = [-1.0,-1.0,0.0,0.0,0.0,0.0,0.5,0.5,0.0,1.0,1.0,0.0]
+    assert extrude(line,[4],0.25,mut p)==-4
+    let sampled: Vec<f32> = [-0.95,-0.87,0.0,-0.65,-0.43,0.0,-0.35,0.01,0.0,-0.05,0.45,0.0]
+    assert extrude(sampled,[4],0.25,mut p)==-4
+    for value in p { assert value==7.0 }
+}

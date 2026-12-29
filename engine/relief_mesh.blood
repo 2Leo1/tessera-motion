@@ -1,0 +1,81 @@
+namespace tessera.relief
+
+@derive(Copy)
+priv struct Vertex {
+    x: f32
+    y: f32
+    z: f32
+    nx: f32 = 0.0
+    ny: f32 = 0.0
+    nz: f32 = 0.0
+    u: f32
+    v: f32
+}
+
+priv fn write(mut out: [f32], mut at: u64, p: Vertex) {
+    out[at] = p.x
+    out[at+1] = p.y
+    out[at+2] = p.z
+    out[at+3] = p.nx
+    out[at+4] = p.ny
+    out[at+5] = p.nz
+    out[at+6] = p.u
+    out[at+7] = p.v
+    at += 8
+}
+
+priv fn cap(p: Point, z: f32, nz: f32) -> Vertex {
+    let x = p.x.to_f32()/GRID.to_f32()
+    let y = p.y.to_f32()/GRID.to_f32()
+    Vertex { x,y,z,nz,u:0.5*(x+1.0),v:0.5*(y+1.0) }
+}
+
+priv fn faces(a: Point, b: Point, c: Point, h: f32, mut out: [f32], mut at: u64) {
+    write(mut out,mut at,cap(a,h,1.0))
+    write(mut out,mut at,cap(b,h,1.0))
+    write(mut out,mut at,cap(c,h,1.0))
+    write(mut out,mut at,cap(a,-h,-1.0))
+    write(mut out,mut at,cap(c,-h,-1.0))
+    write(mut out,mut at,cap(b,-h,-1.0))
+}
+
+// Directed as the positive-Z boundary, so the outside points toward
+// (dy,-dx). Wall U follows the dominant directed axis, V the thickness.
+priv fn wall(a: Point, b: Point, h: f32, mut out: [f32], mut at: u64) {
+    let dx = (b.x-a.x).to_f64()
+    let dy = (b.y-a.y).to_f64()
+    let length = (dx*dx+dy*dy).sqrt()
+    let nx = (dy/length).to_f32()
+    let ny = (-dx/length).to_f32()
+    let x = a.x.to_f32()/GRID.to_f32()
+    let y = a.y.to_f32()/GRID.to_f32()
+    let bx = b.x.to_f32()/GRID.to_f32()
+    let by = b.y.to_f32()/GRID.to_f32()
+    let horizontal = dx.abs()>=dy.abs()
+    let flip = if (horizontal && dx<0.0) || (!horizontal && dy<0.0) { -0.5f32 } else { 0.5f32 }
+    let u0 = 0.5+flip*(if horizontal { x } else { y })
+    let u1 = 0.5+flip*(if horizontal { bx } else { by })
+    let p = Vertex { x,y,z:h,nx,ny,u:u0,v:0.0 }
+    let q = Vertex { x,y,z:-h,nx,ny,u:u0,v:1.0 }
+    let r = Vertex { x:bx,y:by,z:h,nx,ny,u:u1,v:0.0 }
+    let s = Vertex { x:bx,y:by,z:-h,nx,ny,u:u1,v:1.0 }
+    write(mut out,mut at,p)
+    write(mut out,mut at,q)
+    write(mut out,mut at,r)
+    write(mut out,mut at,r)
+    write(mut out,mut at,q)
+    write(mut out,mut at,s)
+}
+
+priv fn emit(plan: Plan, ids: [u64], depth: f32, mut out: [f32]) {
+    let h = depth*0.5
+    let at = 0u64
+    for i in 0..ids.len()/3 {
+        let k = 3*i
+        if ids[k]==OPEN { continue }
+        faces(plan.nodes[ids[k]],plan.nodes[ids[k+1]],plan.nodes[ids[k+2]],h,mut out,mut at)
+    }
+    for w in plan.walls {
+        if w.a!=OPEN { wall(plan.nodes[w.a],plan.nodes[w.b],h,mut out,mut at) }
+    }
+}

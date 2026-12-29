@@ -1,0 +1,188 @@
+namespace tessera.relief
+
+// A binary grid makes every emitted position and cap UV exactly representable
+// in f32. Determinants of grid coordinates fit exactly in an f64 mantissa.
+priv const GRID: f64 = 8388608.0
+priv const MAX_POINTS: u64 = 8192
+priv const MAX_PARTS: u64 = 4096
+priv const MAX_PAIRS: u64 = 12000000
+priv const MAX_CROSSINGS: u64 = 16384
+priv const MAX_VISITS: u64 = 2500000
+priv const MAX_TRIANGLES: u64 = 100000
+
+@derive(Copy)
+priv struct Point {
+    x: i32
+    y: i32
+}
+
+// Only non-horizontal edges cross an open band of the sweep.
+@derive(Copy)
+priv struct Edge {
+    a: Point
+    b: Point
+}
+
+@derive(Copy)
+priv struct Event {
+    y: i32
+    first: u64 = std.u64.MAX
+    second: u64 = std.u64.MAX
+    x: i32 = 0
+}
+
+// Ties round away from zero so mirrored paths stay mirrored. In particular
+// opposite half-grid coordinates must not introduce a one-row crack.
+priv fn snap(value: f64) -> i32 {
+    let n = (value.abs()+0.5).floor().to_i32_sat()
+    if value<0.0 { -n } else { n }
+}
+
+priv fn point(xyz: [f32], i: u64) -> Point {
+    Point { x:snap(xyz[3*i].to_f64()*GRID), y:snap(xyz[3*i+1].to_f64()*GRID) }
+}
+
+// A straight SVG line sampled at several fractions can acquire a tiny
+// zigzag when each sample rounds to f32. Check its width *before* snapping
+// to the mesh grid. Signed area alone would also reject a genuine bow tie.
+priv fn has_width(xyz: [f32], start: u64, stop: u64) -> bool {
+    let a = 3*start
+    let b = a
+    let c = a
+    let d = a
+    for i in start+1..stop {
+        let k = 3*i
+        if xyz[k]<xyz[a] { a = k }
+        if xyz[k]>xyz[b] { b = k }
+        if xyz[k+1]<xyz[c+1] { c = k }
+        if xyz[k+1]>xyz[d+1] { d = k }
+    }
+    if xyz[d+1]-xyz[c+1]>xyz[b]-xyz[a] {
+        a = c
+        b = d
+    }
+    let x = xyz[a].to_f64()
+    let y = xyz[a+1].to_f64()
+    let dx = xyz[b].to_f64()-x
+    let dy = xyz[b+1].to_f64()-y
+    let tolerance = (dx.abs()+dy.abs())*(0.5/GRID)
+    for i in start..stop {
+        let px = xyz[3*i].to_f64()-x
+        let py = xyz[3*i+1].to_f64()-y
+        if (dx*py-dy*px).abs()>tolerance { return true }
+    }
+    false
+}
+
+priv fn edges_of(xyz: [f32], ends: [u32], mut edges: Vec<Edge>) -> i32 {
+    if xyz.len()%3!=0 { return -1 }
+    let n = xyz.len()/3
+    if n>MAX_POINTS || ends.len()>MAX_PARTS { return -5 }
+    for i in 0..n {
+        let x = xyz[3*i]
+        let y = xyz[3*i+1]
+        if !x.is_finite() || !y.is_finite() || x.abs()>1.0 || y.abs()>1.0 { return -2 }
+    }
+    let start = 0u64
+    for end in ends {
+        let stop = end.to_u64()
+        if stop<=start || stop>n { return -1 }
+        if stop-start>=3 && has_width(xyz,start,stop) {
+            let a = point(xyz,stop-1)
+            for i in start..stop {
+                let b = point(xyz,i)
+                if a.y<b.y { edges.push(Edge { a,b }) }
+                else if b.y<a.y { edges.push(Edge { a:b,b:a }) }
+                a = b
+            }
+        }
+        start = stop
+    }
+    if start==n { 0 } else { -1 }
+}
+
+priv fn cross(e: Edge, p: Point) -> f64 {
+    (e.b.x-e.a.x).to_f64()*(p.y-e.a.y).to_f64() -
+    (e.b.y-e.a.y).to_f64()*(p.x-e.a.x).to_f64()
+}
+
+priv fn opposite(a: f64, b: f64) -> bool {
+    (a<0.0 && b>0.0) || (a>0.0 && b<0.0)
+}
+
+// Split both edges at one shared grid point. A crossing rounded all the way
+// onto an endpoint must not move that endpoint independently of its neighbor.
+priv fn crossing(a: Edge, b: Edge, i: u64, j: u64, mut events: Vec<Event>) -> i32 {
+    if std.num.max(a.a.x,a.b.x)<=std.num.min(b.a.x,b.b.x) ||
+       std.num.max(b.a.x,b.b.x)<=std.num.min(a.a.x,a.b.x) { return 0 }
+    let u = cross(b,a.a)
+    let v = cross(b,a.b)
+    if !opposite(u,v) || !opposite(cross(a,b.a),cross(a,b.b)) { return 0 }
+    let t = u/(u-v)
+    let x = snap(a.a.x.to_f64()+t*(a.b.x-a.a.x).to_f64())
+    let y = snap(a.a.y.to_f64()+t*(a.b.y-a.a.y).to_f64())
+    if (y==a.a.y && x!=a.a.x) || (y==a.b.y && x!=a.b.x) ||
+       (y==b.a.y && x!=b.a.x) || (y==b.b.y && x!=b.b.x) { return -7 }
+    events.push(Event { y,first:i,second:j,x })
+    0
+}
+
+priv fn schedule(edges: [Edge], mut events: Vec<Event>) -> i32 {
+    let budget = MAX_PAIRS
+    for i in 0..edges.len() {
+        let a = edges[i]
+        events.push(Event { y:a.a.y })
+        events.push(Event { y:a.b.y })
+        // Sorted starts let ordinary logos skip nearly all edge pairs.
+        for j in i+1..edges.len() {
+            let b = edges[j]
+            if b.a.y>=a.b.y { break }
+            if budget==0 { return -5 }
+            budget -= 1
+            let code = crossing(a,b,i,j,mut events)
+            if code!=0 { return code }
+            if events.len()>2*(i+1)+MAX_CROSSINGS { return -5 }
+        }
+    }
+    events.sort_by { a,b => a.y.cmp(b.y) }
+    0
+}
+
+/// Extrude normalized XY contours with an even-odd fill. Z in the source is
+/// ignored. Ends are cumulative, exclusive vertex indices. A zero-length
+/// output requests the vertex count. All errors leave the output untouched.
+pub fn extrude(xyz: [f32], ends: [u32], depth: f32, mut out: [f32]) -> i32 {
+    if !depth.is_finite() || depth<0.001 || depth>2.0 { return -3 }
+    let edges: Vec<Edge> = []
+    let input = edges_of(xyz,ends,mut edges)
+    if input!=0 { return input }
+    if edges.is_empty() { return -4 }
+    edges.sort_by { a,b => a.a.y.cmp(b.a.y) }
+    let events = Vec.with_capacity<Event>(edges.len()*2)
+    let cuts = schedule(edges,mut events)
+    if cuts!=0 { return cuts }
+    let plan = Plan {}
+    let code = sweep(edges,events,mut plan)
+    if code!=0 { return code }
+    let n = vertex_count(plan)
+    if n==0 { return -4 }
+    if n>3*MAX_TRIANGLES { return -5 }
+    for i in 0..plan.tiles.len() {
+        let t = plan.tiles[i]
+        plan.walls.push(Wall { a:t.bl,b:t.tl,edge:t.left })
+        plan.walls.push(Wall { a:t.tr,b:t.br,edge:t.right })
+    }
+    let cap = cap_indices(plan)
+    let removed = simplify(plan.nodes,mut plan.walls,mut cap.ids,mut cap.adj)
+    n -= 12*removed
+    if !out.is_empty() && out.len()<8*n { return -6 }
+    improve(plan.nodes,mut cap.ids,mut cap.adj)
+    if !stable(plan.nodes,cap.ids) { return -7 }
+    if !out.is_empty() { emit(plan,cap.ids,depth,mut out) }
+    n.to_i32()
+}
+
+@export("tm_relief")
+pub fn relief_api(xyz: [f32], ends: [u32], depth: f32, mut out: [f32]) -> i32 {
+    extrude(xyz,ends,depth,mut out)
+}

@@ -1,0 +1,106 @@
+namespace tessera.relief
+
+// A sweep level at one side of a shape inserts an artificial vertex on
+// the opposite wall. Remove it only when the two wall segments belong to
+// the same original edge and exactly one incident triangle disappears.
+// Always keep source corners, crossings and multiple boundary contacts.
+priv const JUNCTION: u64 = std.u64.MAX-1
+
+priv fn add_wall(mut map: [u64], node: u64, wall: u64) {
+    if map[node]==OPEN { map[node] = wall }
+    else { map[node] = JUNCTION }
+}
+
+priv fn cost(points: [Point], ids: [u64], chain: [u64], head: u64, target: u64,
+             mut budget: u64) -> f64 {
+    let k = head
+    let drop = 0u64
+    let worst = 0.0f64
+    while k!=OPEN {
+        if budget==0 { return std.f64.INFINITY }
+        budget -= 1
+        if ids[k]!=OPEN {
+            let b = ids[next_edge(k)]
+            let c = ids[next_edge(next_edge(k))]
+            if target==b || target==c { drop += 1 }
+            else {
+                let score = penalty(points[target],points[b],points[c])
+                if !score.is_finite() { return std.f64.INFINITY }
+                worst = worst.max(score)
+            }
+        }
+        k = chain[k]
+    }
+    if drop==1 { worst } else { std.f64.INFINITY }
+}
+
+priv fn collapse(mut ids: [u64], mut adj: [u64], mut chain: [u64], mut heads: [u64],
+                 p: u64, target: u64) {
+    let k = heads[p]
+    while k!=OPEN {
+        let next = chain[k]
+        if ids[k]!=OPEN {
+            let j = next_edge(k)
+            let l = next_edge(j)
+            if ids[j]==target || ids[l]==target {
+                // Rejoin the two remaining half-edges of the removed
+                // triangle. The collapsed edge was on the outer boundary.
+                let a = adj[j]
+                let b = if ids[j]==target { adj[l] } else { adj[k] }
+                if a!=OPEN { pair(mut adj,a,b) }
+                else if b!=OPEN { adj[b] = OPEN }
+                ids[k] = OPEN
+                ids[j] = OPEN
+                ids[l] = OPEN
+                adj[k] = OPEN
+                adj[j] = OPEN
+                adj[l] = OPEN
+            } else {
+                ids[k] = target
+                chain[k] = heads[target]
+                heads[target] = k
+            }
+        }
+        k = next
+    }
+    heads[p] = OPEN
+}
+
+priv fn simplify(points: [Point], mut walls: [Wall], mut ids: [u64], mut adj: [u64]) -> u64 {
+    let incoming = Vec.filled<u64>(points.len(),OPEN)
+    let outgoing = Vec.filled<u64>(points.len(),OPEN)
+    let heads = Vec.filled<u64>(points.len(),OPEN)
+    let chain = Vec.with_capacity<u64>(ids.len())
+    for i in 0..walls.len() {
+        add_wall(mut outgoing,walls[i].a,i)
+        add_wall(mut incoming,walls[i].b,i)
+    }
+    for i in 0..ids.len() {
+        let p = ids[i]
+        chain.push(heads[p])
+        heads[p] = i
+    }
+    let removed = 0u64
+    // A heavily subdivided boundary can concentrate many faces at one
+    // corner. A partial simplification is still a valid, watertight mesh.
+    let budget = 1000000u64
+    for p in 0..points.len() {
+        if budget==0 { break }
+        let i = incoming[p]
+        let j = outgoing[p]
+        if i>=JUNCTION || j>=JUNCTION { continue }
+        if walls[i].edge==OPEN || walls[i].edge!=walls[j].edge { continue }
+        let a = walls[i].a
+        let b = walls[j].b
+        let left = cost(points,ids,chain,heads[p],a,mut budget)
+        let right = cost(points,ids,chain,heads[p],b,mut budget)
+        if !left.is_finite() && !right.is_finite() { continue }
+        let target = if left<=right { a } else { b }
+        collapse(mut ids,mut adj,mut chain,mut heads,p,target)
+        walls[i].b = b
+        walls[j].a = OPEN
+        if incoming[b]==j { incoming[b] = i }
+        removed += 1
+    }
+    removed
+}

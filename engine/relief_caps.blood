@@ -1,0 +1,122 @@
+namespace tessera.relief
+
+// Face corners form directed edges. Opposite half-edges refer to one
+// another by slot. Exposed contour edges keep the sentinel forever.
+priv const OPEN: u64 = std.u64.MAX
+
+priv fn pair(mut adj: [u64], i: u64, j: u64) {
+    adj[i] = j
+    if j!=OPEN { adj[j] = i }
+}
+
+priv fn length2(a: Point, b: Point) -> f64 {
+    let x = (a.x-b.x).to_f64()
+    let y = (a.y-b.y).to_f64()
+    x*x+y*y
+}
+
+// Shape penalty is independent of scale. A flipped or degenerate face
+// can never improve an existing diagonal, including across reflex corners.
+priv fn penalty(a: Point, b: Point, c: Point) -> f64 {
+    let area = cross(Edge { a,b },c)
+    if area<=0.0 { return std.f64.INFINITY }
+    (length2(a,b)+length2(b,c)+length2(c,a))/area
+}
+
+priv fn next_edge(i: u64) -> u64 { if i%3==2 { i-2 } else { i+1 } }
+
+// Remove slivers left by closely spaced sweep levels. Change only interior
+// diagonals of convex quadrilaterals, and strictly lower the pair's worst
+// shape penalty. The silhouette, shared cuts and triangle count stay fixed.
+priv fn improve(points: [Point], mut ids: [u64], mut adj: [u64]) {
+    for pass in 0..4u64 {
+        let changed = false
+        for e in 0..ids.len() {
+            let f = adj[e]
+            if f==OPEN || e>f { continue }
+            let e1 = next_edge(e)
+            let e2 = next_edge(e1)
+            let f1 = next_edge(f)
+            let f2 = next_edge(f1)
+            let a = ids[e]
+            let b = ids[f]
+            let c = ids[e2]
+            let d = ids[f2]
+            let old = penalty(points[a],points[b],points[c]).max(penalty(points[b],points[a],points[d]))
+            if old<8.0 { continue }
+            let limit = old*0.98
+            if penalty(points[c],points[d],points[b])>=limit ||
+               penalty(points[d],points[c],points[a])>=limit { continue }
+            // ABC and BAD become CDB and DCA. The four exterior edges
+            // keep their previous neighbors, each in its new slot.
+            let bc = adj[e1]
+            let ca = adj[e2]
+            let ad = adj[f1]
+            let db = adj[f2]
+            ids[e] = c
+            ids[e1] = d
+            ids[e2] = b
+            ids[f] = d
+            ids[f1] = c
+            ids[f2] = a
+            pair(mut adj,e1,db)
+            pair(mut adj,e2,bc)
+            pair(mut adj,f1,ca)
+            pair(mut adj,f2,ad)
+            changed = true
+        }
+        if !changed { break }
+    }
+}
+
+// Keep the same angular precision floor as Tessera's OBJ reader. An
+// ambiguous sliver must fail the whole query rather than lose a cap face
+// when the mesh is saved and reopened.
+priv fn stable(points: [Point], ids: [u64]) -> bool {
+    for i in 0..ids.len()/3 {
+        let k = 3*i
+        if ids[k]==OPEN { continue }
+        if penalty(points[ids[k]],points[ids[k+1]],points[ids[k+2]])>=1.0e13 { return false }
+    }
+    true
+}
+
+priv struct Cap {
+    ids: Vec<u64>
+    adj: Vec<u64>
+}
+
+priv fn cap_indices(plan: Plan) -> Cap {
+    let n = 0u64
+    for t in plan.tiles { n += (t.tr-t.tl)+(t.br-t.bl) }
+    let ids = Vec.with_capacity<u64>(3*n)
+    let adj = Vec.filled<u64>(3*n,OPEN)
+    let seams = Vec.filled<u64>(plan.nodes.len(),OPEN)
+    for t in plan.tiles {
+        let i = t.tl
+        let j = t.bl
+        let previous = OPEN
+        // Zip the two horizontal chains along the shorter diagonal. A
+        // one-node chain becomes a fan without zero-area cap triangles.
+        while i<t.tr || j<t.br {
+            let a = plan.nodes[i]
+            let b = plan.nodes[j]
+            let k = ids.len()
+            let top = j==t.br || (i<t.tr &&
+                (plan.nodes[i+1].x-b.x).to_f64().abs()<=(a.x-plan.nodes[j+1].x).to_f64().abs())
+            let x = if top { i } else { j }
+            let horizontal = if top { k } else { k+1 }
+            // Horizontal segments use consecutive node IDs, so the left
+            // index uniquely identifies their seam. No edge hash or sort.
+            pair(mut adj,horizontal,seams[x])
+            seams[x] = horizontal
+            pair(mut adj,k+2,previous)
+            previous = if top { k+1 } else { k }
+            ids.push(i)
+            ids.push(x+1)
+            ids.push(j)
+            if top { i += 1 } else { j += 1 }
+        }
+    }
+    Cap { ids:move ids,adj:move adj }
+}

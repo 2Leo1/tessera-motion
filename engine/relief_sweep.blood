@@ -1,0 +1,249 @@
+namespace tessera.relief
+
+// A tile is a trapezoid, possibly collapsed to a single point at one end.
+// Its horizontal runs index shared nodes, including *all* intervening cuts.
+// Adjacent tiles therefore share complete triangle edges, even at holes.
+@derive(Copy)
+priv struct Tile {
+    left: u64
+    right: u64
+    tl: u64 = 0
+    tr: u64 = 0
+    bl: u64 = 0
+    br: u64 = 0
+}
+
+@derive(Copy)
+priv struct Wall {
+    edge: u64 = std.u64.MAX
+    a: u64
+    b: u64
+}
+
+priv struct Plan {
+    nodes: Vec<Point> = []
+    tiles: Vec<Tile> = []
+    walls: Vec<Wall> = []
+}
+
+@derive(Copy)
+priv struct Pin {
+    y: i32 = -9000000
+    x: i32 = 0
+}
+
+@derive(Copy)
+priv struct Section {
+    top: i32
+    bottom: i32
+    edge: u64
+}
+
+@derive(Copy)
+priv struct Span {
+    left: Section
+    right: Section
+    tile: u64 = std.u64.MAX
+    continued: bool = false
+}
+
+@derive(Copy)
+priv struct Cut {
+    x: i32
+    tile: u64
+    above: bool
+    right: bool
+}
+
+priv fn row_end(events: [Event], start: u64, mut pins: [Pin]) -> u64 {
+    let end = start
+    let y = events[start].y
+    while end<events.len() && events[end].y==y {
+        let c = events[end]
+        if c.first!=std.u64.MAX {
+            let a = pins[c.first]
+            let b = pins[c.second]
+            // Two different proper crossings on one edge cannot share a
+            // grid row. Reject instead of folding a tiny face inside out.
+            if (a.y==y && a.x!=c.x) || (b.y==y && b.x!=c.x) { return 0 }
+            pins[c.first] = Pin { y,x:c.x }
+            pins[c.second] = Pin { y,x:c.x }
+        }
+        end += 1
+    }
+    end
+}
+
+priv fn x_at(e: Edge, y: i32, pin: Pin) -> i32 {
+    if y==pin.y { return pin.x }
+    if y==e.a.y { return e.a.x }
+    if y==e.b.y { return e.b.x }
+    let dx = (e.b.x-e.a.x).to_f64()*(y-e.a.y).to_f64()
+    snap(e.a.x.to_f64()+dx/(e.b.y-e.a.y).to_f64())
+}
+
+// Crossing the same line twice cancels in even-odd fill. Discard coincident
+// pairs before pairing the remaining boundaries, so no interior walls remain.
+priv fn spans(mut sections: Vec<Section>, mut below: Vec<Span>) -> i32 {
+    sections.sort_by { a,b => (a.top+a.bottom).cmp(b.top+b.bottom) }
+    if sections.len()%2!=0 { return -7 }
+    let i = 0u64
+    let open = false
+    let left = Section { top:0,bottom:0,edge:0 }
+    while i<sections.len() {
+        let right = sections[i]
+        let j = i+1
+        while j<sections.len() && sections[j].top==right.top && sections[j].bottom==right.bottom {
+            j += 1
+        }
+        if j<sections.len() && (right.top>sections[j].top || right.bottom>sections[j].bottom) {
+            return -7
+        }
+        if (j-i)%2==1 {
+            if open { below.push(Span { left,right }) }
+            else { left = right }
+            open = !open
+        }
+        i = j
+    }
+    0
+}
+
+// Avoid a horizontal split when a distant, independent contour changes.
+// Keep all touching junctions so a long side can never hide a short seam.
+priv fn extend(mut above: [Span], mut below: [Span]) {
+    let i = 0u64
+    let j = 0u64
+    while i<above.len() && j<below.len() {
+        let a = above[i]
+        let b = below[j]
+        let x = a.left.bottom
+        let r = a.right.bottom
+        if x<b.left.top {
+            i += 1
+            continue
+        }
+        if x>b.left.top {
+            j += 1
+            continue
+        }
+        if x<r && a.left.edge==b.left.edge && a.right.edge==b.right.edge &&
+           (i==0 || above[i-1].right.bottom<x) && (i+1==above.len() || above[i+1].left.bottom>r) &&
+           (j==0 || below[j-1].right.top<x) && (j+1==below.len() || below[j+1].left.top>r) {
+            above[i].continued = true
+            below[j].tile = a.tile
+        }
+        i += 1
+        j += 1
+    }
+}
+
+priv fn seam(y: i32, mut above: [Span], mut below: [Span], mut row: Vec<Cut>, mut plan: Plan) -> i32 {
+    extend(mut above,mut below)
+    row.clear()
+    for a in above {
+        if a.continued { continue }
+        row.push(Cut { x:a.left.bottom,tile:a.tile,above:true,right:false })
+        row.push(Cut { x:a.right.bottom,tile:a.tile,above:true,right:true })
+    }
+    for i in 0..below.len() {
+        if below[i].tile!=std.u64.MAX { continue }
+        let tile = plan.tiles.len()
+        if (tile+1)*6>MAX_TRIANGLES { return -5 }
+        plan.tiles.push(Tile { left:below[i].left.edge,right:below[i].right.edge })
+        below[i].tile = tile
+        row.push(Cut { x:below[i].left.top,tile,above:false,right:false })
+        row.push(Cut { x:below[i].right.top,tile,above:false,right:true })
+    }
+    row.sort_by { a,b => a.x.cmp(b.x) }
+    let upper = false
+    let lower = false
+    let i = 0u64
+    while i<row.len() {
+        let x = row[i].x
+        let k = plan.nodes.len()
+        plan.nodes.push(Point { x,y })
+        // A horizontal wall exists exactly where the fill changes between
+        // adjacent bands. Use the same nodes as the caps on both sides.
+        if upper!=lower {
+            if (plan.walls.len()+1)*2>MAX_TRIANGLES { return -5 }
+            if lower { plan.walls.push(Wall { a:k-1,b:k }) }
+            else { plan.walls.push(Wall { a:k,b:k-1 }) }
+        }
+        while i<row.len() && row[i].x==x {
+            let c = row[i]
+            if c.above {
+                if c.right { plan.tiles[c.tile].br = k }
+                else { plan.tiles[c.tile].bl = k }
+                upper = !upper
+            } else {
+                if c.right { plan.tiles[c.tile].tr = k }
+                else { plan.tiles[c.tile].tl = k }
+                lower = !lower
+            }
+            i += 1
+        }
+    }
+    0
+}
+
+priv fn sweep(edges: [Edge], events: [Event], mut plan: Plan) -> i32 {
+    let active = Vec.filled<u64>(edges.len(),0)
+    let top = Vec.filled<Pin>(edges.len(),Pin {})
+    let bottom = Vec.filled<Pin>(edges.len(),Pin {})
+    let sections: Vec<Section> = []
+    let row: Vec<Cut> = []
+    let above: Vec<Span> = []
+    let below: Vec<Span> = []
+    let read = 0u64
+    let count = 0u64
+    let visits = 0u64
+    let i = 0u64
+    let next = row_end(events,0,mut top)
+    if next==0 { return -7 }
+    while i<events.len() {
+        let y = events[i].y
+        below.clear()
+        if next==events.len() { return seam(y,mut above,mut below,mut row,mut plan) }
+        let last = row_end(events,next,mut bottom)
+        if last==0 { return -7 }
+        let y1 = events[next].y
+        while read<edges.len() && edges[read].a.y<=y {
+            active[count] = read
+            count += 1
+            read += 1
+        }
+        visits += count
+        if visits>MAX_VISITS { return -5 }
+        sections.clear()
+        let live = 0u64
+        for j in 0..count {
+            let k = active[j]
+            let e = edges[k]
+            if e.b.y<=y { continue }
+            active[live] = k
+            live += 1
+            sections.push(Section { top:x_at(e,y,top[k]),bottom:x_at(e,y1,bottom[k]),edge:k })
+        }
+        count = live
+        let code = spans(mut sections,mut below)
+        if code!=0 { return code }
+        let status = seam(y,mut above,mut below,mut row,mut plan)
+        if status!=0 { return status }
+        std.mem.swap(mut above,mut below)
+        std.mem.swap(mut top,mut bottom)
+        i = next
+        next = last
+    }
+    0
+}
+
+priv fn vertex_count(plan: Plan) -> u64 {
+    let quads = plan.walls.len()
+    for t in plan.tiles {
+        // Each horizontal interval gives one triangle on each cap. The
+        // two sloping (or vertical) sides each add a single quad.
+        quads += 2+(t.tr-t.tl)+(t.br-t.bl)
+    }
+    quads*6
+}
