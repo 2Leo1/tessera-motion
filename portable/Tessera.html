@@ -987,6 +987,18 @@ dialog.wide.ipad-dialog{
   padding:13px 17px 0;
 }
 .ipad-dialog [hidden]{display:none!important}
+.ipad-dialog .heading h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ipad-restore{margin-left:auto;color:var(--amber);font-size:12px}
+#ink-reopen{gap:7px;padding:0;min-height:32px}
+#ink-reopen canvas{width:34px;height:34px;border-radius:5px;margin-right:5px}
+#status:not(.visible) #ink-reopen{display:none}
+@media(max-width:425px){
+  .ipad-dialog .heading h2{font-size:14px}
+  #ipad-restore{padding:0 3px;gap:4px}
+}
+@media(max-width:359px){
+  #ipad-restore svg{display:none}
+}
 .ipad-tools,.ipad-footer,.ipad-colours,.ipad-transport,.ipad-list,.ipad-actions,.ipad-studies>div,#ipad-strip{
   display:flex;align-items:center;min-width:0;gap:6px
 }
@@ -6519,12 +6531,47 @@ function changeMode(mode) {
   if(mode!=='handles')hideGrips();
   else if(engine)invalidate();
 }
-function download(name,data,type='application/octet-stream') {
+// Desktop wrappers resolve a blob only after the native save dialog and
+// file write. A cancelled save must leave the edited revision dirty.
+const desktopHost=globalThis.__TesseraDesktop===1;
+let pendingFile=null;
+function downloaded(success){
+  if(!pendingFile)return false;
+  const {url,complete}=pendingFile;
+  pendingFile=null;
+  URL.revokeObjectURL(url);
+  if(success===true){
+    if(complete)complete();
+    else status(L('File saved','Файл сохранён'));
+  }else{
+    const msg=L('File not saved','Файл не сохранён');
+    if(montage.open)film.note(msg);else status(msg);
+  }
+  return true;
+}
+function download(name,data,type='application/octet-stream',complete=null) {
+  if(pendingFile){
+    const msg=L('Finish the open save dialog first.','Сначала заверши сохранение файла.');
+    if(montage.open)film.note(msg);else status(msg);
+    return false;
+  }
   const a=document.createElement('a');
   a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));
   a.download=name.replace(/[\x00-\x1f<>:"/\\|?*]/g,'-');
-  document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  if(desktopHost)pendingFile={url:a.href,complete};
+  document.body.appendChild(a);
+  try{
+    a.click();
+  }catch(err){
+    pendingFile=null;
+    URL.revokeObjectURL(a.href);
+    throw err;
+  }finally{a.remove();}
+  if(!desktopHost){
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    complete?.();
+  }
+  return true;
 }
 // A hotkey does not cause the browser to blur a numeric or text field.
 // Commit it using its ordinary change handler before taking a snapshot.
@@ -6541,12 +6588,16 @@ function finishField(node) {
 }
 function save() {
   commit();
-  download((scene.name||'Untitled')+'.tessera',T.serialize(scene,true),'application/json');
+  const atRevision=rev;
+  const source=scene;
   clearTimeout(saveTimer);
   stash(true);
-  knownClean=rev;
-  updateDirty();
-  status(tr('saved'));
+  download((scene.name||'Untitled')+'.tessera',T.serialize(scene,true),'application/json',()=>{
+    if(source!==scene)return;
+    knownClean=atRevision;
+    updateDirty();
+    status(tr('saved'));
+  });
 }
 
 // Parameter ranges shown by the slider cover the useful part of each domain.
@@ -10930,8 +10981,39 @@ function fitInkKeys(layer,n){
   const fit=v=>1+(v-1)*scale;
   return {pose:fit(layer.pose),keys:layer.keys.map(k=>k.field==='pose'?{...k,value:fit(k.value)}:k)};
 }
-function inkPad(target=null){
+// One closed drawing per open document. Compilation and local edits keep
+// the same scene object, while opening another project creates a fresh one.
+// In particular matching names and layer IDs do not authorize a restore.
+const inkDrafts=new WeakMap();
+const inkRestoreLabel=()=>L('Restore drawing','Вернуть рисунок');
+function inkOrigin(l){
+  if(!l)return '';
+  const timing=k=>k.field==='growth'||k.field==='pose';
+  return JSON.stringify([l.start,l.end,l.color,l.nib,l.pointed,l.match_strokes,l.pose,l.growth,
+    l.hold_cels,l.loop_cels,l.motion,l.keys.filter(timing),l.bindings.filter(timing)]);
+}
+function inkCompatible(l,cels,origin){
+  return !l||(!l.locked&&l.shape==='sketch'&&scene.layers.includes(l)&&
+    l.cels===cels&&inkOrigin(l)===origin);
+}
+function inkDraft(){
+  const d=inkDrafts.get(scene);
+  return d&&inkCompatible(d.target,d.source,d.origin)?d:null;
+}
+function resumeInk(){
+  if(busy||performanceTake||montage.open)return;
+  const d=inkDraft();
+  if(!d){
+    status(L('The original drawing is no longer available.','Исходный рисунок сейчас недоступен.'));
+    return;
+  }
+  closeOrganizer();
+  inkPad(d.target,d);
+}
+function inkPad(target=null,resume=null){
   if(target&&(target.locked||target.shape!=='sketch'))return;
+  const owner=scene,origin=inkOrigin(target);
+  let applied=false;
   const old=target?.cels;
   const hasBackdrop=scene.layers.some(l=>l!==target&&l.enabled&&l.shape!=='camera');
   let reference=false;
@@ -10961,7 +11043,7 @@ function inkPad(target=null){
   const starter=(which,title)=>'<button type="button" data-study="'+which+'"><canvas width="96" height="96"></canvas>'+
     '<span>'+esc(title)+'</span></button>';
   const check=(id,title,val)=>checkField('ipad-'+id,title,val);
-  const title=L('Animate a drawing','Оживить рисунок');
+  const title=resume&&target?L('Drawing','Рисунок')+' · '+(target.name||optionLabel('shapes','sketch')):L('Animate a drawing','Оживить рисунок');
   modal(title,'<div class="ipad-tools">'+
     button('pen',L('Brush','Кисть'),'nib')+button('pull',L('Pull','Потянуть'),'pull')+
     button('erase',L('Eraser','Ластик'),'erase')+'<span class="divider"></span>'+
@@ -10996,7 +11078,7 @@ function inkPad(target=null){
         .filter(k=>target||!['keep','fit'].includes(k)).map(k=>option(k,modes[k],k===(target?'keep':'write'))).join('')+'</select></label>'+
       range('loops',L('Cycles','Повторы'),1,16,1,clamp(Math.round(scene.duration/2.5),1,16))+
       check('match',L('Match by shape','Подбирать по форме'),target?.match_strokes??true)+
-      (!target&&hasBackdrop?check('full',L('Fit entire stage','Весь кадр'),false):'')+
+      (!target&&(hasBackdrop||resume?.full)?check('full',L('Fit entire stage','Весь кадр'),false):'')+
       '<p id="ipad-hint"></p></div>'+
       '<div class="ipad-block ipad-studies"><span>'+L('Try a study','Попробовать этюд')+'</span><div>'+
         starter('wings',L('Wings','Крылья'))+starter('tide',L('Tide','Прилив'))+starter('lace',L('Lace','Кружево'))+
@@ -11004,6 +11086,7 @@ function inkPad(target=null){
     '<div class="ipad-footer"><span id="ipad-info" aria-live="polite"></span><span class="spacer"></span>'+
       '<button data-go="close" type="button" class="soft">'+tr('cancel')+'</button>'+
       button('apply',target?tr('ok'):L('Add layer','Добавить слой'),'','primary')+'</div>',true,()=>{
+      if(!applied&&scene===owner)rememberPad();
       stopped=true;stripFit.disconnect();cancelAnimationFrame(raf);document.removeEventListener('keydown',shortcuts,true);
       if(view){
         const gl=view.backend.gl;
@@ -11012,6 +11095,17 @@ function inkPad(target=null){
     });
   dialog.classList.add('ipad-dialog');
   const get=id=>el('ipad-'+id),value=id=>+get(id).value;
+  if(el('ink-reopen')){
+    el('ink-reopen').remove();
+    el('status').classList.remove('visible');
+  }
+  const pending=!resume&&inkDraft();
+  if(pending&&(!target||target===pending.target)){
+    dialog.querySelector('.heading button').insertAdjacentHTML('beforebegin',button('restore',inkRestoreLabel(),'reset'));
+    const b=get('restore');
+    b.title+=' · '+(pending.target?.name||L('New layer','Новый слой'));
+    b.onclick=()=>{if(!gesture&&!past.length&&!future.length)resumeInk();};
+  }
   const draw=get('draw'),strip=get('strip'),mode=get('mode');
   const stripFit=new ResizeObserver(()=>{if(!stopped)reveal(shown());});
   stripFit.observe(strip);
@@ -11025,6 +11119,7 @@ function inkPad(target=null){
   const seconds=Math.max(1e-8,(target?.end||scene.duration)-offset);
   // Local time is retained when travelling from preview to the drawing table.
   let position=clamp((previewTime()-offset)/seconds,0,1);
+  const beforePad=snapshotPad();
   const sceneTime=u=>offset+Math.min(seconds-1e-9,seconds*u);
   const info=(text,error=false)=>{
     get('info').textContent=text;
@@ -11290,6 +11385,37 @@ function inkPad(target=null){
     return {cels:cels.slice(),index,position:preview?.u??position,mode:mode.value,action,colour:get('color').value,match:get('match').checked,
       nib:value('nib'),pointed:value('pointed'),loops:value('loops')};
   }
+  function rememberPad(){
+    // Keep unsaved poses, including a blank sheet after a finished one,
+    // and both undo stacks. The stroke arrays are immutable snapshots.
+    const pad=snapshotPad();
+    pad.index=shown();
+    if(!resume&&!past.length&&!future.length&&
+       ['mode','nib','pointed','colour','match'].every(k=>pad[k]===beforePad[k]))return;
+    const mark=pad.cels[pad.index].strokes.length?pad.cels[pad.index]:
+      pad.cels.find(c=>c.strokes.length)||[...past,...future].reverse().map(s=>s.cels[s.index]).find(c=>c.strokes.length);
+    if(!mark&&!target)return;
+    inkDrafts.set(owner,{target,source:old,origin,pad,past,future,ghost,reference,
+      full:get('full')?.checked,smooth:value('smooth'),radius:value('radius')});
+    status('',6500);
+    const box=el('status');
+    box.innerHTML='<button type="button" id="ink-reopen"><canvas aria-hidden="true" width="72" height="72"></canvas>'+
+      icon('reset',16)+esc(inkRestoreLabel())+'</button>';
+    const thumb=box.querySelector('canvas');
+    thumb.style.background=swatch();
+    if(mark)miniature(thumb,mark,pad.colour);
+    el('ink-reopen').onclick=resumeInk;
+  }
+  function recoverPad(d){
+    past.push(...d.past);future.push(...d.future);
+    ghost=d.ghost;
+    get('smooth').value=d.smooth;
+    get('radius').value=toolRadius=d.radius;
+    if(get('full'))get('full').checked=d.full;
+    applySnapshot(d.pad);
+    if(d.reference&&hasBackdrop)togglePaper(true);
+    get(action).focus({preventScroll:true});
+  }
   function applySnapshot(s){
     cels=s.cels.slice();index=s.index;position=s.position;mode.value=s.mode;action=s.action;
     get('color').value=s.colour;get('match').checked=s.match;
@@ -11298,6 +11424,7 @@ function inkPad(target=null){
     refreshBook();
   }
   function save(before=snapshotPad()){
+    get('restore')?.remove();
     past.push(before);
     if(past.length>64)past.shift();
     future.length=0;
@@ -11567,18 +11694,25 @@ function inkPad(target=null){
     }
   }
   get('apply').onclick=()=>{
-    if(gesture||!complete())return;
+    if(busy||gesture||!complete())return;
     try{
+      if(owner!==scene||!inkCompatible(target,old,origin)){
+        throw new Error(L('The original scene has changed.','Исходная сцена изменилась.'));
+      }
       const data=settings();
       const config=target?T.layer({...target,...data}):T.layer({...data,
         name:L('Ink drawing','Рисунок от руки'),size:paperSize(),
         screen:!!engine.motion.cameras.length});
       if(!target&&scene.layers.length>=1024)throw new Error(L('Layer limit reached','Все 1024 слоя заняты'));
       const run=preview?.run??(target?wasPlaying:mode.value!=='fixed');
+      applied=true;
+      if(inkDrafts.get(scene)?.target===target)inkDrafts.delete(scene);
       dismiss(false);
       edit(()=>{
-        if(target)Object.assign(target,config);
-        else addLayer(config);
+        if(target){
+          Object.assign(target,config);
+          if(sel!==target.id){sel=target.id;clearKey();}
+        }else addLayer(config);
         if(mode.value!=='keep'){
           clearKey();frame=frameFor(config.start);
         }
@@ -11593,7 +11727,7 @@ function inkPad(target=null){
     view=new T.Engine(draw,{layers:[]},{software:engine.kind==='software',preserve:true});
     if(view.kind==='software')view.resize(620,620);
     get('touch').hidden=true;
-    refreshBook();
+    if(resume)recoverPad(resume);else refreshBook();
   }catch(err){info(err.message,true);}
 }
 
@@ -13414,11 +13548,15 @@ class Reel {
   }
   save(){
     const name=(this.doc.name||'Montage')+'.tessera';
-    download(name,T.serialize(this.doc,true),'application/json');
-    this.saved=this.rev;
+    const atRevision=this.rev;
+    const source=this.documentID;
     if(this.documentID===this.draftID||!pref(filmDraft))this.stash();
     else clearTimeout(this.timer);
-    this.top();this.note(tr('saved'));
+    download(name,T.serialize(this.doc,true),'application/json',()=>{
+      if(this.documentID!==source||film!==this)return;
+      this.saved=atRevision;
+      this.top();this.note(tr('saved'));
+    });
   }
 }
 window.addEventListener('pagehide',()=>{if(film?.dirty)film.stash();});
@@ -14544,6 +14682,11 @@ async function boot() {
   // A small console API supports scripts and lets integration tests inspect
   // user-visible editor state without reaching into event handler closures.
   T.studio=Object.freeze({
+    get unsaved(){
+      return !!(dirty||film?.dirty||editingSource?.wasDirty||pendingFile||performanceTake||
+        (dialog.open&&(dialog.classList.contains('ipad-dialog')||dialog.classList.contains('loft-dialog'))));
+    },
+    downloaded,
     get time(){return montage.open?film.pos/film.doc.fps:seconds();},
     get exactTime(){return montage.open?film.pos/film.doc.fps:cursorTime();},
     get frame(){return montage.open?film.pos:frame;},get playing(){return montage.open?film.playing:playing;},

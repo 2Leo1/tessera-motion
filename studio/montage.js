@@ -387,11 +387,15 @@ class Reel {
   }
   save(){
     const name=(this.doc.name||'Montage')+'.tessera';
-    download(name,T.serialize(this.doc,true),'application/json');
-    this.saved=this.rev;
+    const atRevision=this.rev;
+    const source=this.documentID;
     if(this.documentID===this.draftID||!pref(filmDraft))this.stash();
     else clearTimeout(this.timer);
-    this.top();this.note(tr('saved'));
+    download(name,T.serialize(this.doc,true),'application/json',()=>{
+      if(this.documentID!==source||film!==this)return;
+      this.saved=atRevision;
+      this.top();this.note(tr('saved'));
+    });
   }
 }
 window.addEventListener('pagehide',()=>{if(film?.dirty)film.stash();});

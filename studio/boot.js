@@ -328,6 +328,11 @@ async function boot() {
   // A small console API supports scripts and lets integration tests inspect
   // user-visible editor state without reaching into event handler closures.
   T.studio=Object.freeze({
+    get unsaved(){
+      return !!(dirty||film?.dirty||editingSource?.wasDirty||pendingFile||performanceTake||
+        (dialog.open&&(dialog.classList.contains('ipad-dialog')||dialog.classList.contains('loft-dialog'))));
+    },
+    downloaded,
     get time(){return montage.open?film.pos/film.doc.fps:seconds();},
     get exactTime(){return montage.open?film.pos/film.doc.fps:cursorTime();},
     get frame(){return montage.open?film.pos:frame;},get playing(){return montage.open?film.playing:playing;},

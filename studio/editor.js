@@ -370,12 +370,47 @@ function changeMode(mode) {
   if(mode!=='handles')hideGrips();
   else if(engine)invalidate();
 }
-function download(name,data,type='application/octet-stream') {
+// Desktop wrappers resolve a blob only after the native save dialog and
+// file write. A cancelled save must leave the edited revision dirty.
+const desktopHost=globalThis.__TesseraDesktop===1;
+let pendingFile=null;
+function downloaded(success){
+  if(!pendingFile)return false;
+  const {url,complete}=pendingFile;
+  pendingFile=null;
+  URL.revokeObjectURL(url);
+  if(success===true){
+    if(complete)complete();
+    else status(L('File saved','Файл сохранён'));
+  }else{
+    const msg=L('File not saved','Файл не сохранён');
+    if(montage.open)film.note(msg);else status(msg);
+  }
+  return true;
+}
+function download(name,data,type='application/octet-stream',complete=null) {
+  if(pendingFile){
+    const msg=L('Finish the open save dialog first.','Сначала заверши сохранение файла.');
+    if(montage.open)film.note(msg);else status(msg);
+    return false;
+  }
   const a=document.createElement('a');
   a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));
   a.download=name.replace(/[\x00-\x1f<>:"/\\|?*]/g,'-');
-  document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  if(desktopHost)pendingFile={url:a.href,complete};
+  document.body.appendChild(a);
+  try{
+    a.click();
+  }catch(err){
+    pendingFile=null;
+    URL.revokeObjectURL(a.href);
+    throw err;
+  }finally{a.remove();}
+  if(!desktopHost){
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    complete?.();
+  }
+  return true;
 }
 // A hotkey does not cause the browser to blur a numeric or text field.
 // Commit it using its ordinary change handler before taking a snapshot.
@@ -392,10 +427,14 @@ function finishField(node) {
 }
 function save() {
   commit();
-  download((scene.name||'Untitled')+'.tessera',T.serialize(scene,true),'application/json');
+  const atRevision=rev;
+  const source=scene;
   clearTimeout(saveTimer);
   stash(true);
-  knownClean=rev;
-  updateDirty();
-  status(tr('saved'));
+  download((scene.name||'Untitled')+'.tessera',T.serialize(scene,true),'application/json',()=>{
+    if(source!==scene)return;
+    knownClean=atRevision;
+    updateDirty();
+    status(tr('saved'));
+  });
 }
