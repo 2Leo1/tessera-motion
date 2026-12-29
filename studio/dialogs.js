@@ -143,6 +143,31 @@ function editKey(key) {
     }
     return true;
   }
+  function applyKeys(drop=false){
+    // Changing the active property saves it into drafts. Removing a sibling
+    // must apply those changes in the very same undo transaction.
+    if(!drop&&!storeKey())return false;
+    const skip=drop?current:-1;
+    const target=drop?drafts.findIndex((_,i)=>i!==current):current;
+    for(let i=0;i<drafts.length;i++){
+      if(i===skip)continue;
+      const d=drafts[i];
+      if(d.time!==group[i].time && l.keys.some(other=>other!==group[i] && other!==group[skip] &&
+          other.field===d.field && Math.abs(other.time-d.time)<1e-8))
+        throw new Error(tr(d.field)+' · '+L('There is already a key at that time.','В этой точке уже есть ключ.'));
+    }
+    edit(()=>{
+      for(let i=0;i<drafts.length;i++)if(i!==skip){
+        for(const name of names)delete group[i][name];
+        Object.assign(group[i],drafts[i]);
+      }
+      if(drop)removeKey(l,group[current]);
+      l.keys.sort((a,b)=>a.time-b.time);
+      selectedKey=group[target]||null;
+      if(selectedKey)frame=frameFor(selectedKey.time);
+    });
+    return true;
+  }
   form(tr('keyEdit'),
     formRow(tr('field'),dropdown('id="key-prop"',group.map((k,i)=>option(i,tr(k.field),k===key)).join(''),tr('field')))+
     '<canvas id="key-plot" width="640" height="308"></canvas>'+
@@ -150,23 +175,7 @@ function editKey(key) {
       numField('curve-'+k,key[k]??[.25,.1,.25,1][i],i%2?-4:0,i%2?4:1)+'</label>').join('')+'</div>'+
     formRow(tr('keyTime'),numField('key-time',key.time,0,Math.max(scene.duration,key.time)))+
     formRow(tr('keyValue'),numField('key-number',key.value,C.controls[key.field][1],C.controls[key.field][2]))+
-    formRow(tr('ease'),dropdown('id="key-ease"',choices('eases',key.ease),tr('ease'))),()=>{
-      if(!storeKey())return false;
-      for(let i=0;i<drafts.length;i++) {
-        const d=drafts[i];
-        if(d.time!==group[i].time && l.keys.some(other=>other!==group[i] && other.field===d.field && Math.abs(other.time-d.time)<1e-8))
-          throw new Error(tr(d.field)+' · '+L('There is already a key at that time.','В этой точке уже есть ключ.'));
-      }
-      edit(()=>{
-        for(let i=0;i<drafts.length;i++){
-          for(const name of names)delete group[i][name];
-          Object.assign(group[i],drafts[i]);
-        }
-        l.keys.sort((a,b)=>a.time-b.time);
-        selectedKey=group[current];
-        frame=frameFor(selectedKey.time);
-      });
-    },{extras:'<button type="button" class="destructive" id="drop-key">'+tr('remove')+'</button>'});
+    formRow(tr('ease'),dropdown('id="key-ease"',choices('eases',key.ease),tr('ease'))),()=>applyKeys(),{extras:'<button type="button" class="destructive" id="drop-key">'+tr('remove')+'</button>'});
   const names=['x1','y1','x2','y2'];
   let handle=-1;
   let lower=-.25,upper=1.25;
@@ -240,9 +249,7 @@ function editKey(key) {
   el('key-ease').onchange=plot;
   plot();
   el('drop-key').onclick=()=>{
-    const k=group[+el('key-prop').value];
-    edit(()=>removeKey(l,k));
-    dismiss();
+    try{if(applyKeys(true))dismiss();}catch(err){report(err);}
   };
 }
 function bindSignal(index=-1,field='scale') {

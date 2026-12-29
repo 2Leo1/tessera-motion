@@ -384,3 +384,8 @@ dialog.finder{width:min(520px,96vw);padding:16px}
 .track.insertBelow::after{bottom:0}
 .key.dense::before{width:3px;height:9px;transform:none;border:0;border-radius:1px;box-shadow:-3px 0 0 color-mix(in srgb,currentColor 45%,transparent)}
 .key.dense.chosen{z-index:1}
+#inspector .empty{display:grid;align-content:start;gap:8px}
+#inspector .empty h3{margin:0 0 7px;font-size:14px;color:var(--text)}
+#inspector .empty button{justify-content:flex-start;gap:10px;min-height:37px}
+.clip.inset-start .trim.left{left:8px}
+.clip.inset-end .trim.right{right:8px}

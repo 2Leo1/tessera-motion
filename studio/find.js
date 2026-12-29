@@ -70,7 +70,7 @@ function commandSearch() {
   for(const l of [...scene.layers].reverse()){
     add(l.name,tr('layer'),glyph(l),()=>{
       select(l.id,true);
-      $all('.track[data-id]').find(e=>e.dataset.id===l.id)?.querySelector('.label')?.scrollIntoView({block:'nearest'});
+      revealLayer();
       jump(frameFor(l.start));
     },l.id);
   }
@@ -86,6 +86,7 @@ function commandSearch() {
     const score=item=>{
       if(!query)return 0;
       const title=normalize(item.name);
+      if(title===query && item.group===tr('layer'))return -1;
       return title===query||item.titles.includes(query)?0:title.startsWith(query)?1:title.includes(query)?2:item.terms.includes(' '+query+' ')?3:4;
     };
     results=commands.filter(item=>words.every(w=>item.terms.includes(w))).sort((a,b)=>score(a)-score(b)).slice(0,120);

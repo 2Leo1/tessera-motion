@@ -72,6 +72,20 @@ async function test(name){
     doc=await read();
     assert.equal(doc.layers[0].end,8);
     assert.deepEqual(doc.layers[0].keys.map(k=>k.time),[1,3,4,5,8]);
+    step='Shift stretches even when the last key covers the trim point';
+    const covered={...l,keys:[2,4,6].map(time=>({field:'x',value:100*time,time}))};
+    await open({duration:10,fps:30,layers:[covered]});
+    const edge=await q('.key[data-keyindex="2"]').boundingBox();
+    const ruler=await q('#ruler').boundingBox();
+    await p.keyboard.down('Shift');
+    await p.mouse.move(edge.x+edge.width/2,edge.y+edge.height/2);
+    await p.mouse.down();
+    await p.mouse.move(edge.x+edge.width/2-ruler.width*.2,edge.y+edge.height/2,{steps:5});
+    await p.mouse.up();
+    await p.keyboard.up('Shift');
+    const changed=(await read()).layers[0];
+    assert.equal(changed.end,4);
+    assert.deepEqual(changed.keys.map(k=>k.time),[2,3,4]);
     step='auto-scroll order';
     await open({layers:Array.from({length:44},(_,i)=>({id:'i'+i,name:'Layer '+i,x:i*8}))});
     const first=await track('i43').locator('.name').boundingBox();
@@ -82,6 +96,50 @@ async function test(name){
     await p.mouse.up();
     assert.ok((await read()).layers.findIndex(l=>l.id==='i43')<38);
     assert.equal(await q('.lifting,.insertAbove,.insertBelow').count(),0);
+    step='stage selection reveals an offscreen track and clears the old diamond';
+    await open({layers:[
+      {id:'low',shape:'disc',size:200,x:-380},
+      ...Array.from({length:38},(_,i)=>({id:'m'+i,x:450})),
+      {id:'top',shape:'disc',x:200,keys:[{field:'size',time:.5,value:100}]}
+    ]});
+    await p.keyboard.press(']');
+    assert.equal(await q('.chosen').count(),1);
+    const rect=await q('#canvas').boundingBox();
+    await p.mouse.click(rect.x+rect.width*(.5-380/1920),rect.y+rect.height*.5);
+    assert.equal(await q('.chosen').count(),0);
+    assert.equal(await current(),'low');
+    assert.ok((await track('low').boundingBox()).y<810);
+    await p.keyboard.press('Space');
+    assert.ok(await p.evaluate(()=>Tessera.studio.playing&&!document.querySelector('#dialog').open));
+    await p.keyboard.press('Space');
+    await p.keyboard.press('Delete');
+    assert.equal((await read()).layers[0].id,'m0');
+    await p.evaluate(()=>Tessera.studio.undo());
+    assert.equal(await current(),'low');
+    assert.ok((await track('low').boundingBox()).y<810);
+    await q('.key').focus();
+    await p.keyboard.press('Delete');
+    assert.equal((await read()).layers.length,40);
+    assert.ok(!(await read()).layers[39].keys?.length);
+    step='shared drafts survive deletion of a sibling and undo together';
+    const keys=['x','y','rz'].map((field,index)=>({field,time:.285,value:11+index,ease:'bezier',x1:.25,y1:.1,x2:.25,y2:1}));
+    await open({layers:[{name:'Butterfly',id:'fly',keys},{id:'other',name:'Other'}]});
+    await p.keyboard.press('Control+k');
+    await q('#searchBox').fill('Butterfly');
+    await p.keyboard.press('Enter');
+    assert.equal(await current(),'fly');
+    await q('.key').click();
+    await q('#key-number').fill('201');
+    await q('#curve-x1').fill('.61');
+    await q('#key-prop').selectOption('1');
+    await q('#key-number').fill('96');
+    await q('#key-prop').selectOption('2');
+    await q('#drop-key').click();
+    const group=(await read()).layers[0].keys;
+    assert.deepEqual(group.map(k=>[k.field,k.value]),[['x',201],['y',96]]);
+    assert.equal(group[0].x1,.61);
+    await p.evaluate(()=>Tessera.studio.undo());
+    assert.deepEqual((await read()).layers[0].keys,keys);
     step='dense exact keys';
     const stats=await p.evaluate(async()=>{
       const keys=Array.from({length:65536},(_,i)=>({field:'x',time:(i+1)/1000,value:i%540}));

@@ -148,7 +148,9 @@ let lastInspectorId='';
 function inspect() {
   const l=selected();
   if (!l) {
-    panel.innerHTML='<div class="empty"><h3>'+tr('props')+'</h3><p>'+tr('blank')+'</p>'+command('layer','plus')+'</div>';
+    panel.innerHTML='<div class="empty"><h3>'+L('Start with a layer','Начни со слоя')+'</h3>'+
+      command('newType','text')+command('newParticles','spark')+command('new3d','box')+
+      command('layer','plus',L('More layers…','Другие слои…'))+'</div>';
     return;
   }
   const pos=lastInspectorId===l.id ? panel.scrollTop : 0;

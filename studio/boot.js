@@ -208,6 +208,13 @@ document.addEventListener('keydown',e=>{
   }
   if(key==='delete'||key==='backspace'){
     e.preventDefault();
+    const focus=e.target.closest('button.key');
+    if(focus){
+      if(e.repeat)return;
+      select(focus.closest('[data-id]').dataset.id);
+      selectedKey=selected()?.keys[+focus.dataset.keyindex];
+      if(!selectedKey || selected().locked)return;
+    }
     const l=selected();
     if (l&&selectedKey&&l.keys.includes(selectedKey)&&!l.locked) {
       edit(()=>removeKey(l,selectedKey));

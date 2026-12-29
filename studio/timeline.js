@@ -52,7 +52,10 @@ function arrange() {
     const start=Math.min(l.start,scene.duration);
     const end=Math.min(l.end||scene.duration,scene.duration);
     const tip=esc(L('Trim · Shift stretches the keyframes','Подрезать · Shift растягивает ключи'));
-    const clip=end>start ? '<div class="clip" style="left:'+percent(start)+';width:'+percent(end-start)+'">'+
+    const inset=(end-start)*width/scene.duration>46;
+    const left=inset&&l.keys.some(k=>Math.abs(k.time-start)*width/scene.duration<8)?' inset-start':'';
+    const right=inset&&l.keys.some(k=>Math.abs(k.time-end)*width/scene.duration<8)?' inset-end':'';
+    const clip=end>start ? '<div class="clip'+left+right+'" style="left:'+percent(start)+';width:'+percent(end-start)+'">'+
       '<span class="trim left" title="'+tip+'" data-trim="start"></span><span class="trim right" title="'+tip+'" data-trim="end"></span></div>':'';
     const diamonds=keyMarkup(l,width);
     list.push('<div class="track '+(l.id===sel?'active ':'')+(l.enabled?'':'muted')+'" data-id="'+id+'" style="--hue:'+laneHue(l.color)+'">'+
@@ -142,7 +145,18 @@ function timelineDown(e,g) {
   if(name)return reorderBegin(e,g,name);
   const lane=e.target.closest('.lane');
   if(!lane) return false;
-  const row=lane.closest('[data-id]'),k=e.target.closest('.key'),clip=e.target.closest('.clip');
+  const row=lane.closest('[data-id]');
+  let k=e.target.closest('.key'),clip=e.target.closest('.clip'),edge=e.target.dataset.trim;
+  // A key on an in/out point must not eat the Shift+drag gesture.
+  if(row && e.shiftKey){
+    const bar=lane.querySelector('.clip'),box=bar?.getBoundingClientRect();
+    if(box){
+      const a=Math.abs(e.clientX-box.left),b=Math.abs(e.clientX-box.right);
+      if(Math.min(a,b)<=(e.pointerType==='touch'?21:12)){
+        edge=a<b?'start':'end';clip=bar;k=null;
+      }
+    }
+  }
   if(row && row.dataset.id!==sel)select(row.dataset.id);
   const l=selected();
   pause();
@@ -157,14 +171,14 @@ function timelineDown(e,g) {
     for (const handle of $all('.key.chosen'))handle.classList.remove('chosen');
     k.classList.add('chosen');
   } else if (clip && l && !l.locked) {
-    selectedKey=null;
-    g.mode=e.target.dataset.trim || 'moveClip';
+    clearKey();
+    g.mode=edge || 'moveClip';
     g.start=l.start;
     g.end=l.end||scene.duration;
     g.keys=l.keys.map(k=>[k,k.time]);
     g.stretch=e.shiftKey;
   } else {
-    selectedKey=null;
+    clearKey();
     g.mode='scrub';
     jump(frameFor(g.t));
   }
@@ -313,7 +327,7 @@ function reorderBegin(e,g,node){
   const row=node.closest('.track[data-id]'),id=row.dataset.id;
   const l=scene.layers.find(x=>x.id===id);
   if(!l||l.locked||e.button!==0)return false;
-  select(id);
+  select(id);clearKey();
   g.mode='order';g.layer=l;g.row=row;
   g.from=scene.layers.length-1-scene.layers.indexOf(l);
   g.into=g.from;g.mouseY=e.clientY;

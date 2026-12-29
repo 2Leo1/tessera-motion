@@ -121,6 +121,7 @@ function stageDown(e,g) {
   const was=playing;
   pause();
   select(picked.id);
+  revealLayer();
   const l=selected();
   if (l.locked) return false;
   g.mode='drag';g.particle=picked.index;g.held=was;
@@ -219,6 +220,10 @@ matte.addEventListener('pointermove',e=>{if(!gesture)inputPointer(e,false);});
 document.addEventListener('pointerdown',e=>{
   if (e.button===2||dialog.open||busy||gesture||e.target.closest('#popover'))return;
   if (!pop.hidden && !e.target.closest('[data-go]'))closePop();
+  // Pointer capture suppresses the browser's normal focus transfer. Finish
+  // any inspector edit and move shortcuts off the previously focused key.
+  if(matte.contains(e.target))matte.focus({preventScroll:true});
+  else if(e.target.closest('#grab,.track .name,.lane'))sheet.focus({preventScroll:true});
   const g={pointer:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
   g.stage=stageDown(e,g);
   if(!g.stage&&!timelineDown(e,g))return;

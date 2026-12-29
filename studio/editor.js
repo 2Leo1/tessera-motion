@@ -202,7 +202,7 @@ async function restore(s) {
     // Undoing back to the saved revision must replace a newer stale draft.
     if(!dirty)stash(true);
     queueDraft();
-    refresh();
+    refresh();revealLayer();
   } finally { busy=false; }
 }
 async function undo(redo=false) {
@@ -253,7 +253,7 @@ async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
   } finally { busy=false; }
 }
 function select(id,show=false) {
-  if (sel!==id) { commit(); sel=id; selectedKey=null; }
+  if (sel!==id) { commit(); clearKey(); sel=id; }
   if(show && compact()) document.body.classList.add('props');
   inspect();
   for (const t of $all('.track[data-id]')) t.classList.toggle('active',t.dataset.id===sel);

@@ -66,7 +66,7 @@ Object.assign(dictionary,{
   viewPath:'Camera moves|Движение камеры',orbitShot:'Orbit 360°|Облёт на 360°',pushShot:'Push in|Наезд',panShot:'Tracking shot|Проезд',stillShot:'Reset camera|Сброс камеры',
   newFilter:'Filter layers below|Фильтр нижних слоёв', liveInput:'Layers below|Нижние слои', texture:'Add shader image…|Выбрать текстуру…',
   newLetters:'3D lettering|Объёмный текст',letterFallback:'Signal Mono has no glyph for part of this text|В Signal Mono нет некоторых знаков',
-  extrusion:'Extrusion|Толщина',tracking:'Tracking|Интервал',leading:'Leading|Интерлиньяж',
+  extrusion:'Extrusion|Толщина',tracking:'Tracking|Интервал',leading:'Leading|Шаг строк',
   newSvg:'SVG outlines…|Контуры SVG…',traceSvg:'Animate outlines|Оживить контуры',
   newImage:'Image…|Изображение…',newShader:'Shader layer|Шейдер',moreShapes:'All shapes|Все формы',
   reset:'Reset|Сбросить',motionName:'Style|Стиль', newParticles:'Particle field|Поле частиц', new3d:'3D object|Объект 3D',
