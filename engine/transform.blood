@@ -78,7 +78,6 @@ pub fn attach_api(carrier: [f32], mut batch: [f32]) -> u32 { attach(carrier, mut
 
 /// Transform the ray hub too. The full scene stays in the same coordinate
 /// system when a layer inherits the motion of a particle on a different layer.
-@export("tm_pin")
 pub fn pin_batch(parent: [f32], mut values: [f32], mut dst: [f32]) -> u32 {
     if values.len() < WIDTH || attach(parent, mut dst) == 0 { return 0 }
     let x = values[P_X]
@@ -88,4 +87,9 @@ pub fn pin_batch(parent: [f32], mut values: [f32], mut dst: [f32]) -> u32 {
     values[P_Y] = parent[4]*x + parent[5]*y + parent[6]*z + parent[7]
     values[P_Z] = parent[8]*x + parent[9]*y + parent[10]*z + parent[11]
     1
+}
+
+@export("tm_pin")
+pub fn pin_batch_api(parent: [f32], mut values: [f32], mut dst: [f32]) -> u32 {
+    pin_batch(parent, mut values, mut dst)
 }

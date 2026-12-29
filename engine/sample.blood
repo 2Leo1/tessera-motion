@@ -120,7 +120,6 @@ pub fn sample(p: [f32], path: [f32], mut dst: [f32]) -> u32 {
 }
 
 /// Evaluate just one carrier, preserving orientation even at zero scale.
-@export("tm_carrier")
 pub fn carrier(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
     batch(p, path, pin, true, mut dst)
 }
@@ -128,4 +127,9 @@ pub fn carrier(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
 @export("tm_sample")
 pub fn sample_api(params: [f32], path: [f32], mut dst: [f32]) -> u32 {
     sample(params, path, mut dst)
+}
+
+@export("tm_carrier")
+pub fn carrier_api(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
+    carrier(p, path, pin, mut dst)
 }

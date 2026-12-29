@@ -144,3 +144,22 @@ test "guides are continuous even for sub-instance changes in phase" {
     let empty: Vec<f32> = []
     assert same(path_at(empty, 0.1), a)
 }
+
+test "project seeds reproduce stable 24-bit values across backends" {
+    assert random(0, 0) * 16777216.0 == 4738866.0
+    assert random(7, 6) * 16777216.0 == 1123285.0
+    assert random(std.u32.MAX, std.u32.MAX) * 16777216.0 == 16393734.0
+}
+
+test "a fourth Hopf ring grows from connected arcs in mid-transition" {
+    let path: Vec<f32> = []
+    let a = sample(22, 0, 128, 3.5, path)
+    for i in 1..128u32 {
+        let b = sample(22, i, 128, 3.5, path)
+        let x = a.x - b.x
+        let y = a.y - b.y
+        let z = a.z - b.z
+        assert x*x + y*y + z*z < 0.04
+        a = b
+    }
+}

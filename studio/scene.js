@@ -1,0 +1,211 @@
+// Scene interchange. A project is inert data, even when it contains shader text.
+// Only known properties enter the normalized model. Keep drafts small on disk.
+(function (T) {
+  'use strict';
+  const C = T.catalog;
+  const numeric = Object.keys(C.controls), selectors = Object.keys(C.selectors);
+  const fields = [...numeric, ...selectors, ...C.tail];
+  const P = Object.freeze(Object.fromEntries(fields.map((f, i) => [f, i])));
+  const layerDefaults = Object.freeze({...C.defaults,
+    ...Object.fromEntries(numeric.map(k => [k, C.controls[k][0]]))});
+  const projectDefaults = Object.freeze({
+    version: 1, name: 'Untitled', width: 1920, height: 1080, duration: 6, fps: 60, bpm: 120,
+    background: '#0b0c10', projection: 'perspective',
+    bloom: 0, fringe: 0, grain: 0, vignette: 0, mirror: 0, transparent: false
+  });
+  const integer = new Set(['count','skip','echoes']);
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const adjust = (k, x) => {
+    const [def, a, b] = C.controls[k];
+    if (!Number.isFinite(x)) return def;
+    return clamp(integer.has(k) ? Math.round(x) : x, a, b);
+  };
+  class SceneError extends Error {
+    constructor(path, reason) {
+      super(path + ' · ' + reason);
+      this.name = 'SceneError';
+      this.path = path;
+      this.reason = reason;
+    }
+  }
+  function check(ok, path, reason = 'invalid value') {
+    if (!ok) throw new SceneError(path, reason);
+  }
+  function number(n, path, min, max, whole = false) {
+    check(Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n)),
+          path, (whole ? 'integer ' : '') + min + '…' + max);
+    return n;
+  }
+  function word(s, path, size = 512) {
+    check(typeof s === 'string' && s.length <= size, path, 'text up to ' + size + ' characters');
+    return s;
+  }
+  function color(s, path) {
+    check(typeof s === 'string' && /^#[\da-f]{6}$/i.test(s), path, '#RRGGBB');
+    return s.toLowerCase();
+  }
+  function list(v, path, max) {
+    check(Array.isArray(v) && v.length <= max, path, 'array ≤ ' + max);
+    return v;
+  }
+  function record(v, path) {
+    check(v && typeof v === 'object' && !Array.isArray(v), path, 'object required');
+    return v;
+  }
+  function pick(v, path, choices) {
+    check(choices.includes(v), path, choices.join(' / '));
+    return v;
+  }
+  const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
+  function put(o, base, path) {
+    const a = {};
+    for (const k in base) {
+      const v = own(o,k) ? o[k] : base[k];
+      check(typeof v === typeof base[k], path + k, 'expected ' + typeof base[k]);
+      a[k] = v;
+    }
+    return a;
+  }
+  function control(v, path, k) {
+    const d = C.controls[k];
+    return number(v, path, d[1], d[2], integer.has(k));
+  }
+  function layer(data = {}, path = '') {
+    const a = put(record(data, path), layerDefaults, path);
+    for (const k of numeric) control(a[k], path + k, k);
+    for (const k of selectors) pick(a[k], path + k, C[C.selectors[k]]);
+    for (const k of ['name','id','font','shader','parent','asset']) word(a[k], path+k);
+    word(a.text,path+'text',16384);
+    word(a.source,path+'source',262144);
+    for (const k of ['color','end_color']) a[k] = color(a[k],path+k);
+    number(a.seed,path+'seed',0,4294967295,true);
+    number(a.pin,path+'pin',0,4294967295,true);
+    number(a.start,path+'start',0,1e9);
+    number(a.end,path+'end',0,1e9);
+    check(!a.end || a.end > a.start, path+'end', 'must be after start');
+    const points = list(a.path, path+'path', 65536 * 3);
+    check(points.length%3 === 0, path+'path', 'XYZ triples');
+    a.path = points.map(n => number(n, path+'path', -1e6, 1e6));
+    a.keys = list(a.keys, path+'keys', 262144).map((obj,i) => {
+      const p = path+'keys['+i+'].';
+      const {field,time,value,ease='smooth'} = record(obj,p);
+      pick(field,p+'field',numeric);
+      return {field, time:number(time,p+'time',0,1e9), value:control(value,p+'value',field),
+              ease:pick(ease,p+'ease',C.eases)};
+    });
+    a.bindings = list(a.bindings, path+'bindings', 1024).map((obj,i) => {
+      const p = path+'bindings['+i+'].';
+      const {field, source, amount=1, rate=1, phase=0} = record(obj,p);
+      return {field:pick(field,p+'field',numeric), source:pick(source,p+'source',C.signals),
+        amount:number(amount,p+'amount',-1e6,1e6), rate:number(rate,p+'rate',-1e6,1e6),
+        phase:number(phase,p+'phase',-1e6,1e6)};
+    });
+    return a;
+  }
+  function graph(layers) {
+    const byId = new Map();
+    layers.forEach((l,i) => {
+      if (!l.id) return;
+      check(!byId.has(l.id), 'layers['+i+'].id', 'duplicate ' + l.id);
+      byId.set(l.id,l);
+    });
+    const checked = new Set();
+    for (const layer of layers) {
+      const path = new Set();
+      for (let l = layer; l && l.parent && !checked.has(l); l = byId.get(l.parent)) {
+        check(!path.has(l), 'parent', 'cycle at ' + l.name);
+        check(byId.has(l.parent), 'parent', 'missing ' + l.parent);
+        path.add(l);
+      }
+      for (const l of path) checked.add(l);
+    }
+    return byId;
+  }
+  function project(raw) {
+    const q = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const d = put(record(q,'project'),projectDefaults,'');
+    check(d.version === 1,'version','supported version 1');
+    word(d.name, 'name');
+    number(d.width,'width',16,8192,true);
+    number(d.height,'height',16,8192,true);
+    check(d.width*d.height <= 33554432,'resolution','up to 32 megapixels');
+    number(d.duration,'duration',0.01,3600);
+    number(d.fps,'fps',1,240,true);
+    number(d.bpm,'bpm',0,999);
+    number(d.bloom,'bloom',0,3);
+    number(d.fringe,'fringe',0,40);
+    number(d.grain,'grain',0,1);
+    number(d.vignette,'vignette',0,2);
+    number(d.mirror,'mirror',0,16,true);
+    d.background = color(d.background, 'background');
+    pick(d.projection,'projection',['perspective','ortho']);
+    d.cues = list(q.cues ?? [],'cues',262144).map((v,i) =>
+      number(v,'cues',i ? q.cues[i-1] : 0,1e9));
+    d.analyzer = list(q.analyzer ?? [],'analyzer',4*60*3600).map(v => number(v,'analyzer',0,1));
+    check(d.analyzer.length%4 === 0, 'analyzer', 'groups of four bands');
+    d.layers = list(q.layers, 'layers', 1024).map((l,i) => layer(l,'layers['+i+'].'));
+    const byId = graph(d.layers);
+    let next = 0;
+    for (const l of d.layers) if (!l.id) {
+      do l.id = 'l' + (++next); while (byId.has(l.id));
+      byId.set(l.id, l);
+    }
+    d.assets = list(q.assets ?? [],'assets',256).map((obj,i) => {
+      const p = 'assets['+i+'].';
+      const {id,kind,name='',data} = record(obj,p);
+      check(word(id,p+'id').length > 0,p+'id');
+      pick(kind,p+'kind',['image','obj']);
+      word(data,p+'data',32000000);
+      if (kind === 'image') check(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data),p+'data','embedded PNG, WebP or JPEG');
+      return {id,kind,name:word(name,p+'name'),data};
+    });
+    const ids = new Map(d.assets.map(a => [a.id,a.kind]));
+    check(ids.size===d.assets.length, 'assets', 'duplicate id');
+    for (const l of d.layers) if (l.shape === 'image' || l.shape === 'mesh') {
+      check(ids.get(l.asset)===(l.shape==='image'?'image':'obj'),l.name,'missing asset ' + l.asset);
+    }
+    return d;
+  }
+  function compact(model, defaults) {
+    const result = {};
+    for (const [k,v] of Object.entries(model)) {
+      if (v !== defaults[k] && !(Array.isArray(v) && v.length===0)) result[k] = v;
+    }
+    return result;
+  }
+  function serialize(model, pretty = false) {
+    const scene = compact(model,projectDefaults);
+    scene.version = 1;
+    scene.layers = model.layers.map(l => compact(l,layerDefaults));
+    return JSON.stringify(scene,null,pretty ? 2 : 0);
+  }
+  // Floats are packed in the same order as engine/catalog.blood.
+  function pack(layer, out) {
+    for (const k of numeric) out[P[k]] = layer[k];
+    for (const k of selectors) out[P[k]] = C[C.selectors[k]].indexOf(layer[k]);
+    out[P.track] = Number(layer.track);
+    out[P.seed] = layer.seed & 0xffffff;
+    const a = parseInt(layer.color.slice(1),16), b = parseInt(layer.end_color.slice(1),16);
+    for (let i=0; i<3; i++) {
+      out[P.red+i] = ((a >> (16-i*8))&255)/255;
+      out[P.red2+i] = ((b >> (16-i*8))&255)/255;
+    }
+  }
+  function tracks(layer) {
+    const out = [], map = new Map();
+    for (const key of layer.keys) {
+      if (!map.has(key.field)) map.set(key.field, []);
+      map.get(key.field).push(key);
+    }
+    for (const [k, group] of map) {
+      out.push(P[k],group.length);
+      for (const key of group.sort((a,b) => a.time-b.time)) {
+        out.push(key.time,key.value,C.eases.indexOf(key.ease));
+      }
+    }
+    for (const b of layer.bindings) out.push(P[b.field],0,C.signals.indexOf(b.source),b.amount,b.rate,b.phase);
+    return new Float64Array(out);
+  }
+  Object.assign(T, {P, WIDTH: fields.length, numeric, layerDefaults, projectDefaults, project, layer,
+    graph, serialize, pack, tracks, clamp, adjust, SceneError});
+})(globalThis.Tessera);

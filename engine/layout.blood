@@ -61,17 +61,19 @@ pub fn at(kind: u32, i: u32, count: u32, turns: f32, seed: u32, path: [f32]) -> 
         11 => heart(u),
         12 => cloud(i, seed),
         14 => trefoil(u),
-        15 | 22 | 27 => winding(kind, i, count, u, t),
+        15 => rose(u, t),
         16 => tunnel(i, count, t),
         17 => mobius(i, u),
         18 => cube(i, count),
         19 => pendulum(v, t),
         20 => shell(i, v, t),
         21 => dna(i, count, t),
+        22 => hopf(i, count, t),
         23 => butterfly(u, t),
         24 => galaxy(i, v, t, seed),
         25 => hilbert(i, count),
         26 => snowflake(i, count),
+        27 => crown(u, t),
         28 => vortex(i, count, t),
         29 => fern(i, seed),
         _ => xyz(0.0, 0.0, 0.0),
@@ -201,24 +203,23 @@ priv fn trefoil(u: f32) -> Point {
         (4.0 * s * s - 3.0) * s * 0.47)
 }
 
-// Curves whose winding number must be integral remain closed while the
-// authored turns track glides through a fractional value. Evaluate only one
-// anchor when stationary at an exact integer.
-priv fn winding(kind: u32, i: u32, n: u32, u: f32, t: f32) -> Point {
-    let lower = t.floor()
-    let a = winding_point(kind, i, n, u, lower)
-    if t == lower { return a }
-    let b = winding_point(kind, i, n, u, lower + 1.0)
-    let w = blend(t - lower)
+// Keep closed curves intact as turns animates between two winding numbers.
+// The common case of stationary, integer turns needs only a single sample.
+priv fn blend(f: f32) -> f32 { f * f * (3.0 - 2.0 * f) }
+
+priv fn between(a: Point, b: Point, w: f32) -> Point {
     xyz(a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w, a.z + (b.z - a.z) * w)
 }
 
-priv fn blend(f: f32) -> f32 { f * f * (3.0 - 2.0 * f) }
+priv fn rose(u: f32, t: f32) -> Point {
+    let v = t.max(1.0)
+    let k = v.floor()
+    let a = petal(u, k)
+    if k == v { return a }
+    between(a, petal(u, k + 1.0), blend(v - k))
+}
 
-priv fn winding_point(kind: u32, i: u32, n: u32, u: f32, t: f32) -> Point {
-    if kind == 22 { return hopf(i, n, t) }
-    if kind == 27 { return crown(u, t) }
-    let k = std.f32.max(t, 1.0)
+priv fn petal(u: f32, k: f32) -> Point {
     // An odd rose completes its traversal in half a turn.
     let a = if k.to_u32() % 2 == 0 { u } else { 0.5 * u }
     ring(a, std.f32.cos(std.f32.TAU * k * a), 0.0)
@@ -259,11 +260,37 @@ priv fn shell(i: u32, v: f32, t: f32) -> Point {
     ring((v - 1.0) * t, r * (0.62 + 0.38 * c), r * s * 0.38 + 0.40 * (1.0 - v))
 }
 
-priv fn hopf(i: u32, n: u32, t: f32) -> Point {
-    let m = std.num.min(std.num.max(1u32, n / 4), std.num.max(2u32, t.to_u32()))
+// As a new ring unfolds, join its arcs continuously. Interpolating angles
+// on the torus keeps each point on the surface throughout the transition.
+priv fn fiber(i: u32, n: u32, m: u32, width: f32) -> (f32, f32) {
     let (id, k, count) = partition(i, n, m)
-    let (a, b) = std.f32.sin_cos(std.f32.TAU * id.to_f32() / m.to_f32())
-    let (s, c) = std.f32.sin_cos(std.f32.TAU * k.to_f32() / count.to_f32())
+    let phase = k.to_f32() / count.to_f32()
+    let order = id.to_f32()
+    let tilt = if phase > 1.0 - width {
+        order + blend((phase - 1.0 + width) / width)
+    } else { order }
+    (tilt / m.to_f32(), order + phase)
+}
+
+priv fn hopf(i: u32, n: u32, t: f32) -> Point {
+    let v = std.f32.min(std.num.max(1u32, n / 4).to_f32(), t.max(2.0))
+    let m = v.floor().to_u32()
+    if v == m.to_f32() {
+        let (id, k, count) = partition(i, n, m)
+        return fiber_point(std.f32.TAU * id.to_f32() / m.to_f32(),
+            std.f32.TAU * k.to_f32() / count.to_f32())
+    }
+    let w = blend(v - m.to_f32())
+    let width = 2.0 * w * (1.0 - w)
+    let (tilt, phase) = fiber(i, n, m, width)
+    let (to, next) = fiber(i, n, m + 1, width)
+    fiber_point(std.f32.TAU * (tilt + (to - tilt) * w),
+        std.f32.TAU * (phase + (next - phase) * w))
+}
+
+priv fn fiber_point(tilt: f32, phase: f32) -> Point {
+    let (a, b) = std.f32.sin_cos(tilt)
+    let (s, c) = std.f32.sin_cos(phase)
     let r = 0.31 + 0.69 * c
     let h = 0.345 * s
     xyz(b * r - a * h, a * r + b * h, 0.5975575 * s)
@@ -362,7 +389,14 @@ priv fn snowflake(i: u32, n: u32) -> Point {
 }
 
 priv fn crown(u: f32, t: f32) -> Point {
-    let q = std.f32.max(2.0, t)
+    let v = t.max(2.0)
+    let k = v.floor()
+    let a = knot(u, k)
+    if k == v { return a }
+    between(a, knot(u, k + 1.0), blend(v - k))
+}
+
+priv fn knot(u: f32, q: f32) -> Point {
     let (s, c) = std.f32.sin_cos(std.f32.TAU * q * u)
     ring((q - 1.0) * u, 0.70 + 0.30 * c, 0.30 * s)
 }
