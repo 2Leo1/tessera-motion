@@ -1,6 +1,14 @@
 # Native builds
 
-The portable Studio runs in a browser. The separate Tessera command-line renderer can draw procedural scenes without a browser, a graphics card or an installed Blood SDK. Use Studio when a scene depends on GPU-only features such as GLSL.
+Download a [release package](../README.md#get-started) and extract the entire folder. Each platform package includes a desktop window, the portable editor, a command-line renderer, examples and the C and Python interfaces. The command-line renderer draws procedural scenes without a browser, a graphics card or an installed Blood SDK. Use Studio when a scene depends on GPU-only features such as GLSL.
+
+## Open Studio
+
+- [Windows x64](../desktop/windows/README.md) runs `TesseraStudio.exe` with the WebView2 Runtime.
+- [macOS on Apple silicon](../desktop/macos/README.md) runs `Tessera Studio.app` with the system WebKit.
+- [Linux](../desktop/linux/README.md) runs `./tessera-studio` with GTK 3 and WebKitGTK 4.1. On systems with restricted user namespaces, the launcher may offer to open the local editor in your browser.
+
+The HTML editor in each package opens directly as a file. You can use it even if your system blocks an unsigned app. The Mac app has an ad hoc signature and no notarization. Windows builds have no publisher certificate.
 
 ## Choose a command-line build
 
@@ -13,19 +21,20 @@ The portable Studio runs in a browser. The separate Tessera command-line rendere
 
 Both Linux builds use [DT_RELR relocations](https://github.com/bminor/glibc/blob/glibc-2.36/NEWS#L8-L16). On older glibc systems, build from source on the target distribution. On Windows, a missing `VCRUNTIME140.dll` can be resolved with the official [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). Blood links [the dynamic C runtime](https://github.com/anomalyco/blood/blob/v0.0.26/compiler/drive_core/link_policy.blood#L1678-L1713) and classifies [Windows support as experimental](https://github.com/anomalyco/blood/blob/v0.0.26/docs/windows-bootstrap.md). The Mac CLI has an ad hoc linker signature. These developer builds have no notarization or organizational certificate.
 
-On Linux or macOS, extract the inner `.tar.gz` to preserve the execute bit. An example for Linux x64 follows.
+On Linux or macOS, extract the `.tar.gz` to preserve executable permissions. For example, with the Linux x64 release package, run
 
 ```sh
-tar -xzf tessera-linux-x86_64.tar.gz
-./tessera validate orbit.tessera
-./tessera frame orbit.tessera still.png --time 2.75
+tar -xzf Tessera-0.1.0-linux-x86_64.tar.gz
+cd Tessera
+./tessera validate examples/02-china-blue.tessera
+./tessera frame examples/02-china-blue.tessera still.png --time 2.75
 ```
 
-In PowerShell, use the extracted `tessera.exe` from the Windows artifact.
+In PowerShell, open the extracted `Tessera` folder.
 
 ```powershell
-.\tessera.exe validate orbit.tessera
-.\tessera.exe frame orbit.tessera still.png --time 2.75
+.\tessera.exe validate examples/02-china-blue.tessera
+.\tessera.exe frame examples/02-china-blue.tessera still.png --time 2.75
 ```
 
 Give PNG files and frame sequences an output path. When consuming raw RGB24 on Windows, use a binary pipe such as Python's `subprocess` stream to avoid text conversion by older shells.
@@ -71,3 +80,19 @@ python3 tests/native_artifacts.py artifacts/RUN_ID --all
 Omit `--all` for a single platform. Pass `--commit FULL_SHA` to check the exact revision. The verifier checks the binary format and architecture, every recorded checksum, Unix archive permissions and the same frame rendered at 1.25 seconds on each host. It prints the largest and mean absolute RGB differences and fails if the mean exceeds one 8-bit channel value. No downloaded executable runs during this verification.
 
 For a separate local smoke test of a trusted build, run `python3 tests/native.py build/tessera` or `python tests/native.py build\tessera.exe`. This compares six independently requested frames with the PNG sequence and raw RGB24 stream, validates exact color bytes and tests Unicode paths, bad inputs and overwrite protection.
+## Package a release
+
+Use the [native](../.github/workflows/portable.yml) and [desktop](../.github/workflows/desktop.yml) workflows on the same commit, with all four targets. The desktop jobs build the platform windows against the checked-in editor. An Ubuntu job reporting `SKIP GTK renderer` tested the local fallback dialog and file URI only. Check the job output before describing platform coverage.
+
+After both runs succeed, set `NATIVE_RUN` and `WINDOW_RUN` to their run IDs. Run the following in a clean checkout of that exact commit with Python 3.12 or newer and the GitHub CLI. Use trusted runs only. The manifests verify integrity and matching revisions, they cannot establish authorship.
+
+```sh
+rev=$(git rev-parse HEAD)
+gh run download "$NATIVE_RUN" -D "artifacts/$NATIVE_RUN"
+gh run download "$WINDOW_RUN" -D "artifacts/$WINDOW_RUN"
+python3 tests/native_artifacts.py "artifacts/$NATIVE_RUN" --all --commit "$rev"
+python3 tests/package_release.py "artifacts/$NATIVE_RUN" --desktop "artifacts/$WINDOW_RUN" --commit "$rev"
+python3 tools/package_release.py "artifacts/$NATIVE_RUN" --desktop "artifacts/$WINDOW_RUN" --commit "$rev" --output dist/packages
+```
+
+The package test creates two sets of archives and compares their hashes. The final command writes four platform packages, a portable ZIP, a file inventory and checksums. The [Developer Kit](kit.md) is built separately.
