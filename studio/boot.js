@@ -62,6 +62,7 @@ async function action(key,target) {
     case 'more':return layerOptions(target);
     case 'choose':return select(target.closest('[data-id]').dataset.id,true);
     case 'texture':return chooseFile('texture');
+    case 'decalImage':return chooseFile('decal');
     case 'newSvg':return chooseFile('svg');
     case 'newMesh':return chooseFile('mesh');
     case 'newImage':return chooseFile('image');

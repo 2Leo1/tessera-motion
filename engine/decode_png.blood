@@ -1,0 +1,195 @@
+namespace tessera.bitmap
+
+/// Row-major, top-left RGBA8. Transparent pixels retain their unassociated RGB.
+pub struct Image {
+    pub width: u32
+    pub height: u32
+    pub pixels: Vec<u8>
+}
+
+pub struct Invalid {
+    pub reason: str
+}
+
+priv const SIGNATURE: u64 = 0x89504e470d0a1a0a
+priv const IHDR: u32 = 0x49484452
+priv const IDAT: u32 = 0x49444154
+priv const IEND: u32 = 0x49454e44
+priv const PLTE: u32 = 0x504c5445
+priv const TRNS: u32 = 0x74524e53
+priv const URI: str = "data:image/png;base64,"
+
+priv struct Layout {
+    width: u64
+    height: u64
+    depth: u64
+    mode: u8
+    bits: u64
+    interlace: bool
+    first: u64 = 0
+    parts: u64 = 0
+    compressed: u64 = 0
+    palette: Vec<u8> = []
+    transparent: bool = false
+    red: u16 = 0
+    green: u16 = 0
+    blue: u16 = 0
+}
+
+priv fn header(data: [u8]) -> Layout fails { Invalid } {
+    let width = std.bytes.load_u32_be(data,0).to_u64()
+    let height = std.bytes.load_u32_be(data,4).to_u64()
+    if width == 0 || width > 4096 || height == 0 || height > 4096 {
+        fail Invalid { reason: "PNG dimensions must be 1..4096 pixels per side" }
+    }
+    let depth = data[8].to_u64()
+    let mode = data[9]
+    let channels: u64 = match mode {
+        0 => 1,
+        2 => 3,
+        3 => 1,
+        4 => 2,
+        6 => 4,
+        _ => fail Invalid { reason: "invalid PNG color type" },
+    }
+    let packed = (mode == 0 || mode == 3) && (depth == 1 || depth == 2 || depth == 4)
+    if !packed && depth != 8 && !(mode != 3 && depth == 16) {
+        fail Invalid { reason: "invalid PNG bit depth for this color type" }
+    }
+    if data[10] != 0 || data[11] != 0 || data[12] > 1 {
+        fail Invalid { reason: "unknown PNG compression, filter or interlace method" }
+    }
+    Layout { width, height, depth, mode, bits: depth*channels, interlace: data[12] == 1 }
+}
+
+priv fn palette(mut h: Layout, data: [u8]) fails { Invalid } {
+    let n = data.len()/3
+    if !h.palette.is_empty() || h.parts != 0 || h.transparent || h.mode == 0 || h.mode == 4 {
+        fail Invalid { reason: "unexpected PNG palette" }
+    }
+    if n == 0 || data.len()%3 != 0 || n > 256 || (h.mode == 3 && n > (1u64 << h.depth)) {
+        fail Invalid { reason: "invalid PNG palette size" }
+    }
+    h.palette = Vec.filled<u8>(n*4,255)
+    for i in 0..n {
+        for c in 0..3u64 { h.palette[i*4+c] = data[i*3+c] }
+    }
+}
+
+priv fn transparency(mut h: Layout, data: [u8]) fails { Invalid } {
+    if h.transparent || h.parts != 0 { fail Invalid { reason: "unexpected PNG transparency chunk" } }
+    // Compare the entire original sample before scaling it to 8 bits.
+    let mask = ((1u64 << h.depth)-1).to_u16()
+    if (h.mode == 0 && data.len() == 2) || (h.mode == 2 && data.len() == 6) {
+        h.red = std.bytes.load_u16_be(data,0) & mask
+        if h.mode == 2 {
+            h.green = std.bytes.load_u16_be(data,2) & mask
+            h.blue = std.bytes.load_u16_be(data,4) & mask
+        }
+    } else if h.mode == 3 && data.len() > 0 && data.len() <= h.palette.len()/4 {
+        for i in 0..data.len() { h.palette[i*4+3] = data[i] }
+    } else {
+        fail Invalid { reason: "invalid PNG transparency chunk for this color type" }
+    }
+    h.transparent = true
+}
+
+// Read the envelope without assuming any boundary between zlib blocks and IDAT
+// chunks. No full-size allocation is needed until every chunk has been checked.
+priv fn inspect(data: [u8]) -> Layout fails { Invalid } {
+    if data.len() > 80*1024*1024 { fail Invalid { reason: "PNG exceeds 80 MiB" } }
+    if data.len() < 33 || std.bytes.load_u64_be(data,0) != SIGNATURE {
+        fail Invalid { reason: "invalid PNG signature or truncated header" }
+    }
+    if std.bytes.load_u32_be(data,8) != 13 || std.bytes.load_u32_be(data,12) != IHDR {
+        fail Invalid { reason: "expected a 13-byte PNG header" }
+    }
+    if std.hash.crc32(data[12..29]) != std.bytes.load_u32_be(data,29) {
+        fail Invalid { reason: "invalid PNG header checksum" }
+    }
+    let h = header(data[16..29])?
+    let at = 33u64
+    let ended = false
+    while at+12 <= data.len() {
+        let n = std.bytes.load_u32_be(data,at).to_u64()
+        let tag = std.bytes.load_u32_be(data,at+4)
+        let end = at+8+n
+        if end+4 > data.len() { fail Invalid { reason: "truncated PNG chunk" } }
+        for i in at+4..at+8 {
+            let code = data[i] | 32
+            if code < 97 || code > 122 { fail Invalid { reason: "invalid PNG chunk name" } }
+        }
+        if std.hash.crc32(data[at+4..end]) != std.bytes.load_u32_be(data,end) {
+            fail Invalid { reason: "invalid PNG chunk checksum" }
+        }
+        if tag != IDAT && h.parts > 0 { ended = true }
+        if tag == IDAT {
+            if ended { fail Invalid { reason: "PNG data chunks must be consecutive" } }
+            if h.mode == 3 && h.palette.is_empty() { fail Invalid { reason: "indexed PNG needs a palette" } }
+            if h.parts == 0 { h.first = at }
+            h.parts += 1
+            h.compressed += n
+        } else if tag == PLTE {
+            palette(mut h,data[at+8..end])?
+        } else if tag == TRNS {
+            transparency(mut h,data[at+8..end])?
+        } else if tag == IEND {
+            if n != 0 || end+4 != data.len() { fail Invalid { reason: "invalid or misplaced PNG end chunk" } }
+            if h.compressed == 0 { fail Invalid { reason: "missing PNG pixel data" } }
+            return h
+        } else if tag == IHDR || (tag & 0x20000000) == 0 {
+            fail Invalid { reason: "unexpected critical PNG chunk" }
+        }
+        at = end+4
+    }
+    fail Invalid { reason: "missing PNG end chunk" }
+}
+
+priv fn inflate(data: [u8], expected: u64) -> Vec<u8> fails { Invalid } {
+    // Every DEFLATE match consumes at least a length and a distance bit
+    // and can emit at most 258 bytes. Reject impossible dimensions before
+    // reserving the exact scanline buffer. This avoids growth to twice the
+    // image size when filter bytes push the length just past a power of two.
+    if data.len() < 8 || expected > data.len()*1032 { fail Invalid { reason: "truncated PNG zlib stream" } }
+    let options = std.compress.deflate.Options { max_out: expected }
+    let raw = Vec.with_capacity<u8>(expected)
+    let written = std.compress.deflate.inflate_zlib_into(data,options,mut raw) catch {
+        std.compress.deflate.Error.ChecksumMismatch => fail Invalid { reason: "invalid PNG data checksum" },
+        std.compress.deflate.Error.OutputTooLarge => fail Invalid { reason: "too much PNG scanline data" },
+        _ => fail Invalid { reason: "invalid PNG zlib stream" },
+    }
+    if written != expected { fail Invalid { reason: "incomplete PNG scanlines" } }
+    raw
+}
+
+priv fn streams(data: [u8], h: Layout, expected: u64) -> Vec<u8> fails { Invalid } {
+    let at = h.first
+    if h.parts == 1 { return inflate(data[at+8..at+8+h.compressed],expected)? }
+    let joined = Vec.with_capacity<u8>(h.compressed)
+    for _i in 0..h.parts {
+        let end = at+8+std.bytes.load_u32_be(data,at).to_u64()
+        joined.push_bytes(data[at+8..end])
+        at = end+4
+    }
+    inflate(joined,expected)?
+}
+
+/// Read the default image of a PNG file, including packed samples and Adam7.
+pub fn decode(data: [u8]) -> Image fails { Invalid } {
+    let h = inspect(data)?
+    let raw = streams(data,h,scanline_bytes(h))?
+    let pixels = render(h,move raw)?
+    Image { width: h.width.to_u32(), height: h.height.to_u32(), pixels: move pixels }
+}
+
+/// Decode the embedded data format used by a Tessera project. No file or URL access.
+pub fn from_uri(data: str) -> Image fails { Invalid } {
+    if !data.starts_with(URI) || data.len() <= URI.len() {
+        fail Invalid { reason: "expected a base64 PNG data URI" }
+    }
+    if data.len() > 32000000 { fail Invalid { reason: "PNG data URI exceeds 32,000,000 bytes" } }
+    let bytes = std.enc.base64_decode_vec(data[URI.len()..data.len()],.Standard) catch {
+        std.Malformed { .. } => fail Invalid { reason: "invalid base64 in PNG data URI" },
+    }
+    decode(bytes)?
+}

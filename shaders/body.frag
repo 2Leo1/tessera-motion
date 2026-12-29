@@ -15,6 +15,7 @@ uniform vec4 surface; // size, stroke, bevel, shine
 uniform vec3 exposure; // opacity, emission, bloom
 uniform float density;
 uniform sampler2D picture;
+uniform bool mapped;
 
 #include "materials.glsl"
 
@@ -41,12 +42,15 @@ void main() {
     vec4 c = material(color,worldNormal,normalize(eye),finish,surface.w);
     if (shape <= 2) {
         c.a *= mask();
-    } else if (shape == 18 || shape == 19) {
-        c *= texture(picture,vec2(st.x,1.-st.y));
-    } else if (finish == 4) {
+    } else if (shape != 18 && shape != 19 && finish == 4) {
         vec3 pixels = bary/max(fwidth(bary),vec3(.00001));
         float w = min(pixels.x,min(pixels.y,pixels.z));
         c.a *= clamp(.5 + surface.y*.5*density - w,0.,1.);
+    }
+    if (mapped) {
+        vec4 sampleColor=texture(picture,vec2(st.x,1.-st.y));
+        c.rgb *= sampleColor.rgb / max(.000001, sampleColor.a);
+        c.a *= sampleColor.a;
     }
     float alpha = clamp(c.a*exposure.x,0.,1.);
     if (alpha < .001) discard;

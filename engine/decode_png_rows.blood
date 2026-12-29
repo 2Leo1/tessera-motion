@@ -1,0 +1,222 @@
+namespace tessera.bitmap
+
+@derive(Copy)
+priv struct Pass {
+    x: u64
+    y: u64
+    dx: u64
+    dy: u64
+    width: u64
+    height: u64
+    bytes: u64
+}
+
+// Adam7 grids skip rows and columns. A pass lacking either samples or rows
+// occupies no bytes, even though a present row begins with a filter byte.
+priv fn grid(h: Layout, i: u64) -> Pass {
+    let (x,y,dx,dy): (u64,u64,u64,u64) = match i {
+        0 => (0,0,8,8),
+        1 => (4,0,8,8),
+        2 => (0,4,4,8),
+        3 => (2,0,4,4),
+        4 => (0,2,2,4),
+        5 => (1,0,2,2),
+        6 => (0,1,1,2),
+        _ => (0,0,1,1),
+    }
+    let width = if h.width > x { (h.width-x+dx-1)/dx } else { 0 }
+    let height = if h.height > y && width > 0 { (h.height-y+dy-1)/dy } else { 0 }
+    Pass { x, y, dx, dy, width, height, bytes: (width*h.bits + 7)/8 }
+}
+
+priv fn scanline_bytes(h: Layout) -> u64 {
+    let size = 0u64
+    let start = if h.interlace { 0u64 } else { 7u64 }
+    let end = if h.interlace { 7u64 } else { 8u64 }
+    for i in start..end {
+        let p = grid(h,i)
+        size += (p.bytes+1)*p.height
+    }
+    size
+}
+
+@inline(always)
+priv fn paeth(left: u8, up: u8, corner: u8) -> u8 {
+    // Compare the predictor with the midpoints of the sorted neighbors.
+    // Prefer a side over the corner on ties, preserving Paeth's exact order.
+    let low = std.num.min(left,up)
+    let high = std.num.max(left,up)
+    let threshold = 3*corner.to_i32()-left.to_i32()-up.to_i32()
+    if threshold <= low.to_i32() { high }
+    else if threshold >= high.to_i32() { low }
+    else { corner }
+}
+
+// Sub, Average and Paeth depend only on the matching channel of the
+// previous pixel. Expose those independent lanes to the optimizer for the
+// common three- and four-byte layouts. Calls specialize on a constant filter.
+@inline(always)
+priv fn predictor(filter: u8, left: u8, up: u8, corner: u8) -> u8 {
+    if filter == 1 { left }
+    else if filter == 3 { ((left.to_u16()+up.to_u16())>>1).to_u8() }
+    else { paeth(left,up,corner) }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn lanes(mut data: [u8], begin: u64, end: u64, stride: u64, step: u64, filter: u8) {
+    let a = 0u8
+    let b = 0u8
+    let c = 0u8
+    let d = 0u8
+    let ua = 0u8
+    let ub = 0u8
+    let uc = 0u8
+    let ud = 0u8
+    let j = begin
+    while j < end {
+        let p = if filter == 1 { 0u8 } else { data[j-stride] }
+        let q = if filter == 1 { 0u8 } else { data[j-stride+1] }
+        let r = if filter == 1 { 0u8 } else { data[j-stride+2] }
+        let s = if filter == 1 || step == 3 { 0u8 } else { data[j-stride+3] }
+        a = data[j]+predictor(filter,a,p,ua)
+        b = data[j+1]+predictor(filter,b,q,ub)
+        c = data[j+2]+predictor(filter,c,r,uc)
+        if step == 4 { d = data[j+3]+predictor(filter,d,s,ud) }
+        data[j] = a
+        data[j+1] = b
+        data[j+2] = c
+        if step == 4 { data[j+3] = d }
+        ua = p
+        ub = q
+        uc = r
+        ud = s
+        j += step
+    }
+}
+
+// Byte addition after prediction wraps modulo 256, irrespective of sample
+// depth. Averaging and Paeth's signed distances use wider intermediates.
+@overflow(wrap)
+priv fn unfilter(mut data: [u8], at: u64, n: u64, step: u64, first: bool) fails { Invalid } {
+    let filter = data[at]
+    let begin = at+1
+    let end = begin+n
+    let stride = n+1
+    if filter == 0 || (first && filter == 2) { return }
+    if filter == 1 || (first && filter == 4) {
+        if step == 3 { return lanes(mut data,begin,end,stride,3,1) }
+        if step == 4 { return lanes(mut data,begin,end,stride,4,1) }
+        for j in begin+step..end { data[j] += data[j-step] }
+    } else if filter == 2 {
+        for j in begin..end { data[j] += data[j-stride] }
+    } else if filter == 3 {
+        if step == 3 && !first { return lanes(mut data,begin,end,stride,3,3) }
+        if step == 4 && !first { return lanes(mut data,begin,end,stride,4,3) }
+        for j in begin..end {
+            let up: u16 = if first { 0 } else { data[j-stride].to_u16() }
+            let left: u16 = if j < begin+step { 0 } else { data[j-step].to_u16() }
+            data[j] += ((left+up)>>1).to_u8()
+        }
+    } else if filter == 4 {
+        if step == 3 { return lanes(mut data,begin,end,stride,3,4) }
+        if step == 4 { return lanes(mut data,begin,end,stride,4,4) }
+        for j in begin..begin+step { data[j] += data[j-stride] }
+        for j in begin+step..end {
+            data[j] += paeth(data[j-step],data[j-stride],data[j-stride-step])
+        }
+    } else {
+        fail Invalid { reason: "invalid PNG scanline filter" }
+    }
+}
+
+@inline(always)
+priv fn unpack(row: [u8], x: u64, depth: u64) -> u16 {
+    if depth == 8 { return row[x].to_u16() }
+    if depth == 16 { return std.bytes.load_u16_be(row,x*2) }
+    let bit = x*depth
+    let left = 8-depth-bit%8
+    ((row[bit/8].to_u64() >> left) & ((1u64 << depth)-1)).to_u16()
+}
+
+@inline(always)
+priv fn scaled(value: u16, depth: u64) -> u8 {
+    if depth == 8 { return value.to_u8() }
+    if depth == 16 { return ((value.to_u32()+128)/257).to_u8() }
+    (value.to_u64()*255/((1u64<<depth)-1)).to_u8()
+}
+
+priv fn expand(h: Layout, p: Pass, row: [u8], mut pixels: [u8], first: u64) fails { Invalid } {
+    let d = h.depth
+    let stride = p.dx*4
+    if h.mode == 2 && d == 8 && !h.transparent && stride == 4 {
+        for x in 0..p.width {
+            let i = first+x*4
+            pixels[i] = row[x*3]
+            pixels[i+1] = row[x*3+1]
+            pixels[i+2] = row[x*3+2]
+            pixels[i+3] = 255
+        }
+    } else if h.mode == 3 {
+        for x in 0..p.width {
+            let k = unpack(row,x,d).to_u64()*4
+            if k >= h.palette.len() { fail Invalid { reason: "PNG palette index out of bounds" } }
+            let i = first+x*stride
+            for c in 0..4u64 { pixels[i+c] = h.palette[k+c] }
+        }
+    } else if h.mode == 0 || h.mode == 4 {
+        let channels = if h.mode == 4 { 2u64 } else { 1u64 }
+        for x in 0..p.width {
+            let gray = unpack(row,x*channels,d)
+            let sample = scaled(gray,d)
+            let i = first+x*stride
+            pixels[i] = sample
+            pixels[i+1] = sample
+            pixels[i+2] = sample
+            pixels[i+3] = if h.mode == 4 { scaled(unpack(row,x*2+1,d),d) }
+                else if h.transparent && gray == h.red { 0 } else { 255 }
+        }
+    } else {
+        let channels = if h.mode == 2 { 3u64 } else { 4u64 }
+        for x in 0..p.width {
+            let k = x*channels
+            let i = first+x*stride
+            let r = unpack(row,k,d)
+            let g = unpack(row,k+1,d)
+            let b = unpack(row,k+2,d)
+            pixels[i] = scaled(r,d)
+            pixels[i+1] = scaled(g,d)
+            pixels[i+2] = scaled(b,d)
+            pixels[i+3] = if h.mode == 6 { scaled(unpack(row,k+3,d),d) }
+                else if h.transparent && r == h.red && g == h.green && b == h.blue { 0 } else { 255 }
+        }
+    }
+}
+
+priv fn render(h: Layout, move raw: Vec<u8>) -> Vec<u8> fails { Invalid } {
+    let count = h.width*h.height*4
+    let step = (h.bits+7)/8
+    // The usual RGBA8 case can reuse the zlib output. Do not remove the
+    // filter bytes until every row has finished borrowing its predecessor.
+    if !h.interlace && h.mode == 6 && h.depth == 8 {
+        let n = h.width*4
+        for y in 0..h.height { unfilter(mut raw,y*(n+1),n,4,y == 0)? }
+        for y in 0..h.height { raw.copy_within(y*n,y*(n+1)+1,n) }
+        raw.truncate(count)
+        return raw
+    }
+    let pixels = Vec.filled<u8>(count,0)
+    let start = if h.interlace { 0u64 } else { 7u64 }
+    let end = if h.interlace { 7u64 } else { 8u64 }
+    let at = 0u64
+    for i in start..end {
+        let p = grid(h,i)
+        for k in 0..p.height {
+            unfilter(mut raw,at,p.bytes,step,k == 0)?
+            let first = ((p.y+k*p.dy)*h.width+p.x)*4
+            expand(h,p,raw[at+1..at+1+p.bytes],mut pixels,first)?
+            at += p.bytes+1
+        }
+    }
+    pixels
+}

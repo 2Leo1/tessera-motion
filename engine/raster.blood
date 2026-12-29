@@ -182,6 +182,12 @@ pub fn layer(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity
     if p.len() < tessera.WIDTH || detail > 3 || image.models.is_empty() { return }
     let s = style(p, opacity)
     if s.shape >= 18 { return }
+    let index = prepare_mesh(mut image,s,detail)
+    let texture: Vec<u8> = []
+    draw(image.camera, s, instances, links, image.models[index], texture, mut image.pixels, mut image.depth)
+}
+
+priv fn prepare_mesh(mut image: Image, s: Style, detail: u32) -> u64 {
     let index = s.shape.to_u64() * 4 + detail.to_u64()
     if s.has_geometry && s.shape >= 3 && image.models[index].is_empty() {
         let query: Vec<f32> = []
@@ -190,8 +196,25 @@ pub fn layer(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity
         let _n = tessera.mesh.emit(s.shape, detail, mut model)
         image.models[index] = move model
     }
-    let texture: Vec<u8> = []
-    draw(image.camera, s, instances, links, image.models[index], texture, mut image.pixels, mut image.depth)
+    index
+}
+
+/// Sample an embedded PNG on a sprite, a built-in solid or a custom mesh.
+/// Use fit_sprites on image instances first to honor the source aspect ratio.
+pub fn textured(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity: f32,
+                mesh: [f32], detail: u32, bitmap: tessera.bitmap.Image) {
+    if p.len() < tessera.WIDTH || detail > 3 || mesh.len()%24 != 0 || image.models.is_empty() { return }
+    let s = style(p,opacity)
+    if bitmap.width == 0 || bitmap.height == 0 || bitmap.width > 4096 || bitmap.height > 4096 { return }
+    s.texture_width = bitmap.width.to_u64()
+    s.texture_height = bitmap.height.to_u64()
+    if bitmap.pixels.len() != 4*s.texture_width*s.texture_height { return }
+    if s.shape >= 3 && s.shape <= 17 {
+        let i = prepare_mesh(mut image,s,detail)
+        draw(image.camera,s,instances,links,image.models[i],bitmap.pixels,mut image.pixels,mut image.depth)
+    } else {
+        draw(image.camera,s,instances,links,mesh,bitmap.pixels,mut image.pixels,mut image.depth)
+    }
 }
 
 /// Portable fallback. Supply opaque RGBA8 output and one f32 depth value

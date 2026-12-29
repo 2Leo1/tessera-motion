@@ -63,6 +63,12 @@ pub fn validate(project: Project) -> str {
             } else { false }
             if !found { return "layers[$i].asset must name an embedded $kind asset" }
         }
+        if project.layers[i].decal != "" {
+            let found_texture = for asset in project.assets {
+                if asset.id == project.layers[i].decal && asset.kind == "image" { break true }
+            } else { false }
+            if !found_texture { return "layers[$i].decal must name an embedded image asset" }
+        }
         if project.layers[i].id != "" {
             for j in 0..i {
                 if project.layers[i].id == project.layers[j].id {
@@ -101,6 +107,7 @@ priv fn layer_issue(layer: Layer) -> str {
     if !fits(layer.id, 512) { return "id exceeds 512 characters" }
     if !fits(layer.parent, 512) { return "parent exceeds 512 characters" }
     if !fits(layer.asset, 512) { return "asset exceeds 512 characters" }
+    if !fits(layer.decal, 512) { return "decal exceeds 512 characters" }
     if !fits(layer.shader, 512) { return "shader exceeds 512 characters" }
     if !fits(layer.font, 512) { return "font exceeds 512 characters" }
     if !layer.extrusion.is_finite() || layer.extrusion < 0.01 || layer.extrusion > 2.0 { return "extrusion must be 0.01 to 2" }
@@ -194,7 +201,7 @@ priv fn asset_issue(asset: Asset) -> str {
     ""
 }
 
-// Only validate the envelope here. Actual image decoding belongs to Studio.
+// Check the envelope here. Each renderer verifies and decodes its own images.
 priv fn image_uri(data: str) -> bool {
     let first: u64 = if data.starts_with("data:image/png;base64,") { 22 }
         else if data.starts_with("data:image/jpeg;base64,") || data.starts_with("data:image/webp;base64,") { 23 }

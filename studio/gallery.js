@@ -66,7 +66,8 @@ function removeLayer(l) {
     for(const child of scene.layers)if(child.parent===l.id)child.parent='';
     sel=scene.layers[Math.max(0,i-1)]?.id||'';
     selectedKey=null;
-    if (l.asset && !scene.layers.some(q=>q.asset===l.asset))scene.assets=scene.assets.filter(a=>a.id!==l.asset);
+    for(const id of [l.asset,l.decal])if(id && !scene.layers.some(q=>q.asset===id||q.decal===id))
+      scene.assets=scene.assets.filter(a=>a.id!==id);
   });
 }
 function quickGuide() {

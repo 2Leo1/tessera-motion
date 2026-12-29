@@ -39,6 +39,7 @@ for k,v in selectors.items():
 add('    data[P_SEED] = (l.seed % 16777216).to_f32()')
 add('    set_colors(mut data, l.color, l.end_color)')
 add("    data[P_TRACK] = if l.track { 1.0 } else { 0.0 }")
+add("    data[P_LAB_AUTO] = if l.lab_auto { 1.0 } else { 0.0 }")
 add('    data')
 add('}')
 add()

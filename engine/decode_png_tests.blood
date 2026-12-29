@@ -1,0 +1,167 @@
+namespace tessera.bitmap
+
+// Small independent fixtures encoded from raw samples with Python zlib.
+// Split a real zlib stream at arbitrary byte boundaries to test chunk parsing.
+priv const TINY: str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNgZGL+zzATAAO5AZ/necdeAAAAAElFTkSuQmCC"
+
+priv fn fixture(encoded: str) -> Vec<u8> fails { Invalid } {
+    let image = from_uri("$URI$encoded")?
+    image.pixels
+}
+
+test "PNG RGB from a URI has the same straight top-left pixels as raw bytes" {
+    let bytes = std.enc.base64_decode_vec(TINY,.Standard)?
+    let a = decode(bytes)?
+    assert a.width == 2 && a.height == 1
+    assert a.pixels == [1,2,3,255,255,0,153,255]
+    assert fixture(TINY)? == a.pixels
+    assert (try from_uri("data:image/jpeg;base64,$TINY")).is_err()
+    assert (try from_uri("data:image/png;base64,QQ===")).is_err()
+    assert (try from_uri("data:image/png;base64,")).is_err()
+}
+
+test "PNG interlace with empty passes, partial bytes, transparency and ancillary chunks" {
+    let a = fixture("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACAgMAAAGXHb4fAAAACVBMVEU5DIx9ckc0LNi53ruwAAAAAXRSTlMQXVHIAgAAAAN0ZVNUYWJjLMsAkQAAAA5JREFUeAFj2M9gD4TaAAdkAWldr0RFAAAAAHNlRU4KuA5yAAAAAElFTkSuQmCC")?
+    assert a.len() == 3*2*4 && std.hash.crc32(a) == 0x7d907576
+    let b = fixture("iVBORw0KGgoAAAANSUhEUgAAAAkAAAAHAgAAAAHCRxCLAAAAAnRSTlP//FG8jn0AAAADdGVTVGFiYyzLAJEAAAAtSURBVHheY+FnqWd5zzKfgZ/lpxuDwn8WYQZ/RgumfpYDMckMCx/YM/LUbgMAqgkKUf9hgQQAAAAAc2VFTgq4DnIAAAAASUVORK5CYII=")?
+    assert b.len() == 9*7*4 && std.hash.crc32(b) == 0xd2d545ed
+}
+
+test "PNG RGBA handles all five row filters, with wrapping addition" {
+    let a = fixture("iVBORw0KGgoAAAANSUhEUgAAAAIAAAAFCAYAAABvsz2cAAAAA3RlU1RhYmMsywCRAAAANklEQVR4AWP4z9NTW+RuosN4Q4Bff3r6PzOmfwnX4qfcOu3JrCz+J/XNffkWFs1Eyazt/f+FAKLKExKHow7zAAAAAHNlRU4KuA5yAAAAAElFTkSuQmCC")?
+    assert a.len() == 2*5*4 && std.hash.crc32(a) == 0x6cfa6f67
+}
+
+test "PNG palette alpha defaults to opaque while preserving RGB at zero alpha" {
+    let a = fixture("iVBORw0KGgoAAAANSUhEUgAAAAQAAAABAgMAAACEUudeAAAADFBMVEX/AAAA/wAAAP/////7AGD2AAAAAnRSTlMAgJsrThgAAAAKSURBVHicY5AGAAAdAByO9PUhAAAAAElFTkSuQmCC")?
+    assert a == [255,0,0,0,0,255,0,128,0,0,255,255,255,255,255,255]
+}
+
+test "PNG transparency compares original samples, ignoring unused high bits" {
+    let a = fixture("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABEAIAAAAr0DSeAAAABnRSTlMSNJmZGrw0aZJqAAAAE0lEQVR4nGMQMpk5U2qPkCmIBAAbBASeH2VWMAAAAABJRU5ErkJggg==")?
+    assert a == [18,153,27,0,18,153,27,255]
+    let b = fixture("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAABnRSTlOqErs0zFbAVxmvAAAAD0lEQVR4nGMQMgkTMgkHAAPEATqKAcUFAAAAAElFTkSuQmCC")?
+    assert b == [18,52,86,0,18,52,87,255]
+    let c = fixture("iVBORw0KGgoAAAANSUhEUgAAAAMAAAABAQAAAAAzmykZAAAAAnRSTlP//8i138cAAAAKSURBVHicY4gHAABhAGAVwVgOAAAAAElFTkSuQmCC")?
+    assert c == [0,0,0,255,255,255,255,0,0,0,0,255]
+}
+
+test "PNG scales explicit 16-bit alpha and gray channels by nearest rounding" {
+    let a = fixture("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABEAQAAAAOu2tCAAAAEUlEQVR4nGNgYGBo+P+foREACgMDAC40XGUAAAAASUVORK5CYII=")?
+    assert a == [0,0,0,0,255,255,255,1]
+    let b = fixture("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAYAAABPhRjKAAAAEUlEQVR4nGNgaGBorP/fwAAADAcDACp8CrgAAAAASUVORK5CYII=")?
+    assert b == [0,1,127,128]
+}
+
+priv fn chunk(mut out: Vec<u8>, tag: u32, payload: [u8]) {
+    out.push_u32_be(payload.len().to_u32())
+    let at = out.len()
+    out.push_u32_be(tag)
+    out.push_bytes(payload)
+    let crc = std.hash.crc32(out[at..out.len()])
+    out.push_u32_be(crc)
+}
+
+test "PNG IDAT chunks can divide the zlib header, blocks and trailer" {
+    let file = std.enc.base64_decode_vec(TINY,.Standard)?
+    let first = file.slice(0,33)
+    let n = std.bytes.load_u32_be(file,33).to_u64()
+    for i in 0..n {
+        chunk(mut first,IDAT,file[41+i..42+i])
+        chunk(mut first,IDAT,[])
+    }
+    let tail = first.len()
+    chunk(mut first,IEND,[])
+    assert decode(first)?.pixels == [1,2,3,255,255,0,153,255]
+    first.truncate(tail)
+    chunk(mut first,0x74655354,[])
+    chunk(mut first,IDAT,[])
+    chunk(mut first,IEND,[])
+    assert (try decode(first)).is_err()
+}
+
+test "PNG truncations, damaged chunks, overlong fields and suffixes fail" {
+    let file = std.enc.base64_decode_vec(TINY,.Standard)?
+    for i in 0..file.len() {
+        assert (try decode(file[0..i])).is_err()
+        file[i] ^= 0x40
+        assert (try decode(file)).is_err()
+        file[i] ^= 0x40
+    }
+    file.push_byte(0)
+    assert (try decode(file)).is_err()
+    file.put_u32_be(33,0xffffffff)
+    assert (try decode(file)).is_err()
+}
+
+priv fn sample(width: u32, depth: u8, mode: u8, payload: [u8]) -> Vec<u8> {
+    let file: Vec<u8> = []
+    file.push_u64_be(SIGNATURE)
+    let body: Vec<u8> = []
+    body.push_u32_be(width)
+    body.push_u32_be(1)
+    body.push_byte(depth)
+    body.push_byte(mode)
+    body.push_u24_be(0)
+    chunk(mut file,IHDR,body)
+    if mode == 3 { chunk(mut file,PLTE,[0,0,0]) }
+    chunk(mut file,IDAT,payload)
+    chunk(mut file,IEND,[])
+    file
+}
+
+test "PNG rejects unsupported dimensions, color modes, scanlines and bad palettes" {
+    let data = std.compress.deflate.deflate_zlib([0,255])
+    assert (try decode(sample(1,8,0,data))).is_ok()
+    assert (try decode(sample(0,8,0,data))).is_err()
+    assert (try decode(sample(4097,8,0,data))).is_err()
+    assert (try decode(sample(0xffffffff,8,0,data))).is_err()
+    assert (try decode(sample(1,1,2,data))).is_err()
+    assert (try decode(sample(1,16,3,data))).is_err()
+    assert (try decode(sample(1,1,3,data))).is_err()
+    assert (try decode(sample(1,8,6,data))).is_err()
+    let extra = std.compress.deflate.deflate_zlib([0,255,0])
+    assert (try decode(sample(1,8,0,extra))).is_err()
+    let filter = std.compress.deflate.deflate_zlib([5,255])
+    assert (try decode(sample(1,8,0,filter))).is_err()
+    data.push_byte(0)
+    assert (try decode(sample(1,8,0,data))).is_err()
+    data.truncate(data.len()-1)
+    let end = data.len()-1
+    data[end] ^= 1
+    assert (try decode(sample(1,8,0,data))).is_err()
+}
+
+test "PNG predictors for three and four byte pixels match the scalar equations" {
+    // Includes wrapping residuals, threshold ties, the first row and borders.
+    for step in 3..=4u64 {
+        for filter in 1..=4u8 {
+            let width = 17*step
+            let raw = Vec.filled<u8>(5*(width+1),0)
+            for i in 0..raw.len() { raw[i] = ((i*179+i*i+59)%256).to_u8() }
+            for y in 0..5u64 {
+                let at = y*(width+1)
+                raw[at] = filter
+                let before = raw.slice(at+1,at+1+width)
+                unfilter(mut raw,at,width,step,y==0)?
+                for x in 0..width {
+                    let i = at+1+x
+                    let a = if x < step { 0 } else { raw[i-step].to_i32() }
+                    let b = if y == 0 { 0 } else { raw[i-width-1].to_i32() }
+                    let c = if y == 0 || x < step { 0 } else { raw[i-width-1-step].to_i32() }
+                    let p = a+b-c
+                    let left = (p-a).abs()
+                    let up = (p-b).abs()
+                    let corner = (p-c).abs()
+                    let guess = if filter == 1 { a } else if filter == 2 { b }
+                        else if filter == 3 { (a+b)/2 }
+                        else if left <= up && left <= corner { a }
+                        else if up <= corner { b } else { c }
+                    assert raw[i].to_i32() == (before[x].to_i32()+guess)%256
+                }
+            }
+        }
+    }
+    assert paeth(0,3,1) == 3 && paeth(0,3,2) == 0
+    assert paeth(255,0,85) == 255 && paeth(255,0,170) == 0
+}

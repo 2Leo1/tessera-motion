@@ -15,16 +15,16 @@
       // The software path has a bounded, reusable framebuffer plus one sprite scratch tile.
       let scratch=0;
       for (const layer of scene.layers) if (layer.enabled) {
-        if (layer.shape==='image' || layer.shape==='text') {
-          const image=assets.sprite(layer);
-          if (image) scratch=Math.max(scratch,image.width*image.height*4);
-        } else if (layer.shape==='letters') {
+        const image=assets.mapped(layer);
+        let bytes=image?image.width*image.height*4:0;
+        if (layer.shape==='letters') {
           const label=assets.title(layer);
-          scratch=Math.max(scratch,label?.vertices.byteLength || 0);
+          bytes+=label?.vertices.byteLength || 0;
           if(label?.fallbacks)warnings.add('letterFallback');
         } else if (layer.shape==='mesh') {
-          scratch=Math.max(scratch,assets.vertices(layer.asset)?.byteLength || 0);
+          bytes+=assets.vertices(layer.asset)?.byteLength || 0;
         }
+        scratch=Math.max(scratch,bytes);
       }
       const finish=motion.e.tm_finish_bytes(w,h,4,scene.bloom,scene.fringe,scene.mirror);
       // The completed depth buffer is available as post-processing scratch.
@@ -42,7 +42,8 @@
         if (s.values[T.P.glow]>0) warnings.add('gpuFX');
         const geo=T.geometry(motion,assets,s,quality);
         if (!geo) return;
-        const texture=s.layer.shape==='image' || s.layer.shape==='text' ? assets.sprite(s.layer) : null;
+        const texture=assets.mapped(s.layer);
+        const texBytes=texture?texture.width*texture.height*4:0;
         if (!texture && (s.layer.shape==='image' || s.layer.shape==='text')) return;
         if (texture) {
           let data=this.images.get(texture);
@@ -54,7 +55,7 @@
         }
         const animated=s.layer.shape==='text'&&s.layer.lettering!=='none';
         const geomPtr = geo.buffer===buf ? geo.byteOffset : animated ? motion.types.ptr :
-          (s.layer.shape==='mesh'||s.layer.shape==='letters') ? extra : b+motion.meshAt;
+          (s.layer.shape==='mesh'||s.layer.shape==='letters') ? extra+texBytes : b+motion.meshAt;
         if(geo.buffer!==buf){
           if(animated)motion.types.source=null;
           new Float32Array(buf,geomPtr,geo.length).set(geo);
@@ -62,7 +63,7 @@
         if (!motion.e.tm_raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
             b+motion.valuesAt,T.WIDTH,b+motion.dstAt,16*s.count,b+motion.linksAt,16*s.segments,s.opacity,
             geomPtr,geo.length,ptr,4*pixels,ptr+pixels*4,pixels,
-            extra,texture?texture.width*texture.height*4:0,texture?.width||0,texture?.height||0)) {
+            extra,texBytes,texture?.width||0,texture?.height||0)) {
           throw new Error('Raster · '+s.layer.name);
         }
       },{trails});

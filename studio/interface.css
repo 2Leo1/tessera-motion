@@ -389,3 +389,15 @@ dialog.finder{width:min(520px,96vw);padding:16px}
 #inspector .empty button{justify-content:flex-start;gap:10px;min-height:37px}
 .clip.inset-start .trim.left{left:8px}
 .clip.inset-end .trim.right{right:8px}
+#inspector .empty .row{justify-content:space-between}
+#inspector .empty .row h3{margin:0}
+@media (max-width:640px) {
+  #hint:not([hidden]){bottom:51px;max-width:94%;font-size:11px}
+  body.recording #hint {white-space:normal;overflow-wrap:anywhere}
+}
+@media (max-height:500px){
+  dialog #form:has(#format) .actions{
+    position:sticky;bottom:-1px;z-index:2;margin:5px -5px 0;padding:10px 5px 3px;
+    background:var(--panel);box-shadow:0 -4px 12px var(--panel)
+  }
+}

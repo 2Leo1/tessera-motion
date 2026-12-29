@@ -192,7 +192,8 @@ priv fn model(cam: View, s: Style, inst: [f32], i: u64, color: Color, mesh: [f32
     let frame = Basis { x, y, z, origin, nx: mul(x,1.0/xx), ny: mul(y,1.0/yy), nz: mul(z,1.0/zz) }
     // Only closed built-ins with an exterior camera can omit back faces.
     // Imported models, open sheets and wireframes remain two-sided.
-    let closed = s.shape >= 8 && s.shape <= 15 && s.material != 4 && origin.z+half_depth < clip
+    let closed = s.shape >= 8 && s.shape <= 15 && s.texture_width == 0 &&
+                 s.material != 4 && origin.z+half_depth < clip
     let cull = closed && dot(cross(x,y),z) > 0.0
     for k in 0..mesh.len()/24 {
         let o = k*24

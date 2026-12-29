@@ -203,6 +203,16 @@ async function test(name) {
     await player.waitForFunction(()=>document.querySelector('canvas')?.width===960);
     assert.ok(!await player.evaluate(()=>window.injected));
     await player.close();
+    const reduced=await b.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+    reduced.on('pageerror',e=>errors.push(e.message));
+    await reduced.goto(pathToFileURL(destination).href);
+    const control=reduced.locator('button');
+    await control.waitFor({state:'visible',timeout:7500});
+    await control.click();
+    assert.ok(!await control.isVisible());
+    await reduced.keyboard.press('Space');
+    assert.ok(await control.isVisible());
+    await reduced.close();
     step='mobile layouts';
     await p.setViewportSize({width:844,height:390});
     await p.waitForFunction(()=>document.querySelector('#view').offsetHeight>=165);

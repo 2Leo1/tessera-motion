@@ -51,6 +51,10 @@
     out.getContext('2d').drawImage(img,0,0,out.width,out.height);
     return out;
   }
+  function canMap(layer) {
+    const n=T.catalog.shapes.indexOf(layer.shape);
+    return n>=3&&n<=17||n===21||n===23;
+  }
   class Assets {
     constructor() {
       this.files = new Map();
@@ -132,7 +136,10 @@
         }
         return this.labels.get(key);
       }
-      return this.files.get(layer.asset)?.image || null;
+      return this.files.get(layer.decal&&canMap(layer)?layer.decal:layer.asset)?.image || null;
+    }
+    mapped(layer) {
+      return (layer.shape==='image'||layer.shape==='text'||(layer.decal&&canMap(layer))) ? this.sprite(layer) : null;
     }
     vertices(assetId) {
       return this.files.get(assetId)?.mesh;
@@ -161,5 +168,5 @@
     if (shape <= 2 || shape >= 18) return motion.mesh(0);
     return motion.mesh(shape, detail(count,quality));
   }
-  Object.assign(T,{Assets,geometry,textMask,imageData,detail,fontDescription});
+  Object.assign(T,{Assets,geometry,textMask,imageData,detail,fontDescription,canMap});
 })(globalThis.Tessera);

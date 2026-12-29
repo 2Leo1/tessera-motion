@@ -144,11 +144,20 @@ function shaderControls(l) {
     command('texture','image')+command('editShader','shader')+
     (l.source && !shadeStore.has(l.source)?'<p class="notice">'+tr('shaderPermission')+'</p>':'')+shaderParameters(l);
 }
+function mapControls(l){
+  if(!T.canMap(l))return '';
+  const images=scene.assets.filter(a=>a.kind==='image');
+  const list=option('',tr('none'),!l.decal)+images.map(a=>option(a.id,a.name,l.decal===a.id)).join('');
+  return (images.length?row('decal',dropdown('data-pick="decal"',list,tr('decal'))):'')+
+    command('decalImage','image')+(l.decal?'<p class="notice">'+
+    L('The layer color tints this texture. White preserves the image colors.','Цвет слоя тонирует текстуру. Белый сохраняет её исходные цвета.')+'</p>':'');
+}
 let lastInspectorId='';
 function inspect() {
   const l=selected();
   if (!l) {
-    panel.innerHTML='<div class="empty"><h3>'+L('Start with a layer','Начни со слоя')+'</h3>'+
+    panel.innerHTML='<div class="empty"><div class="row"><h3>'+L('Start with a layer','Начни со слоя')+'</h3>'+
+      btn('collapse','close')+'</div>'+
       command('newType','text')+command('newParticles','spark')+command('new3d','box')+
       command('layer','plus',L('More layers…','Другие слои…'))+'</div>';
     return;
@@ -177,7 +186,7 @@ function inspect() {
     group('geometry',geometry), type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     group('layout',matrix),group('motion',moving),group('stack',stackList(l)),
     group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
-    group('colorTitle',colorRow('end_color')+field('palette')+field('material')+field('blend')+
+    group('colorTitle',colorRow('end_color')+field('palette')+field('material')+mapControls(l)+field('blend')+
       sliders('hue','shift','shine','glow')+command('accent','palette')),
     group('links',field('links')+sliders('stroke','skip','reveal','bevel')),
     group('advanced',sliders('turns','flatness','depth','scatter','phase','spread','pulse','taper','mix')+

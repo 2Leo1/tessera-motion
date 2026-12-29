@@ -72,9 +72,13 @@ priv fn disc(cam: View, s: Style, color: Color, cx: f32, cy: f32, z: f32, r: f32
 priv fn texel(texture: [u8], index: u64) -> Color {
     let i = index * 4
     let unit: f32 = 1.0/255.0
+    // Interpolate associated colors. RGB in a fully transparent PNG pixel
+    // must not bleed across the cutout or produce a dark fringe.
+    let alpha = texture[i+3].to_f32()*unit
+    let gain = unit*alpha
     Color {
-        r: texture[i].to_f32()*unit, g: texture[i+1].to_f32()*unit,
-        b: texture[i+2].to_f32()*unit, a: texture[i+3].to_f32()*unit,
+        r: texture[i].to_f32()*gain, g: texture[i+1].to_f32()*gain,
+        b: texture[i+2].to_f32()*gain, a: alpha,
     }
 }
 
@@ -91,7 +95,8 @@ priv fn mapped(texture: [u8], s: Style, u: f32, v: f32, tint: Color) -> Color {
     let a = fade(texel(texture, y*width+x), texel(texture, y*width+x1), dx)
     let b = fade(texel(texture, y1*width+x), texel(texture, y1*width+x1), dx)
     let c = fade(a,b,fy-y.to_f32())
-    Color { r: c.r*tint.r, g: c.g*tint.g, b: c.b*tint.b, a: c.a*tint.a }
+    let straight = if c.a > 0.000001 { 1.0/c.a } else { 0.0 }
+    Color { r: c.r*straight*tint.r, g: c.g*straight*tint.g, b: c.b*straight*tint.b, a: c.a*tint.a }
 }
 
 // Analytic distance in the local plane. Transform its derivative back into

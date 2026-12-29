@@ -35,7 +35,11 @@ fitted around the centre of the referenced bounding box. The longest dimension
 is one, and aspect ratios are preserved. Y is flipped and triangle winding is
 reversed to keep front faces consistent. The texture V axis is flipped to
 Tessera's top-left origin. Missing UVs use the XY projection. Imported UVs are
-present in the vertex stream for custom renderers.
+used by the GPU and CPU renderers. Under **Color & light**, choose **Add surface image…**.
+A white layer with the Flat material gives the image's own colors. Try satin
+or chrome for directional highlights. The `decal` property names the embedded
+image, leaving `asset` available for the OBJ. Use PNG up to 4096 pixels on
+each side for native rendering. Studio also reads JPEG and WebP.
 
 ## Practical limits
 

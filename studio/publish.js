@@ -3,43 +3,67 @@
 function playerDocument() {
   const serialized=T.serialize(scene).replace(/</g,'\\u003c');
   const runtime=el('runtime').textContent;
-  const css='*{box-sizing:border-box}body{display:grid;place-items:center;margin:0;height:100dvh;background:#090a0d;color:white}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}';
+  const css='*{box-sizing:border-box}body{display:grid;place-items:center;margin:0;height:100dvh;background:#090a0d;color:white}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}button{position:fixed;left:50%;bottom:max(28px,6dvh);transform:translateX(-50%);border:none;cursor:pointer;background:#ffb36b;color:#160f09;border-radius:99px;font:600 16px system-ui;padding:13px 22px;box-shadow:0 6px 21px #0005}button:hover{background:#ffca91}button:focus-visible{outline:3px solid white;outline-offset:4px}';
   function player(){
     const scene=JSON.parse(document.getElementById('payload').textContent);
-    const c=document.querySelector('canvas'), e=new Tessera.Engine(c,scene);
+    const c=document.querySelector('canvas'),button=document.querySelector('button');
     let at=0,live=!matchMedia('(prefers-reduced-motion: reduce)').matches,then=0,last=-1,dirty=true;
+    let scheduled=false,ready=false;
+    const e=new Tessera.Engine(c,scene,{onRestore(){dirty=true;request();}});
+    function request() {
+      if(ready&&!scheduled&&!document.hidden) {
+        scheduled=true;
+        requestAnimationFrame(frame);
+      }
+    }
     function frame(ms) {
+      scheduled=false;
+      if(document.hidden)return;
       if(live && then)at=(at+(ms-then)/1000)%e.scene.duration;
       then=ms;
       const n=Math.floor(at*e.scene.fps);
       if(dirty||last!==n) {
-        e.render(n/e.scene.fps);
+        try{e.render(n/e.scene.fps);}
+        catch(err){document.body.textContent=err.message;return;}
         dirty=false;
         last=n;
       }
-      requestAnimationFrame(frame);
+      if(live)request();
     }
+    function toggle(){
+      live=!live;
+      button.hidden=live;
+      then=0;
+      request();
+    }
+    button.onclick=toggle;
+    document.addEventListener('visibilitychange',()=>{then=0;request();});
     function pointer(ev,pressed) {
       const r=c.getBoundingClientRect();
       e.pointer(2*(ev.clientX-r.left)/r.width-1,2*(ev.clientY-r.top)/r.height-1,pressed);
       dirty=true;
+      request();
     }
     c.onpointermove=ev=>pointer(ev,!!ev.buttons);
     c.onpointerdown=ev=>{pointer(ev,true);c.setPointerCapture(ev.pointerId);};
     c.onpointerup=ev=>pointer(ev,false);
-    c.ondblclick=()=>{live=!live;};
+    c.onpointercancel=ev=>pointer(ev,false);
+    c.ondblclick=toggle;
     document.addEventListener('keydown',ev=>{
-      if(ev.code==='Space'){live=!live;ev.preventDefault();}
-      if(ev.code==='Home'){at=0;dirty=true;}
+      if(ev.code==='Space'){if(!ev.repeat)toggle();ev.preventDefault();}
+      if(ev.code==='Home'){at=0;then=0;dirty=true;request();}
     });
     e.ready.then(()=>{
       e.resize();
       for(const l of e.scene.layers)if(l.source && l.enabled && l.shape==='shader')e.useShader(l.source);
-      requestAnimationFrame(frame);
+      button.hidden=live;
+      ready=true;
+      request();
     }).catch(err=>{document.body.textContent=err.message;});
   }
   return '<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>'+esc(scene.name)+'</title><style>'+css+'</style><canvas title="'+esc(L('Space to pause','Пробел — пауза'))+'"></canvas>'+
+    '<button hidden type="button">▶&nbsp; '+esc(tr('play'))+'</button>'+
     '<script type="application/json" id="payload">'+serialized+'<\/script><script>'+runtime+'<\/script><script>('+player.toString()+')();<\/script>';
 }
 const formats=['mp4','webm','gif','png','zip','html'];

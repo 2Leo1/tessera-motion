@@ -1,0 +1,43 @@
+namespace tessera.native
+priv const PAIR: str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNgZGL+zzATAAO5AZ/necdeAAAAAElFTkSuQmCC"
+
+test "one decoded PNG supplies an aspect-correct sprite and a textured solid" {
+    let source = tessera.Project {
+        width:64, height:64, projection:"ortho", background:"#000000",
+        assets:[tessera.Asset {id:"ink",kind:"image",data:PAIR}],
+        layers:[
+            tessera.Layer {shape:"image",asset:"ink",color:"#ffffff",y:-15.0,size:16.0},
+            tessera.Layer {shape:"cube",decal:"ink",color:"#ffffff",y:15.0,size:16.0}
+        ]
+    }
+    let r = init(move source,Options {})?
+    assert r.scene.textures.len() == 1
+    assert r.scene.plans[0].texture == r.scene.plans[1].texture
+    assert draw(mut r,0.0)
+    seek(mut r,2.0)
+    let top: u64 = 64*17
+    let bot: u64 = 64*47
+    let rgb = pixels(r)
+    assert rgb[(top+14)*3] == 0
+    assert rgb[(top+18)*3] == 1
+    assert rgb[(top+45)*3] == 255
+    assert rgb[(top+49)*3] == 0
+    assert rgb[(bot+18)*3] == 0
+    assert rgb[(bot+30)*3+1] <= 2
+    assert rgb[(bot+30)*3] > 0
+}
+
+test "JPEG is reported as a Studio feature, unused assets do not block rendering" {
+    let p = tessera.Project {
+        width: 32, height:32,
+        assets:[tessera.Asset {id:"a",kind:"image",data:"data:image/jpeg;base64,QQ=="}],
+        layers:[tessera.Layer {shape:"mesh",asset:"missing"}]
+    }
+    p.layers[0] = tessera.Layer {shape:"image",asset:"a",enabled:false}
+    let copy = p.clone()
+    let r = init(move copy,Options {})?
+    assert r.scene.textures[0].pixels.is_empty()
+    p.layers[0].enabled = true
+    let e = try init(move p,Options {})
+    assert e.is_err()
+}

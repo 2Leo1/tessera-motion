@@ -96,7 +96,6 @@ pub fn pin_batch_api(parent: [f32], mut values: [f32], mut dst: [f32]) -> u32 {
 
 /// Honor the intrinsic aspect ratio of a text or image sprite. This operates on
 /// local X, after placement, so neither the path nor the attached layers move.
-@export("tm_aspect")
 pub fn fit_sprites(ratio: f32, mut dst: [f32]) {
     if !ratio.is_finite() || ratio <= 0.0 || ratio == 1.0 { return }
     for i in 0..dst.len()/16 {
@@ -106,6 +105,12 @@ pub fn fit_sprites(ratio: f32, mut dst: [f32]) {
         dst[n+8] *= ratio
     }
 }
+
+@export("tm_aspect")
+pub fn fit_sprites_api(ratio: f32, mut dst: [f32]) {
+    fit_sprites(ratio,mut dst)
+}
+
 /// Canvas text uses total block height for sizing, while the letter motion
 /// kernel expresses rotations and travel in units of one line.
 @export("tm_linescale")

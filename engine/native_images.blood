@@ -1,0 +1,60 @@
+namespace tessera.native
+
+/// Image layers use the embedded asset directly. Surfaces take a second
+/// image reference so an OBJ can keep its own model id at the same time.
+priv fn uses_texture(layer: tessera.Layer, id: str) -> bool {
+    if layer.shape == "image" { return layer.asset == id }
+    if layer.decal == "" || layer.decal != id { return false }
+    let shape = tessera.shapes_id(layer.shape)
+    (shape >= 3 && shape <= 17) || shape == 21 || shape == 23
+}
+
+priv fn read_bitmap(asset: tessera.Asset, index: u64) -> tessera.bitmap.Image fails { Invalid } {
+    tessera.bitmap.from_uri(asset.data) catch {
+        tessera.bitmap.Invalid { reason } => {
+            fail Invalid { message: "assets[$index] invalid PNG ($reason)" }
+        }
+    }
+}
+
+priv fn check_bitmaps(project: tessera.Project) needs { std.sys.Stdio } fails { Invalid } {
+    for index in 0..project.assets.len() {
+        let asset = project.assets[index]
+        if asset.kind != "image" { continue }
+        if asset.data.starts_with("data:image/png;base64,") {
+            let _bitmap = read_bitmap(asset,index)?
+        } else {
+            for layer in project.layers {
+                if layer.enabled && uses_texture(layer,asset.id) {
+                    std.sys.Stdio.eprintln("Studio required for assets[$index] (JPEG or WebP).")
+                    break
+                }
+            }
+        }
+    }
+}
+
+priv fn bitmaps(project: tessera.Project) -> Vec<tessera.bitmap.Image> fails { Invalid } {
+    let images = Vec.with_capacity<tessera.bitmap.Image>(project.assets.len())
+    let bytes = 0u64
+    for i in 0..project.assets.len() {
+        let asset = project.assets[i]
+        let needed = if asset.kind != "image" { false } else {
+            for layer in project.layers {
+                if layer.enabled && uses_texture(layer,asset.id) { break true }
+            } else { false }
+        }
+        if !needed {
+            images.push(tessera.bitmap.Image { width:0, height:0, pixels:[] })
+            continue
+        }
+        if !asset.data.starts_with("data:image/png;base64,") {
+            fail Invalid { message:"assets[$i] uses JPEG or WebP. Choose PNG or render in Studio", unsupported:true }
+        }
+        let image = read_bitmap(asset,i)?
+        bytes += image.pixels.len()
+        if bytes > 268435456 { fail Invalid { message:"Decoded PNGs exceed 256 MiB" } }
+        images.push(move image)
+    }
+    images
+}

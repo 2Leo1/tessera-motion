@@ -126,6 +126,7 @@
       const g = this.gl;
       this.shaders = new Map();
       this.textures = new Map();
+      this.unassociated = new WeakMap();
       this.texturePixels=0;
       this.aniso=g.getExtension('EXT_texture_filter_anisotropic');
       this.filter=this.aniso?Math.min(4,g.getParameter(this.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
@@ -227,10 +228,14 @@
         g.bufferData(g.ARRAY_BUFFER,verts,g.STREAM_DRAW);
       }
     }
-    image(source) {
+    image(source,plain=false) {
       if (!source) return this.empty;
       const g=this.gl;
-      let t=this.textures.get(source);
+      // Surface textures use associated colors through mipmap generation.
+      // Imported GLSL expects unassociated image samples on its channels.
+      if(plain&&!this.unassociated.has(source))this.unassociated.set(source,{width:source.width,height:source.height});
+      const token=plain?this.unassociated.get(source):source;
+      let t=this.textures.get(token);
       if (!t) {
         const pixels=source.width*source.height;
         while(this.textures.size && (this.textures.size>=24 || this.texturePixels+pixels>33554432)) {
@@ -239,10 +244,11 @@
           g.deleteTexture(this.textures.get(key));
           this.textures.delete(key);
         }
+        g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,!plain);
         t=texture(g,0,0,source);
         if(this.aniso)g.texParameterf(g.TEXTURE_2D,this.aniso.TEXTURE_MAX_ANISOTROPY_EXT,this.filter);
         this.texturePixels+=pixels;
-        this.textures.set(source,t);
+        this.textures.set(token,t);
       }
       return t;
     }
@@ -320,12 +326,14 @@
       g.uniform1i(u.shape,shape);
       g.uniform1i(u.finish,mat);
       g.uniform4f(u.surface,v[P.size],v[P.stroke],v[P.bevel],v[P.shine]);
-      if (shape>=18 && shape<=20) {
+      const mapped=shape===18||shape===19||!!(layer.decal&&T.canMap(layer));
+      g.uniform1i(u.mapped,+mapped);
+      if (mapped||shape===20) {
         g.activeTexture(g.TEXTURE0);
         const sprite=this.assets.sprite(layer);
         if (shape!==20 && !sprite) return;
         if(shape===20) {
-          const image=this.image(sprite);
+          const image=this.image(sprite,true);
           const input=layer.backdrop?this.readBackdrop():image;
           g.bindTexture(g.TEXTURE_2D,input);
           g.activeTexture(g.TEXTURE1);

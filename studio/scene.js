@@ -92,7 +92,7 @@
     const a = put(record(data, path), layerDefaults, path);
     for (const k of numeric) control(a[k], path + k, k);
     for (const k of selectors) pick(a[k], path + k, C[C.selectors[k]]);
-    for (const k of ['name','id','font','shader','parent','asset']) word(a[k], path+k);
+    for (const k of ['name','id','font','shader','parent','asset','decal']) word(a[k], path+k);
     word(a.text,path+'text',16384);
     number(a.extrusion,path+'extrusion',.01,2);
     number(a.tracking,path+'tracking',-.06,1);
@@ -192,6 +192,7 @@
     });
     const ids = new Map(d.assets.map(a => [a.id,a.kind]));
     check(ids.size===d.assets.length, 'assets', 'duplicate id');
+    for(const l of d.layers)if(l.decal)check(ids.get(l.decal)==='image',l.name,'missing texture '+l.decal);
     for (const l of d.layers) if (l.shape === 'image' || l.shape === 'mesh' || (l.shape==='shader' && l.asset)) {
       check(ids.get(l.asset)===(l.shape==='mesh'?'obj':'image'),l.name,'missing asset ' + l.asset);
     }
@@ -215,6 +216,7 @@
     for (const k of numeric) out[P[k]] = layer[k];
     for (const k of selectors) out[P[k]] = C[C.selectors[k]].indexOf(layer[k]);
     out[P.track] = Number(layer.track);
+    out[P.lab_auto] = Number(layer.lab_auto);
     out[P.seed] = layer.seed & 0xffffff;
     const a = parseInt(layer.color.slice(1),16), b = parseInt(layer.end_color.slice(1),16);
     for (let i=0; i<3; i++) {
