@@ -42,7 +42,7 @@ void main() {
     if (shape <= 2) {
         c.a *= mask();
     } else if (shape == 18 || shape == 19) {
-        c *= texture(picture,st);
+        c *= texture(picture,vec2(st.x,1.-st.y));
     } else if (finish == 4) {
         vec3 pixels = bary/max(fwidth(bary),vec3(.00001));
         float w = min(pixels.x,min(pixels.y,pixels.z));

@@ -1,0 +1,27 @@
+// Four-plate screenprint. Channel 0 supplies the moving artwork.
+// A ink size    B separation    C print contrast    D paper tint
+float stamp(vec2 p,float angle,float size,float intensity){
+    vec2 direction=vec2(cos(angle),sin(angle));
+    vec2 grid=vec2(dot(p,direction),dot(p,vec2(-direction.y,direction.x)))/size;
+    vec2 cell=fract(grid)-.5;
+    float distance=length(cell);
+    float width=clamp(fwidth(grid.x)*.6,.01,.3);
+    return 1.-smoothstep(-width,width,distance-.65*sqrt(max(intensity,0.)));
+}
+void mainImage(out vec4 outColor,in vec2 p){
+    float angle=iProgress*6.2831853;
+    float spacing=clamp(4.+21.*iKnobs.x,1.,256.);
+    vec2 uv=p/iResolution.xy;
+    vec4 img=texture(iChannel0,uv);
+    vec3 rgb=img.rgb/max(.001,img.a);
+    rgb=clamp(.5+(rgb-.5)*(.5+2.*iKnobs.z),0.,1.);
+    vec3 cmy=1.-rgb;
+    float k=min(min(cmy.x,cmy.y),cmy.z)*.92;
+    cmy=(cmy-k)/(1.-k);
+    vec2 d=vec2(cos(angle),sin(angle))*spacing*iKnobs.y;
+    vec3 ink=vec3(stamp(p+d,.26,spacing,cmy.x), stamp(p-d,.92,spacing,cmy.y), stamp(p+d.yx,0.,spacing,cmy.z));
+    float key=stamp(p,1.31,spacing,k);
+    vec3 paper=mix(vec3(1.),vec3(1.,.945,.84),clamp(iKnobs.w,0.,1.));
+    vec3 grade=paper*mix(vec3(1.),vec3(.11,.14,.19),ink);
+    outColor=vec4(mix(grade,vec3(.068,.067,.088),key),img.a);
+}

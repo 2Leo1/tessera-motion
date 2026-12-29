@@ -1,5 +1,5 @@
 let pendingImport='open';
-const accepted={svg:'.svg,image/svg+xml',open:'.tessera,.json,application/json',image:'image/png,image/jpeg,image/webp',mesh:'.obj',
+const accepted={texture:'image/png,image/jpeg,image/webp',svg:'.svg,image/svg+xml',open:'.tessera,.json,application/json',image:'image/png,image/jpeg,image/webp',mesh:'.obj',
   audio:'audio/*,.wav,.mp3,.flac,.m4a,.ogg,.opus',captions:'.srt,.vtt',stamp:'image/png,image/jpeg,image/webp'};
 function chooseFile(type) {
   pendingImport=type;
@@ -120,7 +120,8 @@ async function importFile(file,type) {
     if(file.size>4194304)throw new Error(L('Use an SVG under 4 MiB','Выбери SVG меньше 4 МиБ'));
     return vectors(await file.text(),name);
   }
-  if(type==='image'||type==='stamp'||type==='mesh') {
+  if(type==='image'||type==='stamp'||type==='mesh'||type==='texture') {
+    const target=selected();
     if(file.size>22*1024*1024) throw new Error(L('Use an asset under 22 MB','Максимальный размер ресурса — 22 МБ'));
     const mesh=type==='mesh',id=uid('asset');
     const data=mesh?await file.text():await rawFile(file);
@@ -134,6 +135,16 @@ async function importFile(file,type) {
       if(!/^data:image\/(jpeg|png|webp);base64,/.test(data))throw new Error('PNG · JPEG · WebP');
       const img=await T.imageData(data);
       if(type==='stamp')return sculpt(img);
+      if(type==='texture'){
+        if(!target||target.locked||target.shape!=='shader'||!scene.layers.includes(target))return;
+        if(scene.assets.length>=256)throw new Error(L('Asset limit is 256','Лимит в 256 ресурсов'));
+        engine.assets.files.set(id,{kind:'image',data,image:img});
+        edit(()=>{
+          scene.assets=[...scene.assets,{id,kind:'image',name,data}];
+          target.asset=id;
+        });
+        return;
+      }
       shape={shape:'image',size:Math.min(scene.height*.72,scene.width*.72*img.height/img.width),color:'#ffffff'};
     }
     edit(()=>{

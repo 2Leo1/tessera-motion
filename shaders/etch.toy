@@ -1,0 +1,30 @@
+// A changing plotter alphabet sampled from the live scene below.
+// A cell size    B ink transfer    C original color    D dark ink
+float mark(vec2 p,vec2 a,vec2 b){
+    vec2 u=b-a;
+    return length(p-a-u*clamp(dot(p-a,u)/dot(u,u),0.,1.));
+}
+void mainImage(out vec4 outColor,in vec2 pixel){
+    float size=clamp(7.+25.*iKnobs.x,2.,120.);
+    vec2 pitch=vec2(size*.75,size);
+    vec2 ij=floor(pixel/pitch), p=fract(pixel/pitch)-.5;
+    vec2 uv=(ij+.5)*pitch/iResolution.xy;
+    vec4 src=texture(iChannel0,uv);
+    vec3 sampleColor=src.rgb/max(.001,src.a);
+    float lum=dot(sampleColor,vec3(.29,.62,.09));
+    float drift=.5+.5*cos(6.2831853*(uv.x*2.+iProgress)+sin(uv.y*8.));
+    float key=smoothstep(.15,.83,lum*(.36+iKnobs.y*2.));
+    float k=floor(clamp(key*6.+.15*drift,0.,6.));
+    float d=length(p);
+    if(k>0.)d=mark(p,vec2(-.21,0.),vec2(.21,0.));
+    if(k>1.)d=min(d,mark(p,vec2(0.,-.29),vec2(0.,.29)));
+    if(k>2.)d=min(d,mark(p,vec2(-.24,.26),vec2(.24,-.26)));
+    if(k>3.)d=min(d,mark(p,vec2(-.24,-.26),vec2(.24,.26)));
+    if(k>4.)d=min(d,abs(length(p*vec2(1.,.88))-.27));
+    if(k>5.)d=min(d,abs(max(abs(p.x),abs(p.y)*.86)-.33));
+    float w=(.032+.046*key)*(k==0.?.45:1.);
+    float aa=.6*iResolution.x/(size*iViewport.x);
+    float mask=1.-smoothstep(w-aa,w+aa,d);
+    vec3 ink=mix(mix(iColor,iColor2,drift),sampleColor,clamp(iKnobs.z,0.,1.));
+    outColor=vec4(mix(vec3(.006,.013,.024)*iKnobs.w,ink*(.14+key),mask),src.a);
+}

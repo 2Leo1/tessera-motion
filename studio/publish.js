@@ -34,7 +34,7 @@ function playerDocument() {
     });
     e.ready.then(()=>{
       e.resize();
-      for(const l of e.scene.layers)if(l.source && l.enabled)e.useShader(l.source);
+      for(const l of e.scene.layers)if(l.source && l.enabled && l.shape==='shader')e.useShader(l.source);
       requestAnimationFrame(frame);
     }).catch(err=>{document.body.textContent=err.message;});
   }
@@ -117,7 +117,7 @@ function exportDialog() {
       if(f==='zip'&&o.width*o.height*total>950000000)notes.push(L('Large sequence. For long clips use the command line exporter.','Большая серия. Длинные сцены удобнее экспортировать из командной строки.'));
     }
     if(scene.transparent && video)notes.push(L('The video background will be opaque.','Фон видео будет непрозрачным.'));
-    if(scene.layers.some(l=>l.bindings.some(b=>['pointerX','pointerY','press'].includes(b.source)))&&!html)
+    if(scene.layers.some(l=>[...l.bindings,...l.mods].some(b=>['pointerX','pointerY','press'].includes(b.source)))&&!html)
       notes.push(L('Pointer is centered. HTML keeps live interaction.','Курсор в центре. В HTML сохранится интерактивность.'));
     summary.textContent=notes.join(' ');
     message.textContent=problem;

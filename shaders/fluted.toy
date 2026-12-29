@@ -1,0 +1,26 @@
+// Fluted glass. Channel 0 is the live composition under the layer.
+// A flute count    B magnification    C dispersion    D refraction depth
+void mainImage(out vec4 c, in vec2 px) {
+    vec2 uv=px/iResolution.xy;
+    float t=iProgress*6.28318530718;
+    float a=.27*sin(t)+.18*(iMouse.x/iResolution.x-.5);
+    float aspect=iResolution.x/iResolution.y;
+    vec2 n=vec2(cos(a),sin(a));
+    vec2 v=(uv-.5)*vec2(aspect,1.);
+    float pitch=clamp(6.+30.*iKnobs.x,1.,512.);
+    float x=dot(v,n)*pitch+.9*sin(t+v.y*3.);
+    float s=fract(x)-.5;
+    float h=sqrt(max(.002,1.-4.*s*s));
+    vec2 shift=n/vec2(aspect,1.)/pitch;
+    vec2 waveCenter=vec2(.34*cos(t),.1*sin(2.*t));
+    float strength=mix(.12,1.,smoothstep(.0,.32,length(v-waveCenter)));
+    float bending=(s*.58+clamp(s/h,-1.,1.)*.58)*iKnobs.y;
+    float offset=iKnobs.w*.19*sin(6.2831853*x)*sin(2.*t+v.y*4.);
+    vec2 p=uv+shift*(offset-bending)*strength;
+    vec2 fringe=shift*iKnobs.z*(1.-h)*.43;
+    vec4 center=texture(iChannel0,p);
+    vec3 rgb=vec3(texture(iChannel0,p+fringe).r,center.g,texture(iChannel0,p-fringe).b);
+    float rim=(1.-smoothstep(.0,.025,.5-abs(s)))*.1;
+    rgb=rgb*(.84+.16*h)+iColor*(rim+.085*pow(max(0.,2.*s),9.));
+    c=vec4(rgb/max(.01,center.a),center.a);
+}

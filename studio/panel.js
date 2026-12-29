@@ -47,14 +47,14 @@ function currentValue(l,k) {
   const p=engine.motion.at(l.id,previewTime(),true);
   return p && l.keys.some(q=>q.field===k) ? T.adjust(k,+p[P[k]].toFixed(5)) : l[k];
 }
-function slider(k) {
+function slider(k,caption=tr(k)) {
   const value=selected()[k], [a,b]=rangeFor(k,value),[,low,high,step]=C.controls[k];
-  const title=esc(tr(k));
-  return row(k,'<input class="range" type="range" aria-label="'+title+'" data-field="'+k+'" min="'+a+'" max="'+b+'" step="'+step+'">'+
+  const title=esc(caption);
+  return row(caption,'<input class="range" type="range" aria-label="'+title+'" data-field="'+k+'" min="'+a+'" max="'+b+'" step="'+step+'">'+
     '<input class="value" aria-label="'+title+' · '+tr('value')+'" data-field="'+k+'" type="number" step="'+step+'" min="'+low+'" max="'+high+'">',
-    '<button type="button" class="knot" data-key="'+k+'">'+icon('diamond',14)+'</button>');
+    '<button type="button" class="knot" data-key="'+k+'">'+icon('diamond',14)+'</button>',k);
 }
-function sliders(...keys) { return keys.map(slider).join(''); }
+function sliders(...keys) { return keys.map(k=>slider(k)).join(''); }
 function colorRow(name) {
   const color=selected()[name];
   return row(name,'<label class="color" style="--hue:'+color+'"><b></b><span>'+color.toUpperCase()+'</span>'+
@@ -104,12 +104,40 @@ function typeControls(l) {
   return '<textarea maxlength="16384" id="text-entry" aria-label="'+tr('contents')+'" rows="2">'+esc(l.text)+'</textarea>'+
       row('font',dropdown('data-pick="font"',fonts.map(f=>option(f,f,f===l.font)).join(''),tr('font')))+command('stamp','spark');
 }
+const filterPrograms=new Set(['fluted','plates','etch']);
+const shaderTitle=k=>({
+  fluted:L('Fluted glass','Рифлёное стекло'),plates:L('Print plates','Цветоделение'),etch:L('Plotter type','Плоттер'),
+  silk:L('Silk','Шёлк'),bathysphere:L('Bathysphere','Батисфера'),interference:L('Interference','Интерференция'),
+  tectonic:L('Terrain','Рельеф'),riso:L('Two inks','Две краски')
+}[k]||optionLabel('',k));
+// Optional metadata stays a GLSL comment. Labels are treated as plain text.
+function shaderParameters(l){
+  const supplied=/^\s*\/\/\s*@knobs\s+([^\r\n]+)/m.exec(l.source)?.[1];
+  const labels=l.source ? supplied : ({
+    silk:L('Folds|Spacing|Sheen|Thickness','Складки|Интервал|Отблеск|Толщина'),
+    interference:L('Separation|Density|Drift|Spark','Разнос|Частота|Дрейф|Блики'),
+    bathysphere:L('Lens|Frequency|Glint|Opacity','Линза|Частота|Блики|Плотность'),
+    riso:L('Density|Ripples|Slip|Contrast','Частота|Волны|Сдвиг|Контраст'),
+    tectonic:L('Terrain|Density|Width|Sway','Рельеф|Частота|Толщина|Размах'),
+    fluted:L('Flutes|Bending|Prism|Depth','Грани|Изгиб|Спектр|Глубина'),
+    plates:L('Pitch|Offset|Contrast|Paper','Шаг|Сдвиг|Контраст|Бумага'),
+    etch:L('Grid|Ink|Color|Shadow','Сетка|Краска|Цвет|Тени')
+  })[l.shader];
+  const names=labels?.split('|')||[];
+  return ['p1','p2','p3','p4'].map((k,i)=>slider(k,names[i]?.trim().slice(0,30)||tr(k))).join('');
+}
 function shaderControls(l) {
   const names=Object.keys(T.glsl).filter(s=>s.endsWith('.toy')).map(s=>s.slice(0,-4));
-  const options=names.map(s=>option(s,optionLabel('',s),!l.source && s===l.shader)).join('');
+  const options=names.map(s=>option(s,shaderTitle(s),!l.source && s===l.shader)).join('');
+  const images=scene.assets.filter(a=>a.kind==='image');
+  const asset=option('',tr('none'),!l.asset)+images.map(a=>option(a.id,a.name,l.asset===a.id)).join('');
+  const inputNames=option('off',tr('none'),!l.backdrop&&!l.asset)+option('below',tr('liveInput'),l.backdrop)+
+    images.map(a=>option('asset-'+a.id,a.name,!l.backdrop&&l.asset===a.id)).join('');
   return row('shader',dropdown('data-pick="shader"',options+(l.source?option('custom',L('Custom','Свой'),true):''),tr('shader')))+
-    command('editShader','shader')+
-    (l.source && !shadeStore.has(l.source)?'<p class="notice">'+tr('shaderPermission')+'</p>':'')+sliders('p1','p2','p3','p4');
+    row('Channel 0',dropdown('data-pick="channel"',inputNames,'iChannel0'))+
+    (l.backdrop&&images.length?row('Channel 1',dropdown('data-pick="channel1"',asset,'iChannel1')):'')+
+    command('texture','image')+command('editShader','shader')+
+    (l.source && !shadeStore.has(l.source)?'<p class="notice">'+tr('shaderPermission')+'</p>':'')+shaderParameters(l);
 }
 let lastInspectorId='';
 function inspect() {
@@ -263,7 +291,14 @@ function applyChoice(k,value) {
       return;
     }
     if (k==='morph'&&value==='manual')manualMorph.add(l.id);
+    if(k==='channel'){
+      l.backdrop=value==='below';
+      if(value!=='below')l.asset=value.slice(6);
+      return;
+    }
+    if(k==='channel1'){l.asset=value;return;}
     if (k==='shape') {
+      if(value==='shader' && l.shape==='mesh')l.asset='';
       if (value==='shader' && l.shape!=='shader') {l.size=scene.height;l.sx=scene.width/scene.height;l.sy=1;l.count=1;}
       if (C.shapes.indexOf(value)>=8 && C.shapes.indexOf(value)<=17 && l.material==='flat') {
         l.material='satin';
@@ -276,7 +311,11 @@ function applyChoice(k,value) {
         if(l.count>12){l.count=1;l.layout='single';}
       }
     }
-    if (k==='shader') { if(value==='custom')return; l.source=''; }
+    if (k==='shader') {
+      if(value==='custom')return;
+      l.source='';
+      if(filterPrograms.has(value)&&!l.asset){l.backdrop=true;l.screen=true;}
+    }
     if (k==='layout' && value!=='single' && l.count===1 && !l.keys.some(q=>q.field==='count')) {
       l.count=48;l.size=Math.min(32,l.size);
     }

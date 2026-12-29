@@ -20,6 +20,10 @@ uniform float iCue;
 uniform vec3 iColor;
 uniform vec3 iColor2;
 uniform sampler2D iChannel0;
+uniform sampler2D iChannel1;
+uniform vec3 iChannelResolution[2];
+uniform vec2 iViewport;
+uniform float iFrameRate;
 
 #line 1
 #include "mainImage"

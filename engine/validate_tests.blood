@@ -59,6 +59,9 @@ test "embedded assets and Unicode length match Studio" {
     assert validate(p).contains("assets[0].data")
     p.assets[0].data = "data:image/webp;base64,QQ=="
     assert validate(p) == ""
+    p.layers[0].shape = "shader"
+    p.layers[0].backdrop = true
+    assert validate(p) == ""
     p.assets[0].kind = "obj"
     assert validate(p).contains("image")
     p.layers[0].shape = "mesh"

@@ -6,7 +6,7 @@ function commandSearch() {
     commands.push({name,group,sym,fn,hotkey,titles:aliases.split('|').map(normalize),terms:normalize([name,group,aliases].join(' '))});
   };
   const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
-  const basic=['newType','newLetters','newShape','new3d','newParticles','newCamera','newLines','newShader','newSvg','newMesh','newImage'];
+  const basic=['newType','newLetters','newShape','new3d','newParticles','newCamera','newLines','newShader','newFilter','newSvg','newMesh','newImage'];
   const layer=selected();
   const ops=['ideas','scenes','take','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
     'linkMode','time','focus','zoomReset','language','help'];

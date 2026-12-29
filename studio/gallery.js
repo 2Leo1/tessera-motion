@@ -29,6 +29,8 @@ function newItem(type) {
     new3d:{shape:'cube',size:r*.34,material:'satin',tilt:18,turn:25,motion:'tumble',color:'#ff9c65'},
     newLines:{shape:'disc',size:3,layout:'ring',count:139,radius:r*.364,links:'skip',skip:49,
       stroke:1.75,motion:'tide',amount:.72,color:'#6ddcfd',end_color:'#ffb464',shift:1,palette:'pulse'},
+    newFilter:{shape:'shader',size:scene.height,sx:scene.width/scene.height,shader:'fluted',locked:false,
+      screen:true,backdrop:true,p1:.34,p2:.68,p3:.54,p4:.29,color:'#8ec6e7',end_color:'#ffb166'},
     newShader:{shape:'shader',size:scene.height,sx:scene.width/scene.height,shader:'silk',
       color:'#53e0ff',end_color:'#ef784d'}
   };
@@ -42,7 +44,7 @@ function newItem(type) {
 }
 function layerMenu(target) {
   const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newParticles','spark'],['newLines','line'],
-    ['newShader','shader'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newSvg','path'],['newMesh','stack']];
+    ['newShader','shader'],['newFilter','layers'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
 }
 function layerOptions(target) {

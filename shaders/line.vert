@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+layout(location=0) in float cornerIndex;
 layout(location=3) in vec4 first;
 layout(location=4) in vec4 last;
 layout(location=5) in vec4 tintA;
@@ -39,7 +40,7 @@ void main() {
     vec2 perp = vec2(-tangent.y,tangent.x);
     vec2 sizes = .5*density*vec2(a.w/wa,b.w/wb);
     metric = vec3(sizes,len);
-    int i = gl_VertexID;
+    int i = int(cornerIndex);
     float radius = max(sizes.x,sizes.y)+1.;
     local.x = (i == 0 || i == 3 || i == 5) ? -radius : len+radius;
     local.y = (i == 0 || i == 1 || i == 3) ? -radius : radius;

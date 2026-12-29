@@ -192,8 +192,8 @@
     });
     const ids = new Map(d.assets.map(a => [a.id,a.kind]));
     check(ids.size===d.assets.length, 'assets', 'duplicate id');
-    for (const l of d.layers) if (l.shape === 'image' || l.shape === 'mesh') {
-      check(ids.get(l.asset)===(l.shape==='image'?'image':'obj'),l.name,'missing asset ' + l.asset);
+    for (const l of d.layers) if (l.shape === 'image' || l.shape === 'mesh' || (l.shape==='shader' && l.asset)) {
+      check(ids.get(l.asset)===(l.shape==='mesh'?'obj':'image'),l.name,'missing asset ' + l.asset);
     }
     return d;
   }

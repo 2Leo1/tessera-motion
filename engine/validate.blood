@@ -55,7 +55,8 @@ pub fn validate(project: Project) -> str {
     for i in 0..n {
         let issue = layer_issue(project.layers[i])
         if issue != "" { return "layers[$i].$issue" }
-        if project.layers[i].shape == "mesh" || project.layers[i].shape == "image" {
+        if project.layers[i].shape == "mesh" || project.layers[i].shape == "image" ||
+            (project.layers[i].shape == "shader" && project.layers[i].asset != "") {
             let kind = if project.layers[i].shape == "mesh" { "obj" } else { "image" }
             let found = for asset in project.assets {
                 if asset.id == project.layers[i].asset && asset.kind == kind { break true }

@@ -26,8 +26,10 @@
       }
       const uniforms = Object.create(null);
       for (let i=0; i<gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS); i++) {
-        const {name} = gl.getActiveUniform(program,i);
+        const {name,size} = gl.getActiveUniform(program,i);
         uniforms[name] = gl.getUniformLocation(program,name);
+        if(name==='iChannelResolution[0]' && size>1)
+          uniforms['iChannelResolution[1]']=gl.getUniformLocation(program,'iChannelResolution[1]');
       }
       return {program,u:new Proxy(uniforms,{get:(o,k) => o[k] ?? null})};
     } catch (e) {
@@ -136,8 +138,15 @@
       this.strokes = link(g,glsl['line.vert'],glsl['line.frag']);
       this.post = link(g,glsl['quad.vert'],glsl['post.frag']);
       this.blur = link(g,glsl['quad.vert'],glsl['blur.frag']);
-      this.target=this.aa=this.small=this.tmp=null;
-      g.bindVertexArray(this.lines);
+      this.target=this.aa=this.small=this.tmp=this.snapshot=null;
+      this.corners=g.createBuffer();
+      g.bindBuffer(g.ARRAY_BUFFER,this.corners);
+      g.bufferData(g.ARRAY_BUFFER,new Float32Array([0,1,2,3,4,5]),g.STATIC_DRAW);
+      for(const vao of [this.screen,this.lines]){
+        g.bindVertexArray(vao);
+        g.enableVertexAttribArray(0);
+        g.vertexAttribPointer(0,1,g.FLOAT,false,0,0);
+      }
       this.instanceLayout();
       g.bindVertexArray(null);
       g.depthFunc(g.GEQUAL);
@@ -145,6 +154,8 @@
       g.disable(g.CULL_FACE);
       g.disable(g.DITHER);
       g.disable(g.SCISSOR_TEST);
+      // Both shader input channels use bottom-left UVs, even for an uploaded image.
+      g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,true);
       g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
       this.empty=texture(g,1,1);
       const sampleCounts=g.getInternalformatParameter(g.RENDERBUFFER,g.RGBA8,g.SAMPLES);
@@ -239,10 +250,23 @@
       this.tmp = new Target(g,Math.ceil(w/4),Math.ceil(h/4));
     }
     dropTargets() {
-      for (const name of ['target','aa','small','tmp']) {
+      for (const name of ['target','aa','small','tmp','snapshot']) {
         this[name]?.dispose();
         this[name] = null;
       }
+    }
+    // Resolve only the color attachment to a separate texture. Never sample
+    // a texture bound for drawing and never depend on the previous frame.
+    readBackdrop() {
+      const g=this.gl, active=this.aa||this.target, w=active.w,h=active.h;
+      if(!this.snapshot)this.snapshot=new Target(g,w,h);
+      g.bindTexture(g.TEXTURE_2D,this.empty);
+      g.bindFramebuffer(g.READ_FRAMEBUFFER,active.fbo);
+      g.readBuffer(g.COLOR_ATTACHMENT0);
+      g.bindFramebuffer(g.DRAW_FRAMEBUFFER,this.snapshot.fbo);
+      g.blitFramebuffer(0,0,w,h,0,0,w,h,g.COLOR_BUFFER_BIT,g.NEAREST);
+      active.bind();
+      return this.snapshot.textures[0];
     }
     configure(program,s) {
       const g=this.gl, {u}=program, {values:v}=s;
@@ -292,9 +316,18 @@
         g.activeTexture(g.TEXTURE0);
         const sprite=this.assets.sprite(layer);
         if (shape!==20 && !sprite) return;
-        g.bindTexture(g.TEXTURE_2D,this.image(sprite));
-        g.uniform1i(u.picture,0);
-        if (shape===20) this.setShader(u,s);
+        if(shape===20) {
+          const image=this.image(sprite);
+          const input=layer.backdrop?this.readBackdrop():image;
+          g.bindTexture(g.TEXTURE_2D,input);
+          g.activeTexture(g.TEXTURE1);
+          g.bindTexture(g.TEXTURE_2D,image);
+          g.activeTexture(g.TEXTURE0);
+          this.setShader(u,s,sprite);
+        } else {
+          g.bindTexture(g.TEXTURE_2D,this.image(sprite));
+          g.uniform1i(u.picture,0);
+        }
       }
       this.geometry(data);
       this.upload(instances);
@@ -309,9 +342,9 @@
       g.drawArraysInstanced(g.TRIANGLES,0,data.length/8,count);
       this.vertices+=data.length/8*count;
     }
-    setShader(u,s) {
+    setShader(u,s,sprite) {
       const g=this.gl, v=s.values;
-      const width=v[P.size]*v[P.sx]*v[P.scale], height=v[P.size]*v[P.sy]*v[P.scale];
+      const width=Math.max(1e-5,v[P.size]*v[P.sx]*v[P.scale]), height=Math.max(1e-5,v[P.size]*v[P.sy]*v[P.scale]);
       const x=(v[P.pointer_x]+1)*.5*width, y=(1-v[P.pointer_y])*.5*height;
       g.uniform3f(u.iResolution,width,height,1);
       g.uniform1f(u.iTime,s.time);
@@ -326,6 +359,13 @@
       g.uniform3f(u.iColor,s.instances[12],s.instances[13],s.instances[14]);
       g.uniform3f(u.iColor2,v[P.red2],v[P.green2],v[P.blue2]);
       g.uniform1i(u.iChannel0,0);
+      g.uniform1i(u.iChannel1,1);
+      const w=sprite?.width||1,h=sprite?.height||1;
+      // The linker may expose just array element zero.
+      g.uniform3f(u['iChannelResolution[0]'],s.layer.backdrop?this.canvas.width:w,s.layer.backdrop?this.canvas.height:h,1);
+      g.uniform3f(u['iChannelResolution[1]'],w,h,1);
+      g.uniform2f(u.iViewport,this.canvas.width,this.canvas.height);
+      g.uniform1f(u.iFrameRate,this.scene.fps);
     }
     blurPass(source,target,x,y,down=false) {
       const g=this.gl, u=this.blur.u;
@@ -406,6 +446,7 @@
       for (const s of [this.base,this.strokes,this.post,this.blur,...this.shaders.values()]) g.deleteProgram(s.program);
       g.deleteVertexArray(this.screen);
       g.deleteVertexArray(this.lines);
+      g.deleteBuffer(this.corners);
       g.deleteBuffer(this.instances);
       g.deleteTexture(this.empty);
       this.shaders.clear();

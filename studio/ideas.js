@@ -94,8 +94,9 @@ function variations(l) {
     add(L('Corkscrew','Спираль'),{},{rz:round(l.rz,l.rz+360),scale:trip(l.scale,l.scale*.62)});
     add(L('Parallax','Параллакс'),{},{},[wave('x',unit*.24),wave('y',unit*.09,2),wave('ry',-13)]);
   } else if(l.shape==='shader'){
-    const shaders=Object.keys(T.glsl).filter(s=>s.endsWith('.toy')).map(s=>s.slice(0,-4));
-    for(const shader of shaders)add(shader[0].toUpperCase()+shader.slice(1),{shader,source:''},{p1:trip(.18,.92),p3:trip(.36,.68)});
+    const shaders=Object.keys(T.glsl).filter(s=>s.endsWith('.toy')).map(s=>s.slice(0,-4))
+      .filter(s=>filterPrograms.has(s)===l.backdrop);
+    for(const shader of shaders)add(shaderTitle(shader),{shader,source:''},{p1:trip(.18,.92),p3:trip(.36,.68)});
     add(L('Slow burn','Перелив'),{}, {p1:trip(.3,1),p2:trip(.85,.2),hue:round(l.hue,l.hue+360)});
   } else if(l.count>1){
     const halo={shift:1,palette:'pulse'};

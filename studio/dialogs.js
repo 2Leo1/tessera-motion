@@ -282,7 +282,7 @@ function shaderEditor() {
   if(!l || l.locked || l.shape!=='shader')return;
   form(tr('editShader'),'<p class="muted">'+L('Use mainImage. Only run code you trust.','Функция mainImage. Запускай только код, которому доверяешь.')+'</p>'+
     '<textarea id="shader-source" aria-label="GLSL ES 3.00" spellcheck="false" maxlength="262144">'+esc(l.source||T.glsl[l.shader+'.toy']||'')+'</textarea>'+
-    '<div class="shader-api">iTime · iProgress · iResolution · iMouse · iFrame · iAudio · iKnobs · iColor · iColor2 · iBeat · iCue · iChannel0</div>'+
+    '<div class="shader-api">iTime · iProgress · iResolution · iMouse · iFrame · iAudio · iKnobs · iColor · iColor2 · iBeat · iCue · iViewport · iFrameRate · iChannel0 · iChannel1 · iChannelResolution</div>'+
     '<input type="file" id="shader-file" accept=".glsl,.frag,.toy,.txt" hidden>'+
     '<p class="error" id="compiler" role="alert"></p>',()=>{
       const src=el('shader-source').value;
