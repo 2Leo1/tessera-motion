@@ -69,6 +69,49 @@
       return coords(buf,ptr+bytes,n);
     });
   }
+  // Geometric extents are the pre-composite footprint in the same centered
+  // logical space as pick(). All returned data survives the next sample.
+  function measure(engine,id,time,{budget=null}={}) {
+    const {motion,scene,assets}=engine;
+    const lens=scene.projection==='ortho'?0:1.6*Math.max(scene.width,scene.height);
+    const shot=motion.sample(id,time,true);
+    if(!shot||!shot.layer.enabled||shot.layer.shape==='shader')return null;
+    const geo=T.geometry(motion,assets,shot,'auto');
+    budget?.take(motion,assets,shot,geo);
+    if(!geo)return null;
+    const b=motion.ptr,v=shot.values,z=v[T.P.z],w=lens?1-z/lens:1;
+    const pivot=w>.001?[v[T.P.x]/w,v[T.P.y]/w]:null;
+    const basis=motion.grabBasis(id,z,lens);
+    const result=withMesh(motion,geo,ptr=>motion.e.tm_bounds(b+motion.valuesAt,T.WIDTH,
+      b+motion.dstAt,shot.count*16,ptr,geo.length,b+motion.linksAt,shot.segments*16,
+      lens,b+motion.boundsAt,4));
+    if(!result)return null;
+    const a=motion.boundsAt/4;
+    return {box:motion.f32.slice(a,a+4),pivot,basis,conservative:result===2};
+  }
+  // Targets are packed as [left,top,right,bottom,...]. Keep the input box
+  // fixed for the duration of a drag so a snap never accumulates errors.
+  function snap(motion,box,targets,dx,dy,tolerance,axes=3) {
+    if(box?.length!==4||!targets||targets.length%4||targets.length>4096)
+      throw new RangeError('Expected a box and up to 1024 target boxes');
+    const base=motion.ptr,at=motion.snapAt,out=at+4*targets.length;
+    motion.f32.set(box,motion.boundsAt/4);
+    motion.f32.set(targets,at/4);
+    const mask=motion.e.tm_snap(base+motion.boundsAt,4,base+at,targets.length,
+      dx,dy,tolerance,axes,base+out,8);
+    const a=out/4,data=motion.f32;
+    return {mask,dx:data[a],dy:data[a+1],x:data[a+2],y:data[a+3],
+      targetX:data[a+4],targetY:data[a+5],anchorX:data[a+6],anchorY:data[a+7]};
+  }
+  function withMesh(motion,geo,fn) {
+    const memory=motion.e.memory.buffer;
+    if(geo.buffer===memory)return fn(geo.byteOffset);
+    const store=(ptr,buf)=>{
+      new Float32Array(buf,ptr,geo.length).set(geo);
+      return fn(ptr);
+    };
+    return geo.length<=65536*8?store(motion.ptr+motion.meshAt,memory):work(motion,geo.byteLength,store);
+  }
   function pick(engine,x,y,time,{slop=3,skip=[],budget=null}={}) {
     const {scene,motion,assets}=engine;
     const lens=scene.projection==='ortho'?0:1.6*Math.max(scene.width,scene.height);
@@ -80,15 +123,8 @@
       const geo=T.geometry(motion,assets,shot,'auto');
       budget?.take(motion,assets,shot,geo);
       if (!geo) continue;
-      const hit=(ptr,buf)=>{
-        new Float32Array(buf,ptr,geo.length).set(geo);
-        return motion.e.tm_hit(motion.ptr+motion.valuesAt,T.WIDTH,motion.ptr+motion.dstAt,shot.count*16,
-          ptr,geo.length,x,y,lens,slop);
-      };
-      const index=geo.buffer===motion.e.memory.buffer?motion.e.tm_hit(motion.ptr+motion.valuesAt,T.WIDTH,
-          motion.ptr+motion.dstAt,shot.count*16,geo.byteOffset,geo.length,x,y,lens,slop):
-          geo.length<=65536*8 ? hit(motion.ptr+motion.meshAt,motion.e.memory.buffer)
-                                      : work(motion,geo.byteLength,hit);
+      const index=withMesh(motion,geo,ptr=>motion.e.tm_hit(motion.ptr+motion.valuesAt,T.WIDTH,
+        motion.ptr+motion.dstAt,shot.count*16,ptr,geo.length,x,y,lens,slop));
       if (index) {
         const pos=motion.dstAt/4+(index-1)*16;
         const basis=motion.grabBasis(layer.id,motion.f32[pos+11],lens);
@@ -122,5 +158,5 @@
       return Array.from(new Float64Array(motion.e.memory.buffer,ptr+bytes,n*4));
     });
   }
-  Object.assign(T,{ink,path,pick,take,work,pair,cloud,reducePerformance});
+  Object.assign(T,{ink,path,pick,measure,snap,take,work,pair,cloud,reducePerformance});
 })(globalThis.Tessera);

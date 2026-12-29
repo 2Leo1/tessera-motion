@@ -13,6 +13,16 @@ const dictionary={
   perform:'Record interaction…|Запись взаимодействия…',
   take:'Record movement|Записать движение',takeHint:'Drag to perform · Shift adds a comet · Esc cancels|Веди мышью · Shift добавит комету · Esc для отмены',
   recording:'Recording|Запись',recorded:'Movement recorded|Движение записано',
+  handles:'Transform and snap|Трансформация и привязка',
+  gripScale:'Drag to scale · Shift for 10% steps|Тяни для масштаба · Shift с шагом 10%',
+  gripMove:'Move · Shift locks an axis · Ctrl or ⌘ bypasses snap|Двигай · Shift вдоль оси · Ctrl или ⌘ без привязки',
+  gripRotate:'Rotate · Shift for 15° steps|Вращай · Shift с шагом 15°',
+  gripTumble:'Turn in 3D · Shift for 15° steps|Наклоняй в 3D · Shift с шагом 15°',
+  alignGroup:'Align to canvas|Выровнять по холсту',
+  alignL:'Align left|По левому краю',alignC:'Center horizontally|По центру горизонтально',
+  alignR:'Align right|По правому краю',alignT:'Align top|По верхнему краю',
+  alignM:'Center vertically|По центру вертикально',alignB:'Align bottom|По нижнему краю',
+  alignBoth:'Center on canvas|В центр холста',
   select:'Select and move|Выбрать и переместить',hand:'Pan view|Двигать вид',pen:'Draw motion|Нарисовать движение',text:'Text|Текст',
   undo:'Undo|Отменить',redo:'Redo|Повторить',size:'Size|Размер',canvasSize:'Canvas size|Размер холста',zoomOut:'Zoom out|Отдалить',zoomIn:'Zoom in|Приблизить',zoomReset:'Fit canvas|Вписать холст',
   focus:'Focus on canvas|Только холст',fit:'Fit|Вписать',name:'Project settings|Параметры проекта',rename:'Rename layer|Переименовать слой',
@@ -33,7 +43,7 @@ const dictionary={
   restart:'Start over|Начать заново',changed:'Unsaved changes|Есть изменения',help:'Quick guide|Как работать',
   markers:'Rhythm marker|Отметка ритма',added:'Marker added|Метка добавлена',runner:'Press Space or tap to pause|Пробел или касание для паузы'
 };
-const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',hand:'H',take:'R',perform:'I',story:'B',pen:'P',text:'T',focus:'F',cue:'M'};
+const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',handles:'E',hand:'H',take:'R',perform:'I',story:'B',pen:'P',text:'T',focus:'F',cue:'M'};
 if(!navigator.platform.includes('Mac'))Object.keys(keys).forEach(k=>keys[k]=keys[k].replace('⌘','Ctrl'));
 const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 let lang=location.hash.includes('ru')?'ru':'en';

@@ -41,6 +41,7 @@
       <div id="tools" class="row">
         <div class="cluster">
           <button data-go="select" class="on" data-icon="select"></button>
+          <button data-go="handles" data-icon="handles"></button>
           <button data-go="hand" data-icon="hand"></button>
           <button data-go="take" data-icon="take"></button>
           <button data-go="pen" data-icon="pen"></button>
@@ -59,7 +60,20 @@
         </div>
       </div>
       <div id="matte" tabindex="-1">
-        <div id="view"><canvas id="canvas" width="960" height="540"></canvas><canvas id="overlay"></canvas></div>
+        <div id="view"><canvas id="canvas" width="960" height="540"></canvas><canvas id="overlay"></canvas>
+          <div id="handles" hidden>
+            <div class="footprint"></div>
+            <div id="snap-x" hidden></div><div id="snap-y" hidden></div>
+            <button type="button" class="corner" data-grip="scale" tabindex="-1"></button>
+            <button type="button" class="corner" data-grip="scale" tabindex="-1"></button>
+            <button type="button" class="corner" data-grip="scale" tabindex="-1"></button>
+            <button type="button" class="corner" data-grip="scale"></button>
+            <button type="button" class="center-pin" data-grip="move"></button>
+            <button type="button" class="dial" data-grip="rotate" data-icon="rotate"></button>
+            <button type="button" class="dial" data-grip="tumble" data-icon="cube3d"></button>
+            <output id="measure-tip" hidden></output>
+          </div>
+        </div>
         <div id="preview-limit" class="limit-card" role="alert" hidden>
           <strong data-l="previewLimit"></strong><p id="limit-cause"></p>
           <small data-l="previewTip"></small>

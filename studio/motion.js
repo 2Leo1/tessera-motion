@@ -83,6 +83,8 @@
       this.viewAt = chunk(inst*4);
       this.poseAt = chunk(inst*4);
       this.grabAt = chunk(6*4);
+      this.boundsAt = chunk(4*4);
+      this.snapAt = chunk((1024*4+8)*4);
       this.contactTimesAt = chunk(26*8);
       this.trailAt = chunk(52*4);
       this.tipAt = chunk(inst*4);

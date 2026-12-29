@@ -141,7 +141,8 @@ function drawOverlay() {
     for(const [x,y] of gesture.drawing)ink.lineTo(x,y);
     ink.stroke();
   }
-  if(gesture?.mode==='drag'&&gesture.moved) {
+  paintHandles();
+  if(gesture?.mode==='drag'&&gesture.moved&&tool!=='handles') {
     ink.lineWidth=hair;ink.setLineDash([5*hair,4*hair]);
     ink.beginPath();ink.moveTo(...gesture.point);ink.lineTo(...gesture.here);ink.stroke();
     ink.setLineDash([]);ink.beginPath();ink.arc(...gesture.here,hair*5,0,Math.PI*2);ink.stroke();
@@ -185,7 +186,14 @@ function stageDown(e,g) {
     g.mode='pen';g.drawing=[[x,y]];
     return true;
   }
-  if (e.shiftKey && interactive) {
+  if(tool==='handles'&&!e.altKey){
+    const grip=e.target.closest('[data-grip]');
+    if(grip){
+      pause();
+      return beginGrip(e,g,grip.dataset.grip,measureSelected());
+    }
+  }
+  if (e.shiftKey && interactive && tool!=='handles') {
     engine.liveInput(true);
     g.override=true;g.mode='perform';
     return true;
@@ -198,7 +206,16 @@ function stageDown(e,g) {
     engine.pointer(0,0,false);
     report(e instanceof T.PreviewLimit?previewWarning(e):e);return false;
   }
-  if (!picked) { g.mode='perform'; return true; }
+  if (!picked) {
+    if(tool==='handles'&&!e.altKey){
+      const info=measureSelected();
+      if(info){
+        const [l,t,r,b]=info.box;
+        if(x>=l&&x<=r&&y>=t&&y<=b){pause();return beginGrip(e,g,'move',info);}
+      }
+    }
+    g.mode='perform';return true;
+  }
   const was=playing;
   pause();
   select(picked.id);
@@ -206,7 +223,8 @@ function stageDown(e,g) {
   const l=selected();
   if (l.locked) return false;
   g.mode='drag';g.particle=picked.index;g.held=was;
-  g.xyz=['x','y','z'].map(k=>currentValue(l,k));
+  g.xyz=authorPosition(l);
+  if(tool==='handles')g.box=measureSelected()?.box;
   g.basis=picked.basis||[1,0,0,0,1,0];
   return true;
 }
@@ -219,6 +237,7 @@ function stageMove(e,g){
   inputPointer(e,true);
   if(g.mode==='take'){moveTake(g,pt);return;}
   if(g.mode==='perform')return;
+  if(g.mode==='handle'){moveGrip(e,g,pt);return;}
   if(g.mode==='pen'){
     const [x,y]=last(g.drawing);
     if(Math.hypot(pt[0]-x,pt[1]-y)>scene.width/viewW && g.drawing.length<8192)g.drawing.push(pt);
@@ -226,18 +245,22 @@ function stageMove(e,g){
   }
   if(g.mode!=='drag'||!g.moved)return;
   capture();
-  const l=selected();
-  const dx=pt[0]-g.point[0],dy=pt[1]-g.point[1];
+  let dx=pt[0]-g.point[0],dy=pt[1]-g.point[1];
   const holdX=e.shiftKey&&Math.abs(dx)<Math.abs(dy);
   const holdY=e.shiftKey&&!holdX;
-  let modified=false;
-  for (let i=0;i<3;i++) {
-    if (i===2 && Math.abs(g.basis[2])+Math.abs(g.basis[5])<1e-7) continue;
-    const value=g.xyz[i]+(holdX?0:dx)*g.basis[i]+(holdY?0:dy)*g.basis[3+i];
-    if (setField('xyz'[i],value)) modified=true;
+  if(holdX)dx=0;
+  if(holdY)dy=0;
+  g.snap=null;
+  if(g.box){
+    if(!e.ctrlKey&&!e.metaKey){
+      g.targets??=targetsForDrag();
+      g.snap=T.snap(engine.motion,g.box,g.targets,dx,dy,(e.pointerType==='touch'?7:4.5)*scene.width/viewW,
+        holdX?2:holdY?1:3);
+      dx=g.snap.dx;dy=g.snap.dy;
+    }
+    g.stat=Math.round(dx)+'  '+Math.round(dy)+' px';
   }
-  if(modified){engine.motion.set(scene);arrange();}else engine.motion.patch(l);
-  updateControls();invalidate();
+  liveTransform(translateLayer(g.basis,g.xyz,dx,dy));
 }
 function useDrawing(points) {
   if(points.length<2)return;
@@ -274,10 +297,10 @@ function stageFinish(g) {
   if(g.mode==='take'){finishTake(g);return;}
   if(g.mode==='pan')changeMode(tool);
   if(g.mode==='pen'){useDrawing(g.drawing);drawOverlay();}
-  if(g.mode==='drag'){
+  if(g.mode==='drag'||g.mode==='handle'){
     commit();
     if (g.moved) refresh();
-    else if (compact())document.body.classList.add('props');
+    else if (g.mode!=='handle'&&compact())document.body.classList.add('props');
     else if (g.held) start();
   }
   invalidate();

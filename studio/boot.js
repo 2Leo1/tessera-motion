@@ -37,6 +37,10 @@ async function action(key,target) {
     case 'redo':return undo(true);
     case 'name':case 'size':case 'settings':return projectSettings();
     case 'scenes':return gallery();
+    case 'handles':
+      pause();changeMode(key);document.body.classList.remove('props');
+      if(selected()?.shape!=='camera')status(L('Drag corners to scale · Shift locks an axis · Arrows nudge','Углы меняют размер · Shift вдоль оси · Стрелки сдвигают'),3200);
+      return;
     case 'take':pause();changeMode(key);document.body.classList.remove('props');return;
     case 'select':case 'hand':case 'pen':
       changeMode(key);document.body.classList.remove('props');return;
@@ -106,6 +110,7 @@ async function action(key,target) {
       revealLayer();
       return;
     default:
+      if(alignKeys.includes(key))return alignLayer(key);
       if(key.startsWith('mod-'))return insertModifier(key.slice(4));
       if(key.startsWith('preview-')) {
         preview=key.slice(8);pref('preview',preview);resetPreview();
@@ -185,6 +190,9 @@ document.addEventListener('keydown',e=>{
     return;
   }
   if(gesture && key!=='escape')return;
+  if(tool==='handles'&&!mod&&!e.altKey&&key.startsWith('arrow')&&nudgeGrip(e,key)){
+    e.preventDefault();return;
+  }
   if(e.altKey && (key==='arrowup'||key==='arrowdown')){
     e.preventDefault();go(key==='arrowup'?'forward':'back');return;
   }
@@ -240,7 +248,7 @@ document.addEventListener('keydown',e=>{
     jump(frame+(key==='arrowright'?1:-1)*(e.shiftKey?10:1));return;
   }
   if(key==='end'){jump(frames()-1);e.preventDefault();return;}
-  const k=({home:'start',g:'scenes',v:'select',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
+  const k=({home:'start',g:'scenes',v:'select',e:'handles',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
     '?':'help',a:'linkMode','=':'zoomIn','+':'zoomIn','-':'zoomOut','0':'zoomReset'})[key];
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });

@@ -8,19 +8,22 @@ function commandSearch() {
   const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
   const basic=['newType','newLetters','newShape','new3d','newParticles','newLab','newContact','newCamera','newLines','newShader','newFilter','newSvg','newMesh','newImage'];
   const layer=selected();
-  const ops=['ideas','scenes','story','filmDemo','take','perform','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
+  const ops=['ideas','scenes','story','filmDemo','take','perform','handles','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
     'linkMode','time','focus','zoomReset','language','help'];
   if(layer) {
     ops.push('copy',layer.locked?'unlock':'lock','visibility');
     if(!layer.locked)ops.push('rename','bind','accent','forward','back');
     if(!layer.locked&&layer.shape!=='camera')ops.push('mattes');
+    if(allowTransform(layer))ops.push(...alignKeys);
     if(layer.shape==='shader' && !layer.locked)ops.push('editShader');
     if(T.canMap(layer)&&!layer.locked)ops.push('decalImage');
     if(['text','letters'].includes(layer.shape)&&!layer.locked)ops.push('typeIdeas');
   }
   const glyphs={newContact:'spark',newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
-  const aliases={newContact:'interaction|trail|contact|brush|след влияния|реакция|контакт|кисть|взаимодействие',
+  const aliases={handles:'scale|rotate|3D|snap|align|привязка|масштаб|вращение|повернуть|выровнять',
+    alignBoth:'center|centre|центр|по центру|выровнять',
+    newContact:'interaction|trail|contact|brush|след влияния|реакция|контакт|кисть|взаимодействие',
     help:'guide|quick start|shortcuts|помощь|справка|быстрый старт|горячие клавиши|подсказки',
     typeIdeas:'animate text|kinetic type|анимация текста|титры',newType:'text|title|текст|надпись|анимация текста',filmDemo:'sample signal garden showreel film demo монтаж демо фильм пример ролик клип',story:'sequence cut edit movie clip join transition film монтаж переходы клип фильм склейка',perform:'mouse interaction capture cursor pressure pointer input жесты движения курсор мышь нажатия запись управление сцена',mattes:'alpha track matte mask cutout luma яркость альфа маска вырезать',newLab:'physics физика симуляция частицы ткань gravity school marbles billiards string cloth',newLetters:'3d шрифт надпись заголовок type signal mono текст',sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
     importAudio:'audio звук музыка ритм bpm',newMesh:'obj модель',newSvg:'path кривая',
@@ -79,7 +82,7 @@ function commandSearch() {
     add(l.name,tr('layer'),glyph(l),()=>{
       select(l.id,true);
       revealLayer();
-      jump(frameFor(l.start));
+      if(seconds()<l.start||seconds()>=(l.end||scene.duration))jump(frameFor(l.start));
     },l.id);
   }
   const placeholder=L('Try “camera”, “size” or “SVG”','Например, «камера», «размер» или SVG');

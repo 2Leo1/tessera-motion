@@ -192,7 +192,7 @@ function inspect() {
     l.matte?group('masking',maskPanel(l)):'',
     group('layout',matrix),group('motion',moving),
     l.simulation==='none'?group('physics',labPanel(l)):'',group('stack',stackList(l)),
-    group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
+    group('transform',alignmentTools()+sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
     group('colorTitle',colorRow('end_color')+field('palette')+field('material')+mapControls(l)+field('blend')+
       sliders('hue','shift','shine','glow')+command('accent','palette')),
     l.contact?'':group('contactTitle',contactPanel(l)),

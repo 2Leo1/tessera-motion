@@ -107,6 +107,7 @@ function removeLayer(l) {
 function quickGuide() {
   const sections=lang==='ru'?[
     ['Начни со сцены','Открой «Сцены», выбери пример и нажми пробел. Меняй число копий, раскладку и движение. Все изменения можно отменить.'],
+    ['Работай на холсте','Нажми E. Потяни угол, чтобы изменить размер, или используй круглые ручки для поворота и наклона. Стрелки сдвигают на пиксель. Shift удерживает ось, Ctrl или ⌘ отключает привязку. V убирает рамку.'],
     ['Создай движение','Выбери слой и поставь ромб рядом с параметром. Перемести оранжевый указатель и измени значение. Нажми ромб на шкале для настройки кривой.'],
     ['Работай с кадрами','Z приблизит кадры у указателя, Shift+Z покажет всё. Ctrl или ⌘ с колесом меняет масштаб, а со стрелками влево и вправо переходит между событиями.'],
     ['Собери фильм','Нажми B. Кнопка «Добавить сцену» в монтаже откроет галерею. S разрежет клип. У второго клипа выбери входящий переход.'],
@@ -116,6 +117,7 @@ function quickGuide() {
     ['Сохрани результат','Проект .tessera можно редактировать. Для готового видео открой «Экспорт». Выбери HTML, если движение должно реагировать на курсор.']
   ]:[
     ['Start from a scene','Open Scenes, choose a study and press Space. Try changing the copies, pattern and motion. Each edit can be undone.'],
+    ['Work on the canvas','Press E. Drag a corner to scale, or use the round handles to rotate and tilt. Arrows nudge by a pixel. Hold Shift to lock an axis, Ctrl or ⌘ to bypass snapping. V hides the handles.'],
     ['Animate a parameter','Click a diamond beside a value. Move the orange playhead and change the value. Click a diamond on the timeline to edit its easing.'],
     ['Zoom into frames','Z zooms to frames at the playhead. Shift+Z fits the timeline. Ctrl or ⌘ with the wheel zooms at the cursor. Hold it with the left or right arrow to step between events.'],
     ['Assemble a film','Press B to open Montage. Add a scene and choose a transition on the second clip. Split at the playhead with S.'],

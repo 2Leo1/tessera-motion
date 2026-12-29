@@ -87,6 +87,7 @@ function translate() {
     b.title=label(b.dataset.go==='size'?'canvasSize':b.dataset.go);
     b.setAttribute('aria-label',tr(b.dataset.go==='size'?'canvasSize':b.dataset.go));
   }
+  describeGrips();
   playButton();
 }
 function updateDirty() {
@@ -303,6 +304,7 @@ function start() {
   clearKey();
   if (frame>=frames()-1) frame=0;
   playing=true;
+  hideGrips();
   stamp=slow=steady=0;
   if(renderRequest){cancelAnimationFrame(renderRequest);renderRequest=0;lastPaint=-1;}
   startSeconds=seconds();
@@ -350,13 +352,15 @@ function invalidate() {
 }
 function changeMode(mode) {
   tool=mode;
-  for (const id of ['select','hand','pen','take']) {
+  for (const id of ['select','handles','hand','pen','take']) {
     byAction(id).classList.toggle('on',id===mode);
     byAction(id).setAttribute('aria-pressed',String(id===mode));
   }
   matte.style.cursor=(mode==='pen'||mode==='take')?'crosshair':mode==='hand'?'grab':'default';
   el('hint').hidden=mode!=='pen' && mode!=='take';
   el('hint').textContent=tr(mode==='take'?'takeHint':'pathHint');
+  if(mode!=='handles')hideGrips();
+  else if(engine)invalidate();
 }
 function download(name,data,type='application/octet-stream') {
   const a=document.createElement('a');
