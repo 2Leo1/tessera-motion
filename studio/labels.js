@@ -1,6 +1,7 @@
 const dictionary={
   scenes:'Scenes|Сцены',save:'Save|Сохранить',export:'Export|Экспорт',layer:'Layer|Слой',props:'Properties|Свойства',
   open:'Open project…|Открыть проект…',fresh:'New project|Новый проект',menu:'Project menu|Меню проекта',
+  find:'Find commands and properties|Поиск команд и свойств',ideas:'Motion ideas|Идеи движения',
   inspector:'Properties|Свойства',
   take:'Record movement|Записать движение',takeHint:'Drag to perform · Shift adds a comet · Esc cancels|Веди мышью · Shift добавит комету · Esc для отмены',
   recording:'Recording|Запись',recorded:'Movement recorded|Движение записано',
@@ -24,7 +25,7 @@ const dictionary={
   restart:'Start over|Начать заново',changed:'Unsaved changes|Есть изменения',help:'Quick guide|Как работать',
   markers:'Rhythm marker|Отметка ритма',added:'Marker added|Метка добавлена',runner:'Press Space or tap to pause|Пробел или касание для паузы'
 };
-const keys={undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',hand:'H',take:'R',pen:'P',text:'T',focus:'F',cue:'M'};
+const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',hand:'H',take:'R',pen:'P',text:'T',focus:'F',cue:'M'};
 if(!navigator.platform.includes('Mac'))Object.keys(keys).forEach(k=>keys[k]=keys[k].replace('⌘','Ctrl'));
 const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 let lang=location.hash.includes('ru')?'ru':'en';
@@ -48,7 +49,7 @@ Object.assign(dictionary,{
   transparent:'Transparent|Прозрачный', bloom:'Glow|Свечение',fringe:'Fringing|Аберрация',grain:'Grain|Зерно',vignette:'Vignette|Виньетка',mirror:'Symmetry|Симметрия',
   fx:'Post effects|Эффекты кадра',editShader:'Shader code…|Код шейдера…',enterShader:'Use shader|Применить',
   shaderPermission:'Review custom shader code to enable it|Чтобы включить шейдер, проверь его код',
-  gpuFX:'Post effects need WebGL 2|Для эффектов нужен WebGL 2',gpuShader:'GLSL needs WebGL 2|Для GLSL нужен WebGL 2',
+  gpuFX:'CPU bloom uses brightness. Per-layer glow needs WebGL 2.|На CPU свечение зависит от яркости. Для свечения отдельных слоёв нужен WebGL 2.',gpuAlpha:'Transparency needs WebGL 2|Для прозрачности нужен WebGL 2',gpuShader:'GLSL needs WebGL 2|Для GLSL нужен WebGL 2',
   perf:'Preview quality|Качество просмотра',auto:'Automatic|Авто',full:'Full resolution|Полное',half:'Half resolution|Половина',draft:'Fast|Быстро',
   layerMenu:'Add layer|Добавить слой',create:'Create|Создать',hide:'Hide|Скрыть',show:'Show|Показать',
   lock:'Lock|Закрепить',unlock:'Unlock|Открепить',locked:'Locked|Закреплён',shape:'Shape|Форма',material:'Material|Материал',

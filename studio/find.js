@@ -1,0 +1,122 @@
+// Search includes the other language and the exact names used by the SDK.
+function commandSearch() {
+  const commands=[];
+  const normalize=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[_./·—|]+/g,' ').replace(/\s+/g,' ').trim();
+  const add=(name,group,sym,fn,aliases='',hotkey='')=>{
+    commands.push({name,group,sym,fn,hotkey,titles:aliases.split('|').map(normalize),terms:normalize([name,group,aliases].join(' '))});
+  };
+  const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
+  const basic=['newType','newShape','new3d','newParticles','newCamera','newLines','newShader','newSvg','newMesh','newImage'];
+  const layer=selected();
+  const ops=['ideas','scenes','take','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
+    'linkMode','time','focus','zoomReset','language','help'];
+  if(layer) {
+    ops.push('copy',layer.locked?'unlock':'lock','visibility');
+    if(!layer.locked)ops.push('rename','bind','accent','forward','back');
+    if(layer.shape==='shader' && !layer.locked)ops.push('editShader');
+  }
+  const glyphs={newType:'text',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
+    newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
+  const aliases={sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
+    importAudio:'audio звук музыка ритм bpm',newMesh:'obj модель',newSvg:'path кривая',
+    newCamera:'облет наезд zoom pan',language:'английский русский english russian язык',ideas:'animate presets анимировать пресеты шаблон',export:'video png gif mp4 webm zip html видео',settings:'canvas size duration fps resolution размер холст длительность фон background'};
+  for(const key of ops){
+    add(tr(key),basic.includes(key)?make:actions,glyphs[key]||(iconPath[key]?key:'right'),()=>go(key,byAction(key)||byAction('size')),
+      key+'|'+dictionary[key]+'|'+(aliases[key]||''),keys[key]);
+  }
+  if(layer) {
+    const seen=new Set();
+    for(const row of $all('[data-row]',panel)){
+      const k=row.dataset.row,id=row.closest('details')?.dataset.group;
+      if(seen.has(k)||!id)continue;
+      const item=row.querySelector('input,select');
+      if(!item)continue;
+      seen.add(k);
+      const name=row.querySelector('.legend')?.textContent || tr(k);
+      add(name,tr(id),'edit',()=>{
+        expanded.add(id);
+        document.body.classList.remove('focus');
+        select(layer.id,true);
+        const row=$all('[data-row]',panel).find(r=>r.dataset.row===k&&r.closest('details').dataset.group===id);
+        row?.scrollIntoView({block:'center'});
+        const input=row?.querySelector('input.value')||row?.querySelector('select,input');
+        input?.focus({preventScroll:true});
+        if(input?.type==='number')input.select();
+      },k+' '+(dictionary[k]||'')+' '+(C.controls[k]?.slice(4).join(' ')||''));
+    }
+    if(!layer.locked && layer.mods.length<16)C.modifiers.forEach((k,i)=>{
+      const ru=optionRU.modifiers.split('|')[i];
+      add(optionLabel('modifiers',k),accent,'wave',()=>{
+        if(compact())document.body.classList.add('props');
+        insertModifier(k);
+      },k+' '+ru+' modifier effect эффект');
+    });
+    if(!layer.locked&&layer.shape!=='camera') {
+      for(const field of ['shape','layout','motion','material','links']){
+        const list=C.selectors[field];
+        C[list].forEach((value,i)=>{
+          if(field==='shape'&&['camera','image','mesh'].includes(value))return;
+          if(value==='path'&&!layer.path.length)return;
+          const name=optionLabel(list,value);
+          add(name,tr(field),'right',()=>{
+            applyChoice(field,value);
+            if(compact())document.body.classList.add('props');
+          },value+' '+optionRU[list].split('|')[i]+' '+(dictionary[field]||''));
+        });
+      }
+    }
+  }
+  for(const l of [...scene.layers].reverse()){
+    add(l.name,tr('layer'),glyph(l),()=>{
+      select(l.id,true);
+      $all('.track[data-id]').find(e=>e.dataset.id===l.id)?.querySelector('.label')?.scrollIntoView({block:'nearest'});
+      jump(frameFor(l.start));
+    },l.id);
+  }
+  const placeholder=L('Try “camera”, “size” or “SVG”','Например, «камера», «размер» или SVG');
+  modal(tr('find'),'<input type="search" autocomplete="off" id="searchBox" aria-label="'+esc(tr('find'))+
+    '" placeholder="'+esc(placeholder)+'" role="combobox" aria-controls="found" aria-expanded="true">'+
+    '<div id="found" role="listbox"></div>');
+  dialog.classList.add('finder');
+  const input=el('searchBox'),list=el('found');
+  let chosen=0,results=[];
+  const show=()=>{
+    const query=normalize(input.value), words=query.split(' ');
+    const score=item=>{
+      if(!query)return 0;
+      const title=normalize(item.name);
+      return title===query||item.titles.includes(query)?0:title.startsWith(query)?1:title.includes(query)?2:item.terms.includes(' '+query+' ')?3:4;
+    };
+    results=commands.filter(item=>words.every(w=>item.terms.includes(w))).sort((a,b)=>score(a)-score(b)).slice(0,120);
+    chosen=0;
+    list.innerHTML=results.map((a,i)=>'<button role="option" tabindex="-1" aria-selected="'+(!i)+'" id="found-'+i+'" data-result="'+i+'">'+
+      icon(a.sym,16)+'<span>'+esc(a.name)+'</span><small>'+esc(a.hotkey||a.group)+'</small></button>').join('')||
+      '<p class="muted">'+esc(L('No matches','Совпадений нет'))+'</p>';
+    list.scrollTop=0;
+    input.setAttribute('aria-activedescendant',results.length?'found-0':'');
+  };
+  function choose(i){
+    const c=results[i];
+    if(!c)return;
+    const playBefore=wasPlaying;
+    dismiss(false);
+    c.fn();
+    if(playBefore&&!dialog.open&&!playing&&['edit','wave'].includes(c.sym)&&!document.activeElement?.matches('input,select'))start();
+  }
+  input.addEventListener('keydown',e=>{
+    if(e.isComposing)return;
+    if(e.key==='Escape'){e.preventDefault();dismiss();return;}
+    if(e.key==='Enter'){e.preventDefault();choose(chosen);return;}
+    if(!results.length || !['ArrowUp','ArrowDown'].includes(e.key))return;
+    e.preventDefault();
+    list.children[chosen].setAttribute('aria-selected','false');
+    chosen=(chosen+(e.key==='ArrowDown'?1:-1)+results.length)%results.length;
+    const target=list.children[chosen];
+    target.setAttribute('aria-selected','true');
+    target.scrollIntoView({block:'nearest'});
+    input.setAttribute('aria-activedescendant',target.id);
+  });
+  input.oninput=show;
+  list.onclick=e=>{const b=e.target.closest('button[data-result]');if(b)choose(+b.dataset.result);};
+  show();input.focus();
+}

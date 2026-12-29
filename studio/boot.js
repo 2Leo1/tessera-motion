@@ -6,9 +6,11 @@ async function action(key,target) {
   const l=selected();
   switch(key) {
     case 'menu': return popup(target,[
-      ['fresh','plus'],['open','open'],['save','save'],pref(storageKey)&&['restore','reset'],'-',
+      ['find','search'],['ideas','spark'],'-',['fresh','plus'],['open','open'],['save','save'],pref(storageKey)&&['restore','reset'],'-',
       ['settings','frame'],['perf','scan'],['audio','music'],['export','export'],'-',['language','globe'],['help','help']
     ]);
+    case 'find':return commandSearch();
+    case 'ideas':return ideas();
     case 'language':
       lang=lang==='en'?'ru':'en';pref('language',lang);translate();refresh();return;
     case 'help':return quickGuide();
@@ -155,6 +157,9 @@ document.addEventListener('keydown',e=>{
     }
     if(key==='enter'||key===' ')return;
     closePop();
+  }
+  if((mod&&key==='k')||(key==='/'&&!e.target.closest('input,textarea,select'))){
+    e.preventDefault();go('find');return;
   }
   if(mod && ['s','o'].includes(key)){
     e.preventDefault();go(key==='s'?'save':'open');return;

@@ -1,0 +1,168 @@
+// Live previews share one temporary renderer. No other canvas gets a GPU
+// context and hover never mutates the user's animation or its undo history.
+function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
+  let frameId=0,stopped=false,renderer=null,index=0,active=-1,current=-1,hoveredAt=0,lastPaint=0;
+  const cards=items.map((item,i)=>'<button data-'+tag+'="'+i+'"><canvas width="416" height="234"></canvas><span>'+
+    esc(item.name)+'</span></button>').join('');
+  modal(title,tabs+(info?'<p class="card-info">'+esc(info)+'</p>':'')+'<div class="cards">'+cards+'</div>',true,()=>{
+    stopped=true;
+    cancelAnimationFrame(frameId);
+    if(renderer) {
+      const gl=renderer.backend.gl;
+      renderer.dispose();
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  });
+  dialog.classList.add('collection');
+  const canvas=document.createElement('canvas');
+  renderer=new T.Engine(canvas,{layers:[]},{software:engine.kind==='software',trusted:shadeStore});
+  if(tag==='idea')renderer.assets=engine.assets;
+  const buttons=$all('.cards button',dialog);
+  const mark=i=>{
+    if(hiddenMotion || stopped)return;
+    active=i;
+    hoveredAt=performance.now();
+    if(!frameId)frameId=requestAnimationFrame(paint);
+  };
+  function paint(now){
+    if(stopped)return;
+    const i=index<buttons.length?index++:active;
+    if(i>=0 && (!lastPaint || now-lastPaint>38 || current!==i)) {
+      const item=items[i],model=item.model;
+      const out=buttons[i].querySelector('canvas'),ctx=out.getContext('2d');
+      try{
+        if(current!==i){
+          renderer.motion.set(model);
+          const f=Math.min(out.width/model.width,out.height/model.height);
+          renderer.resize(Math.max(1,Math.round(model.width*f)),Math.max(1,Math.round(model.height*f)));
+          current=i;
+        }
+        const dt=i===active?Math.max(0,now-hoveredAt)/1000:0;
+        const span=item.span||model.duration;
+        renderer.render((item.begin||0)+(dt+span*(item.offset??.18))%span,{quality:'draft'});
+        ctx.fillStyle='#111216';ctx.fillRect(0,0,out.width,out.height);
+        ctx.drawImage(canvas,(out.width-canvas.width)/2,(out.height-canvas.height)/2);
+      }catch(e){
+        buttons[i].title=e.message;
+        ctx.fillStyle='#ffb36b';ctx.font='20px system-ui';ctx.fillText('⚠ '+tr('perf'),15,120);
+        active=-1;
+      }
+      lastPaint=now;
+    }
+    frameId=index<buttons.length||active>=0?requestAnimationFrame(paint):0;
+  }
+  buttons.forEach((b,i)=>{
+    b.onpointerenter=b.onfocus=()=>mark(i);
+    b.onpointerleave=b.onblur=()=>{active=-1;};
+    b.onclick=async()=>{
+      dismiss(false);
+      try {await activate(items[i],i);}catch(e){report(e);}
+    };
+  });
+  frameId=requestAnimationFrame(paint);
+}
+function variations(l) {
+  const effects=[],start=l.start,span=(l.end||scene.duration)-start;
+  const unit=Math.min(scene.width,scene.height);
+  const wave=(field,amount,rate=1,phase=0)=>({field,source:'sine',amount,rate,phase});
+  const mod=(kind,amount,extras={})=>T.modifier({kind,amount,...extras});
+  // New channel samples replace just the channels named by a recipe. The
+  // drawing, parent, unrelated events and signal bindings remain intact.
+  function add(name,props={},paths={},signals=[],mods=[]){
+    const channels=Object.keys(paths);
+    const keys=l.keys.filter(k=>!channels.includes(k.field));
+    for (const [field,path] of Object.entries(paths)){
+      for(const [t,value,ease='sine'] of path){
+        keys.push({field,time:start+span*t,value:T.adjust(field,value),ease});
+      }
+    }
+    if(keys.length>262144||l.bindings.length+signals.length>1024)return;
+    const changes={...props,keys,bindings:[...l.bindings,...signals],mods:[...l.mods,...mods].slice(-16)};
+    if(l.mods.length+mods.length>16)return;
+    const layer={...l,...changes,enabled:true};
+    const model={...scene,layers:scene.layers.map(a=>a===l?layer:a)};
+    effects.push({name,model,layer,begin:start,span,offset:.29});
+  }
+  const trip=(a,b)=>[[0,a],[.5,b],[1,a]];
+  const round=(a,b)=>[[0,a,'linear'],[1,b]];
+  if(l.shape==='camera'){
+    add(L('Dolly','Наезд'),{},{scale:trip(l.scale,l.scale*1.35)});
+    add(L('Orbit','Облёт'),{},{ry:round(l.ry,l.ry+360)});
+    add(L('Overhead','Сверху'),{},{rx:trip(l.rx,l.rx-68),rz:trip(l.rz,l.rz+45)});
+    add(L('Tracking','Проезд'),{},{x:trip(l.x,l.x+unit*.29),ry:trip(l.ry,l.ry-15)});
+    add(L('Corkscrew','Спираль'),{},{rz:round(l.rz,l.rz+360),scale:trip(l.scale,l.scale*.62)});
+    add(L('Parallax','Параллакс'),{},{},[wave('x',unit*.24),wave('y',unit*.09,2),wave('ry',-13)]);
+  } else if(l.shape==='shader'){
+    const shaders=Object.keys(T.glsl).filter(s=>s.endsWith('.toy')).map(s=>s.slice(0,-4));
+    for(const shader of shaders)add(shader[0].toUpperCase()+shader.slice(1),{shader,source:''},{p1:trip(.18,.92),p3:trip(.36,.68)});
+    add(L('Slow burn','Перелив'),{}, {p1:trip(.3,1),p2:trip(.85,.2),hue:round(l.hue,l.hue+360)});
+  } else if(l.count>1){
+    const halo={shift:1,palette:'pulse'};
+    add(L('Wind tunnel','Аэротруба'),halo,{},[],[mod('flow',.72,{turns:2.5}),mod('twistY',.4)]);
+    add(L('Iris','Диафрагма'),{fan:1,pulse:.31,spread:2}, {ry:trip(l.ry,l.ry-32)},[],[mod('lens',1,{reach:1.55,x:.3})]);
+    add(L('Inside out','Наизнанку'),{target:l.layout==='sphere'?'trefoil':'sphere',morph:'cycle',speed:1,spin:1},
+      {ry:round(l.ry,l.ry+360)});
+    add(L('Vortex','Водоворот'),{...halo,motion:'vortex',amount:.58,speed:1,roll:30},{},[],[mod('tornado',.62,{turns:1})]);
+    add(L('Flying pages','Перелистывание'),{...halo,motion:'flutter',amount:.82,spread:2},{rx:trip(l.rx,l.rx+44)},[],[mod('peel',.75,{spread:2})]);
+    add(L('Echo chamber','Эхо'),{motion:'tide',amount:.8,echoes:l.count>2400?1:4,shutter:.26,wrap_trails:true,falloff:.5},
+      {rz:trip(l.rz,l.rz-34)},[],[mod('accordion',.7,{turns:4})]);
+  } else {
+    const s=l.scale,t=l.ry,r=l.rz;
+    const short={echoes:5,falloff:.58,shutter:Math.min(.22,span*.06),wrap_trails:true};
+    add(L('Landing','Приземление'),{},
+      {scale:[[0,s*.14,'spring'],[.32,s],[.8,s,'in'],[1,s*.14]],y:[[0,l.y-unit*.25,'bounce'],[.53,l.y],[.8,l.y],[1,l.y-unit*.25]]});
+    add(L('Slingshot','Рогатка'),short,{rz:trip(r-10,r+18)},[wave('x',unit*.255),wave('y',unit*.124,2)]);
+    add(L('Turntable','Витрина'),{}, {ry:round(t,t+360),rx:trip(l.rx-15,l.rx+15)});
+    add(L('Heartbeat','Сердцебиение'),{motion:'heartbeats',amount:.54,speed:Math.max(1,Math.round(span*.72))},
+      {rz:trip(r-4,r+4)});
+    add(L('Focus pull','Вылет'),short,{z:[[0,l.z-unit*.45,'quint'],[.48,l.z+unit*.33,'quint'],[1,l.z-unit*.45]],
+      rx:trip(l.rx+35,l.rx-24),ry:trip(t-30,t+30)});
+    add(L('Fold away','Складка'),{},{sx:[[0,l.sx,'expo'],[.32,l.sx*.02,'inOut'],[.68,l.sx,'expo'],[1,l.sx]],
+      rz:[[0,r,'sine'],[.3,r+85,'hold'],[.33,r-85],[.7,r],[1,r]]});
+  }
+  return effects;
+}
+function colorIdeas() {
+  const looks=[
+    [L('Marine','Прилив'),'#080e23','#35d9db','#ff9264','#e4fbff'],
+    [L('Graphite','Графит'),'#e5e3d9','#192027','#494d54','#e63519'],
+    [L('Poppy','Мак'),'#390e14','#fd302e','#fcb163','#fff5dc'],
+    [L('Cobalt','Кобальт'),'#120a9d','#effcff','#9cbfff','#ecff55'],
+    [L('Pollen','Пыльца'),'#e7ff31','#151618','#3f3740','#ed391f'],
+    [L('Plum','Слива'),'#1a102b','#a480ff','#ff6390','#ffe2d2']
+  ];
+  return looks.map(([name,background,a,b,c])=>{
+    const layers=scene.layers.map((l,i)=>l.locked||l.shape==='camera'||l.shape==='image'?l:
+      {...l,color:l.shape==='text'?c:i%3===0?a:i%3===1?b:c,end_color:i%3===0?b:i%3===1?c:a,
+        blend:background==='#e5e3d9'||background==='#e7ff31'?'normal':l.blend});
+    return {name,model:{...scene,background,layers}};
+  });
+}
+function ideas(colors=false) {
+  const l=selected();
+  if(!l)return gallery();
+  const valid=!l.locked && l.start<Math.min(l.end||scene.duration,scene.duration);
+  const presets=valid?variations(l):[];
+  if(!presets.length)colors=true;
+  const items=colors?colorIdeas():presets;
+  const tabs='<div class="idea-tabs"><button id="ideas-move" class="'+(colors?'':'on')+'" '+(!presets.length?'disabled':'')+'>'+
+    tr('motion')+'</button><button id="ideas-looks" class="'+(colors?'on':'')+'">'+tr('color')+'</button></div>';
+  const hint=colors?L('Recolor the composition. Locked layers keep their colors.','Изменится цвет сцены и всех незакреплённых слоёв.'):
+    l.name+' · '+L('Preview an idea, then select to apply. Undo in one step.','Выбери вариант для слоя. Одна отмена вернёт оригинал.');
+  cardsDialog(tr('ideas'),items,{tag:'idea',info:hint,tabs,activate:async item=>{
+    edit(()=>{
+      if(colors){
+        scene.background=item.model.background;
+        scene.layers=item.model.layers;
+      }else{
+        Object.assign(l,item.layer);
+        frame=frameFor(l.start);
+        if(l.mods.length)expanded.add('stack');
+      }
+      selectedKey=null;
+    });
+    if(!hiddenMotion)start();
+  }});
+  el('ideas-move').onclick=()=>ideas(false);
+  el('ideas-looks').onclick=()=>ideas(true);
+}

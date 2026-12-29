@@ -1,51 +1,7 @@
-// Templates are normal projects. One reusable renderer draws every thumbnail.
-function gallery() {
-  let index=0,stopped=false,request=0,holder=null;
-  const cards=LIBRARY.map((s,i)=>'<button data-example="'+i+'"><canvas width="480" height="270"></canvas><span>'+esc(s.name)+'</span></button>').join('');
-  modal(tr('songs'),'<div class="cards">'+cards+'</div>',true,()=>{
-    stopped=true;
-    cancelAnimationFrame(request);
-    if(holder) {
-      const gl=holder.backend.gl;
-      holder.dispose();
-      gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    }
+function gallery(){
+  cardsDialog(tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw)})),{
+    activate:(_,i)=>replaceScene(LIBRARY[i],{play:true})
   });
-  const canvas=document.createElement('canvas');
-  holder=new T.Engine(canvas,{layers:[]},{software:engine.kind==='software'});
-  holder.resize(480,270);
-  const buttons=$all('[data-example]',dialog);
-  const models=LIBRARY.map(s=>T.project(s));
-  let active=-1,current=-1,hoveredAt=0,last=0;
-  function paint(now) {
-    if(stopped)return;
-    const i=index<buttons.length ? index++ : active;
-    if (i>=0 && (!last || now-last>34 || current!==i)) {
-      if (current!==i) {
-        holder.motion.set(models[i]);
-        current=i;
-      }
-      const dt=active===i?Math.max(0,now-hoveredAt)/1000:0;
-      holder.render((dt+models[i].duration*.18)%models[i].duration,{quality:'draft'});
-      buttons[i].querySelector('canvas').getContext('2d').drawImage(canvas,0,0);
-      last=now;
-    }
-    if(index<buttons.length || active>=0)request=requestAnimationFrame(paint);
-    else request=0;
-  }
-  buttons.forEach((b,i)=>{
-    b.onpointerenter=()=>{
-      if(hiddenMotion)return;
-      active=i;hoveredAt=performance.now();
-      if(!request)request=requestAnimationFrame(paint);
-    };
-    b.onpointerleave=()=>{active=-1;};
-    b.onclick=async()=>{
-      dismiss(false);
-      try {await replaceScene(LIBRARY[i],{play:true});}catch(e){report(e);}
-    };
-  });
-  request=requestAnimationFrame(paint);
 }
 const autumn=['#ff7041','#ffe9b0','#8ee9f2','#fe799a','#e1b4ff','#9baafe','#faead7','#e8ff7e'];
 const themes=[

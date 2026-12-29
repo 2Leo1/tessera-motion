@@ -53,6 +53,7 @@
     constructor() {
       this.files = new Map();
       this.labels = new Map();
+      this.labelPixels=0;
     }
     load(scene,motion) {
       const current = new Map(), pending=[];
@@ -81,10 +82,19 @@
     }
     sprite(layer) {
       if (layer.shape === 'text') {
-        const key = layer.font + '\n' + layer.text;
+        const displayHeight=layer.size*Math.max(layer.sx,layer.sy)*layer.scale;
+        const resolution=displayHeight>540?768:displayHeight>146?512:256;
+        const key = resolution+' '+layer.font + '\n' + layer.text;
         if (!this.labels.has(key)) {
-          if (this.labels.size >= 24) this.labels.delete(this.labels.keys().next().value);
-          this.labels.set(key,textMask(layer.text,layer.font));
+          const label=textMask(layer.text,layer.font,resolution);
+          const pixels=label.width*label.height;
+          while(this.labels.size && (this.labels.size>=24 || this.labelPixels+pixels>16777216)) {
+            const [k,img]=this.labels.entries().next().value;
+            this.labelPixels-=img.width*img.height;
+            this.labels.delete(k);
+          }
+          this.labelPixels+=pixels;
+          this.labels.set(key,label);
         }
         return this.labels.get(key);
       }

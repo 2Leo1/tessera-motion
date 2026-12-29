@@ -124,6 +124,9 @@
       const g = this.gl;
       this.shaders = new Map();
       this.textures = new Map();
+      this.texturePixels=0;
+      this.aniso=g.getExtension('EXT_texture_filter_anisotropic');
+      this.filter=this.aniso?Math.min(4,g.getParameter(this.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
       this.geometries = new Map();
       this.screen = g.createVertexArray();
       this.lines = g.createVertexArray();
@@ -210,12 +213,16 @@
       const g=this.gl;
       let t=this.textures.get(source);
       if (!t) {
-        if (this.textures.size >= 24) {
+        const pixels=source.width*source.height;
+        while(this.textures.size && (this.textures.size>=24 || this.texturePixels+pixels>33554432)) {
           const key = this.textures.keys().next().value;
+          this.texturePixels-=key.width*key.height;
           g.deleteTexture(this.textures.get(key));
           this.textures.delete(key);
         }
         t=texture(g,0,0,source);
+        if(this.aniso)g.texParameterf(g.TEXTURE_2D,this.aniso.TEXTURE_MAX_ANISOTROPY_EXT,this.filter);
+        this.texturePixels+=pixels;
         this.textures.set(source,t);
       }
       return t;
