@@ -139,6 +139,10 @@ priv fn key_issue(key: Key) -> str {
     let field = channels_id(key.field)
     if field < 0 { return "field must name an animatable channel" }
     if eases_id(key.ease) < 0 { return "ease is unknown" }
+    if !key.x1.is_finite() || key.x1 < 0.0 || key.x1 > 1.0 { return "x1 must be 0 to 1" }
+    if !key.x2.is_finite() || key.x2 < 0.0 || key.x2 > 1.0 { return "x2 must be 0 to 1" }
+    if !key.y1.is_finite() || key.y1.abs() > 4.0 { return "y1 must be -4 to 4" }
+    if !key.y2.is_finite() || key.y2.abs() > 4.0 { return "y2 must be -4 to 4" }
     if !key.time.is_finite() || key.time < 0.0 || key.time > 1000000000.0 {
         return "time must be 0 to 1,000,000,000 seconds"
     }

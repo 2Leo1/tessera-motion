@@ -2,7 +2,7 @@
   "shapes":["rect","disc","ring","triangle","hexagon","star","heart","diamond","cube","sphere","cylinder","cone","torus","octahedron","icosahedron","knot","mobius","surface","text","image","shader","mesh"],
   "layouts":["single","ring","grid","line","spiral","phyllotaxis","sphere","torus","helix","wave","lissajous","heart","cloud","path","trefoil","rose","tunnel","mobius","cube","pendulum","shell","dna","hopf","butterfly","galaxy","hilbert","snowflake","crown","vortex","fern"],
   "motions":["still","orbit","pulse","tumble","wave","twist","flock","ripples","pendulum","fountain","explode","flutter","fold","tide","clockwork","bounce","tunnel","chase","ribbon","scatter","heartbeats","vortex","draw","conveyor"],
-  "eases":["linear","smooth","hold","in","out","inOut","back","bounce","spring","sine","expo","step4","step8","quint","elastic","snap"],
+  "eases":["linear","smooth","hold","in","out","inOut","back","bounce","spring","sine","expo","step4","step8","quint","elastic","snap","bezier"],
   "signals":["beat","low","mid","high","level","pointerX","pointerY","press","sine","triangle","saw","square","noise","cue"],
   "materials":["flat","satin","chrome","glass","wire","normal","ink"],
   "connections":["none","chain","loop","rays","skip","grid","stitch"],

@@ -313,3 +313,6 @@ kbd{font:12px var(--mono);border-radius:4px;background:var(--field);border:1px s
   .track .label .name{width:32px}
 }
 @media(max-width:390px){#tools .cluster>button{padding:0 3px;min-width:23px}#tools .cluster{gap:0}#size{font-size:10px}}
+#key-plot.draggable{cursor:crosshair;touch-action:none}
+.points{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;color:var(--dim);font-size:11px}
+.points input{margin-top:3px;font:12px var(--mono);padding-left:6px;padding-right:4px}

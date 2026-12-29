@@ -56,7 +56,7 @@
         if (layer.bindings.some(b => b.field === 'count')) capacity = limit;
       }
       // A spring or overshoot curve may move beyond both keyed counts.
-      if (scene.layers.some(l => l.keys.some(k => k.field === 'count' && ['back','spring','elastic'].includes(k.ease)))) capacity = limit;
+      if (scene.layers.some(l => l.keys.some(k => k.field === 'count' && ['back','spring','elastic','bezier'].includes(k.ease)))) capacity = limit;
       this.capacity = capacity;
       this.dstAt = chunk(capacity*inst*4);
       this.linksAt = chunk(needLinks ? 2*capacity*inst*4 : 0);

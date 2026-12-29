@@ -77,13 +77,16 @@ priv struct Event {
     time: f64
     value: f64
     ease: f64
+    index: u64
 }
 
 // The stable order of keys at the same time is important for stepped motion.
 priv fn compile_tracks(layer: tessera.Layer) -> Vec<f64> {
     let events = Vec.with_capacity<Event>(layer.keys.len())
-    for key in layer.keys {
+    for index in 0..layer.keys.len() {
+        let key = layer.keys[index]
         events.push(Event {
+            index,
             channel: tessera.channels_id(key.field).to_u64(), time: key.time,
             value: key.value, ease: tessera.eases_id(key.ease).to_f64(),
         })
@@ -96,13 +99,25 @@ priv fn compile_tracks(layer: tessera.Layer) -> Vec<f64> {
     while i < events.len() {
         let start = i
         let channel = events[i].channel
-        while i < events.len() && events[i].channel == channel { i += 1 }
+        let custom = false
+        while i < events.len() && events[i].channel == channel {
+            if events[i].ease == 16.0 { custom = true }
+            i += 1
+        }
         out.push(channel.to_f64())
-        out.push((i - start).to_f64())
+        let length = (i - start).to_f64()
+        out.push(if custom { -length } else { length })
         for j in start..i {
             out.push(events[j].time)
             out.push(events[j].value)
             out.push(events[j].ease)
+            if custom {
+                let key = layer.keys[events[j].index]
+                out.push(key.x1.to_f64())
+                out.push(key.y1.to_f64())
+                out.push(key.x2.to_f64())
+                out.push(key.y2.to_f64())
+            }
         }
     }
     for binding in layer.bindings {

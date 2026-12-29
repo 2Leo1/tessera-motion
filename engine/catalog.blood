@@ -466,6 +466,7 @@ pub fn eases_id(key: str) -> i32 {
     if key == "quint" { return 13 }
     if key == "elastic" { return 14 }
     if key == "snap" { return 15 }
+    if key == "bezier" { return 16 }
     -1
 }
 

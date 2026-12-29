@@ -40,6 +40,10 @@ pub struct Key {
     pub time: f64
     pub value: f64
     pub ease: str = "smooth"
+    pub x1: f32 = 0.25
+    pub y1: f32 = 0.1
+    pub x2: f32 = 0.25
+    pub y2: f32 = 1.0
 }
 
 /// Add an external or analytical signal to an animated field.

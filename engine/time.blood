@@ -45,25 +45,63 @@ pub fn ease_api(kind: i32, progress: f32) -> f32 {
     ease(kind, progress)
 }
 
-/// Track blocks are [channel,count,(time,value,ease)*count]. The last key wins at a tie.
-priv fn segment(keys: [f64], first: u64, count: u64, t: f64) -> f32 {
+@inline
+priv fn bez(t: f64, a: f64, b: f64) -> f64 {
+    let v = 1.0-t
+    t*(3.0*v*(a*v+b*t)+t*t)
+}
+
+/// Solve the time coordinate of a CSS-style cubic with bracketed Newton
+/// iterations. A flat tangent falls back to bisection. Overshoot is allowed.
+pub fn cubic(x: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f32 {
+    if x <= 0.0 { return 0.0 }
+    if x >= 1.0 { return 1.0 }
+    let a = x1.clamp(0.0,1.0)
+    let b = x2.clamp(0.0,1.0)
+    let lo = 0.0f64
+    let hi = 1.0f64
+    let t = x
+    for _i in 0..26u32 {
+        let v = 1.0-t
+        let error = bez(t,a,b)-x
+        if error.abs() < 0.0000000000001 { break }
+        if error < 0.0 { lo = t } else { hi = t }
+        let derivative = 3.0*(v*v*a + 2.0*v*t*(b-a) + t*t*(1.0-b))
+        let candidate = t-error/derivative.max(0.0000001)
+        t = if candidate>lo && candidate<hi { candidate } else { (lo+hi)*0.5 }
+    }
+    bez(t,y1,y2).to_f32()
+}
+
+@export("tm_bezier")
+pub fn bezier_api(x: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f32 {
+    cubic(x,x1,y1,x2,y2)
+}
+
+/// A positive count selects [time,value,ease]. A negative count adds four
+/// Bezier coordinates to each key. The last key wins at a tie.
+priv fn segment(keys: [f64], first: u64, count: u64, stride: u64, t: f64) -> f32 {
     if t < keys[first] { return keys[first + 1].to_f32() }
     let lo: u64 = 0
     let hi = count
     while lo + 1 < hi {
         let q = (lo + hi) / 2
-        if keys[first + 3 * q] <= t { lo = q } else { hi = q }
+        if keys[first + stride * q] <= t { lo = q } else { hi = q }
     }
-    let idx = first + 3 * lo
+    let idx = first + stride * lo
     let a = keys[idx + 1].to_f32()
     // A hold is chosen by f64 comparisons above. Near the end of the
     // interval, its f32 interpolation fraction may already round to 1.
     if hi == count || keys[idx + 2] == 2.0 { return a }
-    let width = keys[idx + 3] - keys[idx]
+    let width = keys[idx + stride] - keys[idx]
     if width <= 0.0 { return a }
-    let k = ((t - keys[idx]) / width).to_f32()
-    let w = ease(keys[idx + 2].to_i32_sat(), k)
-    a + w * (keys[idx + 4].to_f32() - a)
+    let k = (t - keys[idx]) / width
+    let w = if stride==7 && keys[idx+2]==16.0 {
+        cubic(k,keys[idx+3],keys[idx+4],keys[idx+5],keys[idx+6])
+    } else {
+        ease(keys[idx + 2].to_i32_sat(), k.to_f32())
+    }
+    a + w * (keys[idx + stride + 1].to_f32() - a)
 }
 
 priv fn signal_at(source: u32, cycle: f32, values: [f32]) -> f32 {
@@ -107,8 +145,9 @@ pub fn animate(time: f64, start: f64, end: f64, bpm: f32, base: [f32], keys: [f6
         if keys.len() - k < 2 { return 0 }
         let channel = keys[k].to_u32_sat().to_u64()
         if channel >= CHANNELS || keys[k] != channel.to_f64() { return 0 }
-        let count = keys[k + 1].to_u32_sat().to_u64()
-        if count.to_f64() != keys[k + 1] { return 0 }
+        let stride: u64 = if keys[k+1]<0.0 { 7 } else { 3 }
+        let count = keys[k + 1].abs().to_u32_sat().to_u64()
+        if count.to_f64() != keys[k + 1].abs() { return 0 }
         k += 2
         if count == 0 {
             if keys.len() - k < 4 { return 0 }
@@ -117,9 +156,9 @@ pub fn animate(time: f64, start: f64, end: f64, bpm: f32, base: [f32], keys: [f6
             values[channel] += keys[k + 1].to_f32() * v
             k += 4
         } else {
-            if count > (keys.len() - k) / 3 { return 0 }
-            values[channel] = segment(keys, k, count, time)
-            k += 3 * count
+            if count > (keys.len() - k) / stride { return 0 }
+            values[channel] = segment(keys, k, count, stride, time)
+            k += stride * count
         }
         if !values[channel].is_finite() { return 0 }
         values[channel] = clamp_control(channel, values[channel])

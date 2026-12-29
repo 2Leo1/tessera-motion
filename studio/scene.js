@@ -92,8 +92,15 @@
       const p = path+'keys['+i+'].';
       const {field,time,value,ease='smooth'} = record(obj,p);
       pick(field,p+'field',numeric);
-      return {field, time:number(time,p+'time',0,1e9), value:control(value,p+'value',field),
-              ease:pick(ease,p+'ease',C.eases)};
+      const key={field,time:number(time,p+'time',0,1e9),value:control(value,p+'value',field),
+                 ease:pick(ease,p+'ease',C.eases)};
+      if(ease==='bezier') {
+        key.x1=number(obj.x1??.25,p+'x1',0,1);
+        key.x2=number(obj.x2??.25,p+'x2',0,1);
+        key.y1=number(obj.y1??.1,p+'y1',-4,4);
+        key.y2=number(obj.y2??1,p+'y2',-4,4);
+      }
+      return key;
     });
     a.bindings = list(a.bindings, path+'bindings', 1024).map((obj,i) => {
       const p = path+'bindings['+i+'].';
@@ -200,9 +207,11 @@
       map.get(key.field).push(key);
     }
     for (const [k, group] of map) {
-      out.push(P[k],group.length);
+      const custom=group.some(q=>q.ease==='bezier');
+      out.push(P[k],custom?-group.length:group.length);
       for (const key of group.sort((a,b) => a.time-b.time)) {
         out.push(key.time,key.value,C.eases.indexOf(key.ease));
+        if(custom) out.push(key.x1??.25,key.y1??.1,key.x2??.25,key.y2??1);
       }
     }
     for (const b of layer.bindings) out.push(P[b.field],0,C.signals.indexOf(b.source),b.amount,b.rate,b.phase);

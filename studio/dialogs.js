@@ -130,7 +130,9 @@ function editKey(key) {
   const group=l.keys.filter(k=>k.time===key.time);
   form(tr('keyEdit'),
     formRow(tr('field'),dropdown('id="key-prop"',group.map((k,i)=>option(i,tr(k.field),k===key)).join(''),tr('field')))+
-    '<canvas id="key-plot" width="640" height="224"></canvas>'+
+    '<canvas id="key-plot" width="640" height="308"></canvas>'+
+    '<div class="points" id="handles" hidden>'+['x1','y1','x2','y2'].map((k,i)=>'<label>'+k.toUpperCase()+
+      numField('curve-'+k,key[k]??[.25,.1,.25,1][i],i%2?-4:0,i%2?4:1)+'</label>').join('')+'</div>'+
     formRow(tr('keyTime'),numField('key-time',key.time,0,Math.max(scene.duration,key.time)))+
     formRow(tr('keyValue'),numField('key-number',key.value,C.controls[key.field][1],C.controls[key.field][2]))+
     formRow(tr('ease'),dropdown('id="key-ease"',choices('eases',key.ease),tr('ease'))),()=>{
@@ -139,34 +141,81 @@ function editKey(key) {
         throw new Error(L('There is already a key at that time.','В этой точке уже есть ключ.'));
       edit(()=>{
         k.value=T.adjust(k.field,+el('key-number').value);k.time=t;k.ease=el('key-ease').value;
+        for(const name of names) {
+          if(k.ease==='bezier')k[name]=+el('curve-'+name).value;
+          else delete k[name];
+        }
         l.keys.sort((a,b)=>a.time-b.time);
         frame=frameFor(t);
         selectedKey=k;
       });
     },{extras:'<button type="button" class="destructive" id="drop-key">'+tr('remove')+'</button>'});
+  const names=['x1','y1','x2','y2'];
+  let handle=-1;
+  let lower=-.25,upper=1.25;
+  const coordinates=()=>names.map(name=>+el('curve-'+name).value);
+  const xx=x=>24+x*592, yy=y=>20+268*(upper-y)/(upper-lower);
   const plot=()=>{
     const cvs=el('key-plot'),ctx=cvs.getContext('2d'),id=C.eases.indexOf(el('key-ease').value);
+    const custom=id===16;
+    el('handles').hidden=!custom;
+    for(const input of $all('#handles input'))input.disabled=!custom;
+    const c=coordinates();
+    if(handle<0) {
+      lower=custom?Math.min(-.3,c[1]-.1,c[3]-.1):-.22;
+      upper=custom?Math.max(1.3,c[1]+.1,c[3]+.1):1.24;
+    }
     ctx.clearRect(0,0,cvs.width,cvs.height);
-    ctx.strokeStyle='#4a4b53';ctx.lineWidth=1;
+    ctx.strokeStyle='#4a4b53';ctx.lineWidth=1.5;
     ctx.beginPath();
     for(let i=0;i<5;i++){
-      ctx.moveTo(20+i*150,30);ctx.lineTo(20+i*150,194);
-      ctx.moveTo(20,30+i*41);ctx.lineTo(620,30+i*41);
+      ctx.moveTo(xx(i/4),yy(0));ctx.lineTo(xx(i/4),yy(1));
+      ctx.moveTo(xx(0),yy(i/4));ctx.lineTo(xx(1),yy(i/4));
     }
     ctx.stroke();
     ctx.strokeStyle='#ffb36b';ctx.lineWidth=4;
     ctx.beginPath();
-    for(let i=0;i<=600;i++){
-      const y=engine.motion.e.tm_ease(id,i/600);
-      ctx.lineTo(20+i,194-y*164);
+    for(let i=0;i<=592;i++){
+      const y=custom?engine.motion.e.tm_bezier(i/592,...c):engine.motion.e.tm_ease(id,i/592);
+      ctx.lineTo(xx(i/592),yy(y));
     }
     ctx.stroke();
+    cvs.classList.toggle('draggable',custom);
+    if(!custom)return;
+    for(let i=0;i<2;i++) {
+      const px=xx(c[i*2]),py=yy(c[i*2+1]);
+      ctx.beginPath();ctx.moveTo(xx(i),yy(i));ctx.lineTo(px,py);
+      ctx.strokeStyle='#a5d9fa';ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle=handle===i?'#ffb36b':'#f8f6ef';ctx.beginPath();
+      ctx.arc(px,py,10,0,Math.PI*2);ctx.fill();
+    }
   };
+  const drag=e=>{
+    if(handle<0)return;
+    const canvas=el('key-plot'),rect=canvas.getBoundingClientRect();
+    const x=(640*(e.clientX-rect.left)/rect.width-24)/592;
+    const y=upper-(308*(e.clientY-rect.top)/rect.height-20)*(upper-lower)/268;
+    el('curve-x'+(handle+1)).value=clamp(x,0,1).toFixed(3);
+    el('curve-y'+(handle+1)).value=clamp(y,-4,4).toFixed(3);
+    plot();
+  };
+  const graph=el('key-plot');
+  graph.onpointerdown=e=>{
+    if(el('key-ease').value!=='bezier')return;
+    const rect=graph.getBoundingClientRect(),c=coordinates();
+    const distance=i=>Math.hypot((e.clientX-rect.left)*640/rect.width-xx(c[i*2]),(e.clientY-rect.top)*308/rect.height-yy(c[i*2+1]));
+    handle=distance(0)<distance(1)?0:1;
+    graph.setPointerCapture(e.pointerId);drag(e);
+  };
+  graph.onpointermove=drag;
+  graph.onpointerup=graph.onpointercancel=()=>{handle=-1;plot();};
+  for(const name of names)el('curve-'+name).oninput=plot;
   el('key-prop').onchange=()=>{
     const k=group[+el('key-prop').value],v=el('key-number');
     v.min=C.controls[k.field][1];v.max=C.controls[k.field][2];v.value=k.value;
     el('key-time').value=k.time;
     el('key-ease').value=k.ease;
+    names.forEach((name,i)=>{el('curve-'+name).value=k[name]??[.25,.1,.25,1][i];});
     plot();
   };
   el('key-ease').onchange=plot;
