@@ -1,6 +1,9 @@
 const dictionary={
   scenes:'Scenes|Сцены',save:'Save|Сохранить',export:'Export|Экспорт',layer:'Layer|Слой',props:'Properties|Свойства',
   open:'Open project…|Открыть проект…',fresh:'New project|Новый проект',menu:'Project menu|Меню проекта',
+  inspector:'Properties|Свойства',
+  take:'Record movement|Записать движение',takeHint:'Drag to perform · Shift adds a comet · Esc cancels|Веди мышью · Shift добавит комету · Esc для отмены',
+  recording:'Recording|Запись',recorded:'Movement recorded|Движение записано',
   select:'Select and move|Выбрать и переместить',hand:'Pan view|Двигать вид',pen:'Draw motion|Нарисовать движение',text:'Text|Текст',
   undo:'Undo|Отменить',redo:'Redo|Повторить',size:'Size|Размер',canvasSize:'Canvas size|Размер холста',zoomOut:'Zoom out|Отдалить',zoomIn:'Zoom in|Приблизить',zoomReset:'Fit canvas|Вписать холст',
   focus:'Focus on canvas|Только холст',fit:'Fit|Вписать',name:'Project settings|Параметры проекта',rename:'Rename layer|Переименовать слой',
@@ -21,7 +24,7 @@ const dictionary={
   restart:'Start over|Начать заново',changed:'Unsaved changes|Есть изменения',help:'Quick guide|Как работать',
   markers:'Rhythm marker|Отметка ритма',added:'Marker added|Метка добавлена',runner:'Press Space or tap to pause|Пробел или касание для паузы'
 };
-const keys={undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',hand:'H',pen:'P',text:'T',focus:'F',cue:'M'};
+const keys={undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',hand:'H',take:'R',pen:'P',text:'T',focus:'F',cue:'M'};
 if(!navigator.platform.includes('Mac'))Object.keys(keys).forEach(k=>keys[k]=keys[k].replace('⌘','Ctrl'));
 const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 let lang=location.hash.includes('ru')?'ru':'en';

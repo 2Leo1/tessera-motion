@@ -1,0 +1,151 @@
+namespace tessera.recording
+
+// Indices below are offsets into interleaved triples, measured in f64 values.
+// Only the last pointer event at a given timestamp can become an endpoint.
+priv fn final_at(src: [f64], i: u64) -> bool {
+    i + 3 >= src.len() || src[i] != src[i+3]
+}
+
+// Pin the arrival and departure of an exact hold, even when the error budget
+// would permit a slow drift through the pause. Ignore sub-pixel jitter when
+// identifying hard corners, reversals and abrupt changes of pointer speed.
+priv fn boundary(src: [f64], prev: u64, here: u64, next: u64, tolerance2: f64) -> bool {
+    let ax = src[here+1] - src[prev+1]
+    let ay = src[here+2] - src[prev+2]
+    let bx = src[next+1] - src[here+1]
+    let by = src[next+2] - src[here+2]
+    let stationary_a = ax == 0.0 && ay == 0.0
+    let stationary_b = bx == 0.0 && by == 0.0
+    if stationary_a || stationary_b { return stationary_a != stationary_b }
+    let a2 = ax*ax + ay*ay
+    let b2 = bx*bx + by*by
+    if a2.min(b2) >= 0.25 * tolerance2 {
+        let dot = ax*bx + ay*by
+        if dot <= 0.0 || 4.0*dot*dot <= a2*b2 { return true }
+    }
+    if a2.max(b2) > 4.0 * tolerance2 {
+        let dt1 = src[here] - src[prev]
+        let dt2 = src[next] - src[here]
+        let u = a2*dt2*dt2
+        let v = b2*dt1*dt1
+        if u > 64.0*v || v > 64.0*u { return true }
+    }
+    false
+}
+
+priv fn emit(src: [f64], at: u64, used: u64, write: bool, mut dst: [f64]) -> u64 {
+    if write {
+        dst[used] = src[at]
+        dst[used+1] = src[at+1]
+        dst[used+2] = src[at+2]
+    }
+    used + 3
+}
+
+// Adaptive time-domain Douglas–Peucker. Test every original timestamp in
+// a span against the chord played at its authored speed. Emit only the right
+// endpoint of each accepted span so neighboring spans share exactly one key.
+// After 12 adaptive levels, bisect by distinct event count. Even a hostile
+// sawtooth then needs at most 16 further levels for a 65,536-event take.
+priv fn reduce_span(src: [f64], lo: u64, hi: u64, edges: u64, depth: u32,
+                    tolerance2: f64, used: u64, write: bool, mut dst: [f64]) -> u64 {
+    if edges <= 1 { return emit(src, hi, used, write, mut dst) }
+    let t0 = src[lo]
+    let dt = src[hi] - t0
+    let x = src[lo+1]
+    let y = src[lo+2]
+    let dx = src[hi+1] - x
+    let dy = src[hi+2] - y
+    let worst = tolerance2
+    let pivot = lo
+    let rank: u64 = 0
+    let left: u64 = 0
+    let bisect = depth >= 12
+    let dense = hi - lo == 3*edges
+    let midpoint = lo + 3*(edges/2)
+    let i = lo + 3
+    while i < hi {
+        if final_at(src, i) {
+            rank += 1
+            if rank == edges / 2 { midpoint = i }
+            let w = (src[i] - t0) / dt
+            let ex = src[i+1] - (x + w*dx)
+            let ey = src[i+2] - (y + w*dy)
+            let error2 = ex*ex + ey*ey
+            if error2 > worst || !error2.is_finite() ||
+               (tolerance2 == 0.0 && error2 == 0.0 && (ex != 0.0 || ey != 0.0)) {
+                // Once the split is fixed, any violation suffices. For a
+                // span with repeated event times first locate its true middle.
+                if bisect && (dense || rank >= edges / 2) {
+                    pivot = midpoint
+                    break
+                }
+                pivot = i
+                left = rank
+                worst = error2
+            }
+        }
+        i += 3
+    }
+    if pivot == lo { return emit(src, hi, used, write, mut dst) }
+    if bisect {
+        pivot = midpoint
+        left = edges / 2
+    }
+    let count = reduce_span(src, lo, pivot, left, depth+1, tolerance2, used, write, mut dst)
+    reduce_span(src, pivot, hi, edges-left, depth+1, tolerance2, count, write, mut dst)
+}
+
+priv fn simplify(src: [f64], tolerance2: f64, write: bool, mut dst: [f64]) -> u64 {
+    let start: u64 = 0
+    while !final_at(src, start) { start += 3 }
+    let used = emit(src, start, 0, write, mut dst)
+    let before = start
+    let current = start
+    let edges: u64 = 0
+    let i = start + 3
+    while i < src.len() {
+        if final_at(src, i) {
+            if edges > 0 && boundary(src, before, current, i, tolerance2) {
+                used = reduce_span(src, start, current, edges, 0, tolerance2, used, write, mut dst)
+                start = current
+                edges = 0
+            }
+            before = current
+            current = i
+            edges += 1
+        }
+        i += 3
+    }
+    if edges == 0 { return used }
+    reduce_span(src, start, current, edges, 0, tolerance2, used, write, mut dst)
+}
+
+/// Simplify up to 65,536 pointer events. Each triple is [absolute seconds,
+/// x pixels, y pixels]. Times must be nonnegative and nondecreasing. Ties
+/// keep the last sample. At every distinct timestamp the linear interpolation
+/// of the output differs by at most tolerance pixels in Euclidean distance.
+/// Studio's normal tolerance is 1.5 px. A zero tolerance allows exact fits.
+///
+/// Return the number of complete output triples. Invalid data, an empty take
+/// or insufficient output capacity returns zero with dst unchanged. A full
+/// size destination avoids a count pass. No heap storage is needed.
+pub fn take(src: [f64], tolerance: f64, mut dst: [f64]) -> u32 {
+    if src.is_empty() || src.len() > 65536*3 || src.len()%3 != 0 || dst.len() < 3 { return 0 }
+    if !tolerance.is_finite() || tolerance < 0.0 { return 0 }
+    let last: f64 = 0.0
+    for i in 0..(src.len()/3) {
+        let j = 3*i
+        let t = src[j]
+        if !t.is_finite() || t < last || !src[j+1].is_finite() || !src[j+2].is_finite() { return 0 }
+        last = t
+    }
+    let tolerance2 = tolerance*tolerance
+    if dst.len() < src.len() && simplify(src, tolerance2, false, mut dst) > dst.len() { return 0 }
+    (simplify(src, tolerance2, true, mut dst) / 3).to_u32()
+}
+
+@export("tm_take")
+pub fn take_api(src: [f64], tolerance: f64, mut dst: [f64]) -> u32 {
+    take(src, tolerance, mut dst)
+}

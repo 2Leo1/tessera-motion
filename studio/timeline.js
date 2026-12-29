@@ -85,12 +85,14 @@ function waveform(){
   }
 }
 function position(){
-  el('clock').textContent=timeAtFrame(frame);
+  const t=cursorTime();
+  el('clock').textContent=timeAtFrame(Math.round(t*scene.fps));
+  el('clock').title=tr('time')+' · '+Number(t.toFixed(6))+' s';
   document.querySelector('.duration').textContent=timeAtFrame(frames());
   const ruler=el('ruler');
-  const x=ruler.offsetLeft + ruler.offsetWidth*seconds()/scene.duration;
+  const x=ruler.offsetLeft + ruler.offsetWidth*t/scene.duration;
   el('playhead').style.left=x+'px';
-  if(playing && timelineZoom>1) {
+  if((playing || selectedKey) && timelineZoom>1) {
     if (x-sheet.scrollLeft>=sheet.clientWidth-4) sheet.scrollLeft=x-ruler.offsetLeft;
     if (x-sheet.scrollLeft<ruler.offsetLeft) sheet.scrollLeft=x-ruler.offsetLeft;
   }
@@ -151,7 +153,7 @@ function timelineDown(e,g) {
     g.mode=l.locked?'scrub':'key';
     g.time=selectedKey.time;
     g.originalKey=selectedKey;
-    jump(frameFor(g.time));
+    jump(frameFor(g.time),true,true);
     for (const handle of $all('.key.chosen'))handle.classList.remove('chosen');
     k.classList.add('chosen');
   } else if (clip && l && !l.locked) {

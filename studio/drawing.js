@@ -63,5 +63,18 @@
     }
     return null;
   }
-  Object.assign(T,{ink,path,pick});
+  // Timed simplification evaluates x/y error at each original timestamp.
+  // Source and destination triples use seconds and logical pixels.
+  function take(motion,input,tolerance=1.5) {
+    if (!input.length || input.length%3 || input.length>65536*3)
+      throw new RangeError('Recording size');
+    const bytes=8*input.length;
+    return work(motion,2*bytes,(ptr,buf)=>{
+      new Float64Array(buf,ptr,input.length).set(input);
+      const n=motion.e.tm_take(ptr,input.length,tolerance,ptr+bytes,input.length);
+      if(!n || n*3>input.length) throw new RangeError('Invalid motion recording');
+      return new Float64Array(motion.e.memory.buffer,ptr+bytes,n*3).slice();
+    });
+  }
+  Object.assign(T,{ink,path,pick,take});
 })(globalThis.Tessera);

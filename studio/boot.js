@@ -21,6 +21,7 @@ async function action(key,target) {
     case 'redo':return undo(true);
     case 'name':case 'size':case 'settings':return projectSettings();
     case 'scenes':return gallery();
+    case 'take':pause();changeMode(key);document.body.classList.remove('props');return;
     case 'select':case 'hand':case 'pen':
       changeMode(key);document.body.classList.remove('props');return;
     case 'text':return newItem('newType');
@@ -124,6 +125,12 @@ dialog.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.isComposing || dialog.open || busy)return;
   const key=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  if(gesture?.mode==='take'){
+    e.preventDefault();
+    if(key==='escape')endGesture(true);
+    else if(key===' ')endGesture();
+    return;
+  }
   if(!pop.hidden) {
     const buttons=$all('button:not(:disabled)',pop);
     if(key==='escape') {menuTarget?.focus();closePop();e.preventDefault();return;}
@@ -161,7 +168,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();
     const l=selected();
     if (l&&selectedKey&&l.keys.includes(selectedKey)&&!l.locked) {
-      edit(()=>{l.keys=l.keys.filter(k=>k!==selectedKey);selectedKey=null;});
+      edit(()=>removeKey(l,selectedKey));
     }else if(!e.repeat)removeLayer(l);
     return;
   }
@@ -170,7 +177,7 @@ document.addEventListener('keydown',e=>{
     jump(frame+(key==='arrowright'?1:-1)*(e.shiftKey?10:1));return;
   }
   if(key==='end'){jump(frames()-1);e.preventDefault();return;}
-  const k=({home:'start',g:'scenes',v:'select',h:'hand',p:'pen',t:'text',f:'focus',m:'cue',
+  const k=({home:'start',g:'scenes',v:'select',h:'hand',r:'take',p:'pen',t:'text',f:'focus',m:'cue',
     '?':'help',a:'linkMode','=':'zoomIn','+':'zoomIn','-':'zoomOut','0':'zoomReset'})[key];
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });

@@ -130,8 +130,9 @@ async function startExport(o) {
   const stem=scene.name||'Untitled';
   pref('format',o.format);
   if(o.format==='html') {
-    download(stem+'.html',playerDocument(),'text/html;charset=utf-8');
-    dismiss();
+    const player=new Blob([playerDocument()],{type:'text/html;charset=utf-8'});
+    download(stem+'.html',player);
+    dismiss();status(tr('down')+' · '+(player.size/1048576).toFixed(2)+' MB');
     return;
   }
   const abort=new AbortController();

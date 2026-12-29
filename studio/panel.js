@@ -37,10 +37,14 @@ function rangeFor(k,value) {
   return [Math.max(low,Math.min(a,value)),Math.min(high,Math.max(b,value))];
 }
 function keyAt(l,field,f=frame) {
+  if(!playing&&selectedKey && frameFor(selectedKey.time)===f && l.keys.includes(selectedKey))
+    return l.keys.findLast(k=>k.field===field && k.time===selectedKey.time);
   return l.keys.findLast(k=>k.field===field && Math.abs(k.time-f/scene.fps)<.5/scene.fps-1e-10);
 }
 function currentValue(l,k) {
-  const p=engine.motion.at(l.id,seconds(),true);
+  const here=keyAt(l,k);
+  if(here)return here.value;
+  const p=engine.motion.at(l.id,previewTime(),true);
   return p && l.keys.some(q=>q.field===k) ? T.adjust(k,+p[P[k]].toFixed(5)) : l[k];
 }
 function slider(k) {
@@ -168,7 +172,7 @@ function progress(bar,value) {
 function updateControls() {
   const l=selected();
   if (!l) return;
-  const v=engine.motion.at(l.id,seconds(),true);
+  const v=engine.motion.at(l.id,previewTime(),true);
   for (const row of $all('details[open] [data-row]',panel)) {
     const name=row.dataset.row;
     if (!C.controls[name]) {
@@ -179,8 +183,9 @@ function updateControls() {
     const bar=row.querySelector('.range'), input=row.querySelector('.value'),knot=row.querySelector('.knot');
     if (!bar || !input || !knot) continue;
     const curve=l.keys.some(k=>k.field===name);
-    const active=curve&&!!keyAt(l,name);
-    const value=curve&&v?+v[P[name]].toFixed(4):l[name];
+    const here=curve?keyAt(l,name):null;
+    const active=!!here;
+    const value=+(here?here.value:curve&&v?v[P[name]]:l[name]).toFixed(4);
     if (document.activeElement!==bar) {
       // Keep sub-step values visible after precision edits and key interpolation.
       if (value<+bar.min || value>+bar.max) [bar.min,bar.max]=rangeFor(name,value);
@@ -205,10 +210,16 @@ function setField(name,number) {
   const active=keyAt(l,name);
   const keyed=!!active || l.keys.some(k=>k.field===name);
   if (!keyed && !autoKey) {l[name]=value;return false;}
-  if (!keyed && seconds()>l.start) l.keys.push({field:name,time:l.start,value:l[name],ease:'smooth'});
+  if (!keyed && cursorTime()>l.start) l.keys.push({field:name,time:l.start,value:l[name],ease:'smooth'});
   if (active) active.value=value;
-  else l.keys.push({field:name,time:seconds(),value,ease:'smooth'});
+  else l.keys.push({field:name,time:cursorTime(),value,ease:'smooth'});
   return true;
+}
+function removeKey(l,key) {
+  if(!key||!l||l.locked||!l.keys.includes(key))return;
+  l.keys=l.keys.filter(k=>k!==key);
+  if(!l.keys.some(k=>k.field===key.field))l[key.field]=key.value;
+  selectedKey=null;
 }
 function toggleKey(name) {
   const l=selected();
@@ -217,11 +228,9 @@ function toggleKey(name) {
   const here=keyAt(l,name);
   edit(()=>{
     if (here) {
-      l.keys=l.keys.filter(k=>k!==here);
-      if (!l.keys.some(k=>k.field===name))l[name]=here.value;
-      selectedKey=null;
+      removeKey(l,here);
     } else {
-      const k={field:name,time:seconds(),value:currentValue(l,name),ease:'smooth'};
+      const k={field:name,time:cursorTime(),value:currentValue(l,name),ease:'smooth'};
       l.keys.push(k);
       selectedKey=k;
     }

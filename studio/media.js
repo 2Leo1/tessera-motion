@@ -23,7 +23,7 @@ function setAudio(buffer,name=''){
 }
 function playAudio(t) {
   if (!track || muted) return;
-  track.play(t,{loop:loop?scene.duration:0,end:scene.duration}).catch(err=>{
+  track.play(t,{loop:loop&&tool!=='take'?scene.duration:0,end:scene.duration}).catch(err=>{
     muted=true;
     origin=performance.now();
     startSeconds=seconds();

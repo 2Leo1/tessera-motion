@@ -1,0 +1,178 @@
+namespace tessera.recording
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn simplify_trace(src: [f64], tolerance: f64, mut dst: [f64]) -> u32 {
+    take(src, tolerance, mut dst)
+}
+
+// Verify the actual playback error at the original event times. In particular,
+// projecting a point onto the nearest part of the spatial curve is insufficient.
+priv fn verify(src: [f64], result: [f64], tolerance: f64) -> bool {
+    if result.len() < 3 || result.len()%3 != 0 { return false }
+    if result[0] != src[0] || result[result.len()-3] != src[src.len()-3] { return false }
+    let j: u64 = 0
+    for i in 0..(src.len()/3) {
+        let k = 3*i
+        let t = src[k]
+        if k+3 < src.len() && src[k+3] == t { continue }
+        if j+3 < result.len() && t == result[j+3] { j += 3 }
+        if t == result[j] {
+            if src[k+1] != result[j+1] || src[k+2] != result[j+2] { return false }
+        } else {
+            if j+3 >= result.len() || t < result[j] || t > result[j+3] { return false }
+            let w = (t - result[j]) / (result[j+3] - result[j])
+            let x = result[j+1] + w * (result[j+4] - result[j+1]) - src[k+1]
+            let y = result[j+2] + w * (result[j+5] - result[j+2]) - src[k+2]
+            if !(x*x + y*y <= tolerance*tolerance) { return false }
+        }
+    }
+    j+3 == result.len()
+}
+
+test "empty, broken and backwards recordings leave the destination untouched" {
+    let dst = Vec.filled<f64>(12, -32.0)
+    assert simplify_trace([], 1.5, mut dst) == 0
+    assert take([0.0,1.0], 1.5, mut dst) == 0
+    assert take([-1.0,2.0,3.0], 1.5, mut dst) == 0
+    assert take([0.2,0.0,0.0,0.1,1.0,0.0], 1.5, mut dst) == 0
+    assert take([0.0,1.0,2.0], -0.5, mut dst) == 0
+    assert take([0.0,1.0,2.0], std.f64.NAN, mut dst) == 0
+    assert take([0.0,1.0,2.0,1.0,std.f64.NAN,0.0], 1.5, mut dst) == 0
+    assert take([std.f64.INFINITY,1.0,2.0], 1.5, mut dst) == 0
+    assert take([0.0,2.0,std.f64.INFINITY], 1.5, mut dst) == 0
+    for v in dst { assert v == -32.0 }
+}
+
+test "last event wins at the first, interior and final timestamps" {
+    let src: Vec<f64> = [
+        1.0,-99.0,42.0, 1.0,0.0,0.0,
+        2.0,5.0,0.0, 2.0,5.0,19.0, 2.0,5.0,4.0,
+        3.0,-10.0,1.0, 3.0,10.0,0.0
+    ]
+    let dst = Vec.filled<f64>(9, -1.0)
+    assert take(src, 1.5, mut dst) == 3
+    assert verify(src, dst, 1.5)
+    assert dst[4] == 5.0 && dst[5] == 4.0
+    let ties: Vec<f64> = [2.0,1.0,1.0, 2.0,3.0,4.0]
+    assert take(ties, 0.0, mut dst) == 1
+    assert dst[0] == 2.0 && dst[1] == 3.0 && dst[2] == 4.0
+}
+
+test "linear motion with uneven sampling collapses to two original endpoints" {
+    let src: Vec<f64> = [1.0,10.0,4.0,1.25,12.0,3.0,1.5,14.0,2.0,3.0,26.0,-4.0]
+    let dst = Vec.filled<f64>(6, 0.0)
+    assert take(src, 0.0, mut dst) == 2
+    assert verify(src, dst, 0.0)
+    let short = Vec.filled<f64>(5, -12.0)
+    assert take(src, 0.0, mut short) == 0
+    for v in short { assert v == -12.0 }
+}
+
+test "small output buffers are atomic even when a late corner is essential" {
+    let src: Vec<f64> = [0.0,0.0,0.0,1.0,20.0,0.0,2.0,20.0,20.0]
+    let dst = Vec.filled<f64>(8, 77.0)
+    assert take(src, 1.5, mut dst) == 0
+    for v in dst { assert v == 77.0 }
+}
+
+test "a long pause keeps both key times and a stationary take keeps its duration" {
+    let src: Vec<f64> = [
+        0.0,0.0,0.0, 1.0,1.0,2.0, 1.2,1.0,2.0,
+        2.7,1.0,2.0, 5.0,1.0,2.0, 6.0,2.0,4.0
+    ]
+    let dst = Vec.filled<f64>(18, 0.0)
+    assert take(src, 10.0, mut dst) == 4
+    assert dst[3] == 1.0 && dst[6] == 5.0
+    assert verify(src, dst[0..12], 0.0)
+    let still: Vec<f64> = [1.0,8.0,7.0,1.5,8.0,7.0,4.0,8.0,7.0]
+    assert take(still, 0.0, mut dst) == 2
+    assert verify(still, dst[0..6], 0.0)
+}
+
+test "a straight stroke can still change its speed or reverse" {
+    let varying: Vec<f64> = [0.0,0.0,0.0,1.0,10.0,0.0,2.0,100.0,0.0]
+    let dst = Vec.filled<f64>(15, 0.0)
+    assert take(varying, 1.5, mut dst) == 3
+    let back: Vec<f64> = [
+        2.0,3.0,-3.0,2.5,14.0,-3.0,3.0,3.0,-3.0,
+        3.5,14.0,-3.0,4.0,3.0,-3.0
+    ]
+    assert take(back, 1.5, mut dst) == 5
+    assert verify(back, dst, 1.5)
+}
+
+test "sub-frame jumps preserve both sides, including late absolute timestamps" {
+    let src: Vec<f64> = [
+        3599.0,0.0,0.0, 3599.25,20.0,0.0,
+        3599.25000001,120.0,0.0, 3599.5,140.0,0.0
+    ]
+    let dst = Vec.filled<f64>(12, 0.0)
+    assert take(src, 1.5, mut dst) == 4
+    assert verify(src, dst, 0.0)
+}
+
+test "combined two-axis error is measured at the authored time" {
+    let src: Vec<f64> = [0.0,0.0,0.0, 1.0,11.0,11.0, 2.0,20.0,20.0]
+    let dst = Vec.filled<f64>(9, 0.0)
+    assert take(src, 1.3, mut dst) == 3
+    assert take(src, 1.5, mut dst) == 2
+    assert verify(src, dst[0..6], 1.5)
+}
+
+test "a dense smooth path stays within tolerance after simplification" {
+    let src = Vec.with_capacity<f64>(3072)
+    for i in 0..1024u64 {
+        let t = i.to_f64() / 120.0
+        src.push(3400.0 + t)
+        src.push(180.0*t.cos() + 0.35*(t*73.0).sin())
+        src.push(100.0*(2.5*t).sin())
+    }
+    let dst = Vec.filled<f64>(src.len(), 0.0)
+    let count = take(src, 1.5, mut dst)
+    assert count > 10 && count < 300
+    assert verify(src, dst[0..(3*count.to_u64())], 1.5)
+}
+
+test "skewed oscillations preserve samples through the bounded bisection fallback" {
+    let src = Vec.with_capacity<f64>(3072)
+    for i in 0..1024u64 {
+        src.push(i.to_f64())
+        src.push(20.0*i.to_f64())
+        src.push(if i%2 == 0 { 0.0 } else { 6.0 - i.to_f64()*0.001 })
+    }
+    let dst = Vec.filled<f64>(src.len(), 0.0)
+    assert take(src, 1.5, mut dst) == 1024
+    assert verify(src, dst, 0.0)
+}
+
+test "the input limit includes exactly 65536 samples with identical times" {
+    let src = Vec.filled<f64>(65536*3, 0.0)
+    let dst = Vec.filled<f64>(3, -1.0)
+    assert take(src, 1.5, mut dst) == 1
+    assert dst[0] == 0.0 && dst[1] == 0.0 && dst[2] == 0.0
+    src.push(1.0)
+    src.push(1.0)
+    src.push(1.0)
+    assert take(src, 1.5, mut dst) == 0
+}
+
+test "duplicate runs at a bisection boundary cannot duplicate an output key" {
+    let src = Vec.with_capacity<f64>(2048)
+    for i in 0..256u64 {
+        for j in 0..(i%4 + 1) {
+            src.push(i.to_f64())
+            src.push(20.0*i.to_f64())
+            src.push(if i%2 == 0 { 0.0 } else { 6.0 - i.to_f64()*0.001 })
+        }
+    }
+    let dst = Vec.filled<f64>(src.len(), 0.0)
+    assert simplify_trace(src, 1.5, mut dst) == 256
+    assert verify(src, dst[0..768], 1.5)
+}
+
+test "zero tolerance preserves a tiny excursion even when squaring underflows" {
+    let src: Vec<f64> = [0.0,0.0,0.0, 1.0,10.0,1.0e-190, 2.0,20.0,0.0]
+    let dst = Vec.filled<f64>(9, 0.0)
+    assert take(src, 0.0, mut dst) == 3
+    assert dst[5] == src[5]
+}

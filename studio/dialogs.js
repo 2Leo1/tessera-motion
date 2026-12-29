@@ -128,6 +128,21 @@ function editKey(key) {
   if(!l||l.locked)return;
   selectedKey=key;
   const group=l.keys.filter(k=>k.time===key.time);
+  let current=group.indexOf(key);
+  const drafts=group.map(k=>({...k}));
+  function storeKey() {
+    const k=drafts[current],v=el('key-number'),t=el('key-time');
+    if(!v.reportValidity()||!t.reportValidity())return false;
+    k.value=T.adjust(k.field,+v.value);k.time=+t.value;k.ease=el('key-ease').value;
+    for(const name of names) {
+      const field=el('curve-'+name);
+      if(k.ease==='bezier'){
+        if(!field.reportValidity())return false;
+        k[name]=+field.value;
+      } else delete k[name];
+    }
+    return true;
+  }
   form(tr('keyEdit'),
     formRow(tr('field'),dropdown('id="key-prop"',group.map((k,i)=>option(i,tr(k.field),k===key)).join(''),tr('field')))+
     '<canvas id="key-plot" width="640" height="308"></canvas>'+
@@ -136,18 +151,20 @@ function editKey(key) {
     formRow(tr('keyTime'),numField('key-time',key.time,0,Math.max(scene.duration,key.time)))+
     formRow(tr('keyValue'),numField('key-number',key.value,C.controls[key.field][1],C.controls[key.field][2]))+
     formRow(tr('ease'),dropdown('id="key-ease"',choices('eases',key.ease),tr('ease'))),()=>{
-      const k=group[+el('key-prop').value],t=+el('key-time').value;
-      if(l.keys.some(other=>other!==k && other.field===k.field && Math.abs(other.time-t)<1e-8))
-        throw new Error(L('There is already a key at that time.','В этой точке уже есть ключ.'));
+      if(!storeKey())return false;
+      for(let i=0;i<drafts.length;i++) {
+        const d=drafts[i];
+        if(d.time!==group[i].time && l.keys.some(other=>other!==group[i] && other.field===d.field && Math.abs(other.time-d.time)<1e-8))
+          throw new Error(tr(d.field)+' · '+L('There is already a key at that time.','В этой точке уже есть ключ.'));
+      }
       edit(()=>{
-        k.value=T.adjust(k.field,+el('key-number').value);k.time=t;k.ease=el('key-ease').value;
-        for(const name of names) {
-          if(k.ease==='bezier')k[name]=+el('curve-'+name).value;
-          else delete k[name];
+        for(let i=0;i<drafts.length;i++){
+          for(const name of names)delete group[i][name];
+          Object.assign(group[i],drafts[i]);
         }
         l.keys.sort((a,b)=>a.time-b.time);
-        frame=frameFor(t);
-        selectedKey=k;
+        selectedKey=group[current];
+        frame=frameFor(selectedKey.time);
       });
     },{extras:'<button type="button" class="destructive" id="drop-key">'+tr('remove')+'</button>'});
   const names=['x1','y1','x2','y2'];
@@ -211,7 +228,9 @@ function editKey(key) {
   graph.onpointerup=graph.onpointercancel=()=>{handle=-1;plot();};
   for(const name of names)el('curve-'+name).oninput=plot;
   el('key-prop').onchange=()=>{
-    const k=group[+el('key-prop').value],v=el('key-number');
+    if(!storeKey()) {el('key-prop').value=String(current);return;}
+    current=+el('key-prop').value;
+    const k=drafts[current],v=el('key-number');
     v.min=C.controls[k.field][1];v.max=C.controls[k.field][2];v.value=k.value;
     el('key-time').value=k.time;
     el('key-ease').value=k.ease;
@@ -222,11 +241,7 @@ function editKey(key) {
   plot();
   el('drop-key').onclick=()=>{
     const k=group[+el('key-prop').value];
-    edit(()=>{
-      l.keys=l.keys.filter(q=>q!==k);
-      if(!l.keys.some(q=>q.field===k.field))l[k.field]=k.value;
-      selectedKey=null;
-    });
+    edit(()=>removeKey(l,k));
     dismiss();
   };
 }

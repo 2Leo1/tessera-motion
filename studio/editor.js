@@ -14,7 +14,16 @@ const uid=prefix=>prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(
 const last=a=>a[a.length-1];
 const percent=t=>100*t/scene.duration+'%';
 const frames=()=>Math.max(1,Math.ceil(scene.duration*scene.fps-1e-8));
+// Export frames are half-open. An author may still select the key at
+// duration, or any subframe event recorded by a live performance.
+const cursorTime=()=>!playing&&selectedKey&&frameFor(selectedKey.time)===frame?selectedKey.time:frame/scene.fps;
 const seconds=()=>frame/scene.fps;
+const previewTime=()=>Math.min(cursorTime(),scene.duration-1e-9);
+function clearKey() {
+  if(!selectedKey)return;
+  selectedKey=null;
+  for(const k of $all('.key.chosen',sheet))k.classList.remove('chosen');
+}
 const selected=()=>scene.layers.find(l=>l.id===sel);
 const frameFor=t=>clamp(Math.round(t*scene.fps),0,frames()-1);
 const timeAtFrame=(f,fps=scene.fps)=>{
@@ -74,7 +83,7 @@ function translate() {
   for (const e of $all('[data-icon]')) e.innerHTML=icon(e.dataset.icon);
   for (const b of $all('#top button[data-go],#tools button[data-go],#transport button[data-go],#showInspector')) {
     b.title=label(b.dataset.go==='size'?'canvasSize':b.dataset.go);
-    b.setAttribute('aria-label',tr(b.dataset.go));
+    b.setAttribute('aria-label',tr(b.dataset.go==='size'?'canvasSize':b.dataset.go));
   }
   playButton();
 }
@@ -183,6 +192,8 @@ async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
     await engine.open(raw);
     scene=engine.scene;
     setAudio(null);
+    clearTimeout(el('status')._t);
+    el('status').classList.remove('visible');
     if (remember) { previous.push(old); if(previous.length>80)previous.shift(); }
     else previous=[];
     future=[]; batch=null;
@@ -246,6 +257,7 @@ function pause() {
 }
 function start() {
   if (playing || document.hidden) return;
+  clearKey();
   if (frame>=frames()-1) frame=0;
   playing=true;
   startSeconds=seconds();
@@ -254,8 +266,9 @@ function start() {
   playButton();
   tickRequest=requestAnimationFrame(tick);
 }
-function jump(target,stop=true) {
+function jump(target,stop=true,preserveKey=false) {
   if(stop) pause();
+  if (!preserveKey)clearKey();
   frame=clamp(Math.round(target),0,frames()-1);
   position();
   updateControls();
@@ -264,6 +277,9 @@ function jump(target,stop=true) {
 function tick(now) {
   if (!playing) return;
   let t=track&&!muted ? track.time() : startSeconds+(now-origin)/1000;
+  if (gesture?.mode==='take' && t>=gesture.end) {
+    endGesture();return;
+  }
   if (t>=scene.duration) {
     if (!loop) { jump(frames()-1); return; }
     t%=scene.duration;
@@ -287,13 +303,13 @@ function invalidate() {
 }
 function changeMode(mode) {
   tool=mode;
-  for (const id of ['select','hand','pen']) {
+  for (const id of ['select','hand','pen','take']) {
     byAction(id).classList.toggle('on',id===mode);
     byAction(id).setAttribute('aria-pressed',String(id===mode));
   }
-  matte.style.cursor=mode==='pen'?'crosshair':mode==='hand'?'grab':'default';
-  el('hint').hidden=mode!=='pen';
-  el('hint').textContent=tr('pathHint');
+  matte.style.cursor=(mode==='pen'||mode==='take')?'crosshair':mode==='hand'?'grab':'default';
+  el('hint').hidden=mode!=='pen' && mode!=='take';
+  el('hint').textContent=tr(mode==='take'?'takeHint':'pathHint');
 }
 function download(name,data,type='application/octet-stream') {
   const a=document.createElement('a');

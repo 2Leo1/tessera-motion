@@ -345,3 +345,9 @@ kbd{font:12px var(--mono);border-radius:4px;background:var(--field);border:1px s
 @media (max-height:355px) {
   :root{--timeline:92px;--header:35px;--top:33px;--control:35px}
 }
+body.recording #hint{background:#39161c;color:#ffe7eb;display:flex;align-items:center;gap:7px;white-space:nowrap}
+body.recording #hint::before{content:'';border-radius:50%;width:8px;height:8px;background:#ff4e69}
+body.recording #view{box-shadow:0 0 0 2px #ff5b7380}
+#tools button[data-go=take].on{color:#ff8294;background:#572532}
+#hint{width:max-content;max-width:92%;text-align:center;line-height:1.45}
+@media (max-width:440px){#tools #size{display:none}#hint{white-space:normal;border-radius:12px}}
