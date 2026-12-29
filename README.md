@@ -70,3 +70,7 @@ python3 tools/verify.py --all --long --keep-going
 ```
 
 [Report a bug](https://github.com/2Leo1/tessera-motion/issues/new) with your OS, Studio or CLI version, renderer, reproduction steps and a small example you can share.
+
+## License
+
+Tessera is licensed under the [MIT License](LICENSE). Copyright © 2026 2Leo1.
