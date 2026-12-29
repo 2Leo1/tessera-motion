@@ -1,0 +1,134 @@
+namespace tessera
+
+/// Time is absolute seconds, stored in f64 so a step on an exact frame is never late.
+pub fn ease(kind: i32, progress: f32) -> f32 {
+    let u = progress.clamp(0.0, 1.0)
+    if u <= 0.0 || u >= 1.0 { return u }
+    let v = 1.0 - u
+    match kind {
+        1 => u * u * (3.0 - 2.0 * u),
+        2 => 0.0,
+        3 => u * u * u,
+        4 => 1.0 - v * v * v,
+        5 => if u < 0.5 { 4.0 * u * u * u } else { 1.0 - 4.0 * v * v * v },
+        6 => 1.0 + v * v * (1.70158 - 2.70158 * v),
+        7 => {
+            if u < 1.0 / 2.75 { return 7.5625 * u * u }
+            if u < 2.0 / 2.75 {
+                let b = u - 1.5 / 2.75
+                return 0.75 + 7.5625 * b * b
+            }
+            if u < 2.5 / 2.75 {
+                let b = u - 2.25 / 2.75
+                return 0.9375 + 7.5625 * b * b
+            }
+            let b = u - 2.625 / 2.75
+            0.984375 + 7.5625 * b * b
+        },
+        8 => 1.0 - (-6.5 * u).exp() * ((11.0 * u).cos() + 0.59 * (11.0 * u).sin()) * v,
+        9 => 0.5 - 0.5 * (std.f32.PI * u).cos(),
+        10 => (1.0 - (-10.0 * u).exp2()) / 0.9990234375,
+        11 => (u * 4.0).floor() / 4.0,
+        12 => (u * 8.0).floor() / 8.0,
+        13 => u * u * u * (u * (u * 6.0 - 15.0) + 10.0),
+        14 => 1.0 - (-8.0 * u).exp2() * (20.94395 * u).cos() * v,
+        15 => {
+            let k = ((u - 0.28) / 0.44).clamp(0.0, 1.0)
+            k * k * (3.0 - 2.0 * k)
+        },
+        _ => u,
+    }
+}
+
+@export("tm_ease")
+pub fn ease_api(kind: i32, progress: f32) -> f32 {
+    ease(kind, progress)
+}
+
+/// Track blocks are [channel,count,(time,value,ease)*count]. The last key wins at a tie.
+priv fn segment(keys: [f64], first: u64, count: u64, t: f64) -> f32 {
+    if t < keys[first] { return keys[first + 1].to_f32() }
+    let lo: u64 = 0
+    let hi = count
+    while lo + 1 < hi {
+        let q = (lo + hi) / 2
+        if keys[first + 3 * q] <= t { lo = q } else { hi = q }
+    }
+    let idx = first + 3 * lo
+    let a = keys[idx + 1].to_f32()
+    // A hold is chosen by f64 comparisons above. Near the end of the
+    // interval, its f32 interpolation fraction may already round to 1.
+    if hi == count || keys[idx + 2] == 2.0 { return a }
+    let width = keys[idx + 3] - keys[idx]
+    if width <= 0.0 { return a }
+    let k = ((t - keys[idx]) / width).to_f32()
+    let w = ease(keys[idx + 2].to_i32_sat(), k)
+    a + w * (keys[idx + 4].to_f32() - a)
+}
+
+priv fn signal_at(source: u32, cycle: f32, values: [f32]) -> f32 {
+    if source < 8 { return values[P_BEAT + source.to_u64()] }
+    let u = cycle - cycle.floor()
+    match source {
+        8 => (u * std.f32.TAU).sin(),
+        9 => 1.0 - (2.0 * u - 1.0).abs(),
+        10 => u,
+        11 => if u < 0.5 { 1.0 } else { 0.0 },
+        12 => {
+            let c = u * std.f32.TAU
+            (c.sin() + 0.59 * (c * 5.0 + 1.2).sin() + 0.36 * (c * 17.0 - 2.0).sin()) / 1.95
+        },
+        13 => values[P_CUE],
+        _ => 0.0,
+    }
+}
+
+priv fn finite(values: [f32], i: u64) -> f32 {
+    if i < values.len() && values[i].is_finite() { return values[i].clamp(-1.0, 1.0) }
+    0.0
+}
+
+/// Sample authored channels once per layer. Bindings are zero-count blocks
+/// [channel,0,source,gain,cycles,phase] after the sorted keyframe blocks.
+pub fn animate(time: f64, start: f64, end: f64, bpm: f32, base: [f32], keys: [f64],
+               signals: [f32], mut values: [f32]) -> u32 {
+    if base.len() < WIDTH || values.len() < WIDTH { return 0 }
+    if !time.is_finite() || !(end > start) || time < start || time >= end { return 0 }
+    for i in 0..WIDTH { values[i] = base[i] }
+    let progress = ((time - start) / (end - start)).to_f32()
+    values[P_PROGRESS] = progress
+    values[P_SECONDS] = (time - start).to_f32()
+    let clock = time * bpm.to_f64() / 60.0
+    let beat = (clock - clock.floor()).to_f32()
+    values[P_BEAT] = if bpm <= 0.0 { 0.0 } else { (-7.5 * beat).exp() }
+    for i in 0..8u64 { values[P_LOW + i] = finite(signals, i) }
+    let k: u64 = 0
+    while k < keys.len() {
+        if keys.len() - k < 2 { return 0 }
+        let channel = keys[k].to_u32_sat().to_u64()
+        if channel >= CHANNELS || keys[k] != channel.to_f64() { return 0 }
+        let count = keys[k + 1].to_u32_sat().to_u64()
+        if count.to_f64() != keys[k + 1] { return 0 }
+        k += 2
+        if count == 0 {
+            if keys.len() - k < 4 { return 0 }
+            let cycle = progress * keys[k + 2].to_f32() + keys[k + 3].to_f32()
+            let v = signal_at(keys[k].to_u32_sat(), cycle, values)
+            values[channel] += keys[k + 1].to_f32() * v
+            k += 4
+        } else {
+            if count > (keys.len() - k) / 3 { return 0 }
+            values[channel] = segment(keys, k, count, time)
+            k += 3 * count
+        }
+        if !values[channel].is_finite() { return 0 }
+        values[channel] = clamp_control(channel, values[channel])
+    }
+    1
+}
+
+@export("tm_frame")
+pub fn frame_api(time: f64, start: f64, end: f64, bpm: f32, base: [f32], keys: [f64],
+                 signals: [f32], mut values: [f32]) -> u32 {
+    animate(time, start, end, bpm, base, keys, signals, mut values)
+}

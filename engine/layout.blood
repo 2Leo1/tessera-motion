@@ -1,0 +1,408 @@
+namespace tessera.layout
+
+/// Position before layer transform. Positive y points down and positive z toward the viewer.
+@derive(Copy)
+pub struct Point {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+@inline
+priv fn xyz(x: f32, y: f32, z: f32) -> Point { Point { x, y, z } }
+
+/// A sample has no dependence on the order in which the caller visits instances.
+/// Converting only the high 24 bits keeps every f32 in the half-open interval [0,1).
+pub fn random(i: u32, seed: u32) -> f32 {
+    (bits(i, seed) >> 8).to_f32() * 0.000000059604644775390625
+}
+
+@overflow(wrap)
+priv fn bits(i: u32, seed: u32) -> u32 {
+    let x = i + seed * 0x9e3779b9 + 0x68bc21eb
+    x = (x ^ (x >> 16)) * 0x7feb352d
+    x = (x ^ (x >> 15)) * 0x846ca68b
+    x ^ (x >> 16)
+}
+
+// Accumulating turns in fixed point avoids angle drift at large instance indices.
+@overflow(wrap)
+priv fn golden(i: u32) -> f32 {
+    ((i * 0x61c88647) >> 8).to_f32() * 0.000000059604644775390625
+}
+
+@inline
+priv fn ring(u: f32, r: f32, z: f32) -> Point {
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * u)
+    xyz(r * s, -r * c, z)
+}
+
+/// Index i is zero-based. Closed curves omit the repeated endpoint and open curves
+/// include both ends. The same index in the two layouts identifies a morph pair.
+pub fn at(kind: u32, i: u32, count: u32, turns: f32, seed: u32, path: [f32]) -> Point {
+    if i >= count || count > 65536 { return xyz(0.0, 0.0, 0.0) }
+    if kind == 13 { return along(path, i, count) }
+    let u = i.to_f32() / count.to_f32()
+    if kind == 1 { return ring(u, 1.0, 0.0) }
+    if count == 1 || kind == 0 { return xyz(0.0, 0.0, 0.0) }
+    let t = if std.f32.is_finite(turns) { std.f32.clamp(turns, 0.1, 32.0) } else { 3.0 }
+    let v = i.to_f32() / (count - 1).to_f32()
+    let x = v * 2.0 - 1.0
+    match kind {
+        2 => grid(i, count),
+        3 => xyz(x, 0.0, 0.0),
+        4 => ring(t * v, v, 0.0),
+        5 => ring(golden(i), std.f32.sqrt(v), 0.0),
+        6 => sphere(i, count),
+        7 => torus(u, count),
+        8 => helix(v, t),
+        9 => xyz(x, std.f32.sin(std.f32.TAU * t * v), 0.0),
+        10 => lissajous(u, t),
+        11 => heart(u),
+        12 => cloud(i, seed),
+        14 => trefoil(u),
+        15 | 22 | 27 => winding(kind, i, count, u, t),
+        16 => tunnel(i, count, t),
+        17 => mobius(i, u),
+        18 => cube(i, count),
+        19 => pendulum(v, t),
+        20 => shell(i, v, t),
+        21 => dna(i, count, t),
+        23 => butterfly(u, t),
+        24 => galaxy(i, v, t, seed),
+        25 => hilbert(i, count),
+        26 => snowflake(i, count),
+        28 => vortex(i, count, t),
+        29 => fern(i, seed),
+        _ => xyz(0.0, 0.0, 0.0),
+    }
+}
+
+@inline
+priv fn coord(v: f32) -> f32 {
+    if std.f32.is_finite(v) { std.f32.clamp(v, -1.0, 1.0) } else { 0.0 }
+}
+
+// An imported path or text field supplies normalized xyz triples. A fragment
+// left over from an interrupted edit is ignored. Linear interpolation is by index.
+priv fn along(points: [f32], i: u32, count: u32) -> Point {
+    let n = points.len() / 3
+    if n == 0 { return xyz(0.0, 0.0, 0.0) }
+    if n == count.to_u64() {
+        let j = i.to_u64() * 3
+        return xyz(coord(points[j]), coord(points[j + 1]), coord(points[j + 2]))
+    }
+    let f = if count == 1 { 0.0f64 } else {
+        i.to_f64() * (n - 1).to_f64() / (count - 1).to_f64()
+    }
+    interpolate(points, n, f)
+}
+
+/// Evaluate a guide path at a continuous normalized phase, even when the guide
+/// contains more vertices than there are instances in the moving layer.
+pub fn path_at(path: [f32], phase: f32) -> Point {
+    let n = path.len() / 3
+    if n == 0 { return xyz(0.0, 0.0, 0.0) }
+    let u = if phase.is_finite() { phase.clamp(0.0, 1.0) } else { 0.0 }
+    interpolate(path, n, u.to_f64() * (n - 1).to_f64())
+}
+
+priv fn interpolate(points: [f32], n: u64, f: f64) -> Point {
+    let l = std.num.min(f.to_u64(), n - 1)
+    let w = (f - l.to_f64()).to_f32()
+    let a = l * 3
+    let x = coord(points[a])
+    let y = coord(points[a + 1])
+    let z = coord(points[a + 2])
+    if w == 0.0 || l == n - 1 { return xyz(x, y, z) }
+    xyz(
+        std.f32.lerp(x, coord(points[a + 3]), w),
+        std.f32.lerp(y, coord(points[a + 4]), w),
+        std.f32.lerp(z, coord(points[a + 5]), w)
+    )
+}
+
+priv fn grid(i: u32, n: u32) -> Point {
+    let w = std.f32.ceil(std.f32.sqrt(n.to_f32())).to_u32()
+    let h = (n + w - 1) / w
+    let y = i / w
+    let row = std.num.min(w, n - w * y)
+    let d = 1.0 / (w - 1).to_f32()
+    xyz((2.0 * (i % w).to_f32() - (row - 1).to_f32()) * d,
+        (2.0 * y.to_f32() - (h - 1).to_f32()) * d, 0.0)
+}
+
+priv fn cube(i: u32, n: u32) -> Point {
+    let floor = std.f32.cbrt(n.to_f32()).to_u32()
+    let w = if floor * floor * floor >= n { floor } else { floor + 1 }
+    let h = std.f32.ceil(std.f32.sqrt(n.to_f32() / w.to_f32())).to_u32()
+    let area = w * h
+    let d = (n + area - 1) / area
+    let z = i / area
+    let y = (i % area) / w
+    let used = std.num.min(area, n - z * area)
+    let rows = (used + w - 1) / w
+    let cols = std.num.min(w, used - w * y)
+    let unit = 1.0 / (w - 1).to_f32()
+    xyz((2.0 * (i % w).to_f32() - (cols - 1).to_f32()) * unit,
+        (2.0 * y.to_f32() - (rows - 1).to_f32()) * unit,
+        (2.0 * z.to_f32() - (d - 1).to_f32()) * unit)
+}
+
+priv fn sphere(i: u32, n: u32) -> Point {
+    let y = (2.0 * i.to_f32() + 1.0) / n.to_f32() - 1.0
+    let radius = std.f32.sqrt(1.0 - y * y)
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * golden(i))
+    xyz(radius * s, y, radius * c)
+}
+
+priv fn torus(u: f32, n: u32) -> Point {
+    // Following one thin helical path keeps adjacent points near each other.
+    let laps = std.f32.round(std.f32.sqrt(n.to_f32() * 2.125))
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * u * laps)
+    ring(u, 0.68 + 0.32 * c, 0.32 * s)
+}
+
+priv fn helix(v: f32, t: f32) -> Point {
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * v * t)
+    xyz(0.67 * c, v * 2.0 - 1.0, 0.67 * s)
+}
+
+priv fn dna(i: u32, n: u32, t: f32) -> Point {
+    let levels = (n + 1) / 2
+    let v = if levels <= 1 { 0.0f32 } else { (i / 2).to_f32() / (levels - 1).to_f32() }
+    let p = helix(v, t)
+    let sign = if i % 2 == 0 { 1.0f32 } else { -1.0f32 }
+    xyz(sign * p.x, if levels == 1 { 0.0 } else { p.y }, sign * p.z)
+}
+
+priv fn lissajous(u: f32, t: f32) -> Point {
+    let a = std.f32.TAU * u
+    xyz(std.f32.sin(a * t + 0.78539816), std.f32.sin(a * (t + 1.0)), 0.0)
+}
+
+priv fn heart(u: f32) -> Point {
+    // The usual four cosine terms expanded around cos(a) to save three calls.
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * u)
+    let y = 6.5 + c * (19.0 - c * (2.0 + c * (8.0 + c * 8.0)))
+    xyz(s * s * s, -y / 14.5, 0.0)
+}
+
+priv fn cloud(i: u32, seed: u32) -> Point {
+    let height = 2.0 * random(i, seed ^ 0x0f71a637) - 1.0
+    let radius = std.f32.cbrt(random(i, seed ^ 0x1e2851a2))
+    ring(random(i, seed), std.f32.sqrt(1.0 - height * height) * radius, height * radius)
+}
+
+priv fn trefoil(u: f32) -> Point {
+    let a = std.f32.TAU * u
+    let (s, c) = std.f32.sin_cos(a)
+    xyz((s + 4.0 * s * c) / 3.0, (c - 2.0 * (2.0 * c * c - 1.0)) / 3.0,
+        (4.0 * s * s - 3.0) * s * 0.47)
+}
+
+// Curves whose winding number must be integral remain closed while the
+// authored turns track glides through a fractional value. Evaluate only one
+// anchor when stationary at an exact integer.
+priv fn winding(kind: u32, i: u32, n: u32, u: f32, t: f32) -> Point {
+    let lower = t.floor()
+    let a = winding_point(kind, i, n, u, lower)
+    if t == lower { return a }
+    let b = winding_point(kind, i, n, u, lower + 1.0)
+    let w = blend(t - lower)
+    xyz(a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w, a.z + (b.z - a.z) * w)
+}
+
+priv fn blend(f: f32) -> f32 { f * f * (3.0 - 2.0 * f) }
+
+priv fn winding_point(kind: u32, i: u32, n: u32, u: f32, t: f32) -> Point {
+    if kind == 22 { return hopf(i, n, t) }
+    if kind == 27 { return crown(u, t) }
+    let k = std.f32.max(t, 1.0)
+    // An odd rose completes its traversal in half a turn.
+    let a = if k.to_u32() % 2 == 0 { u } else { 0.5 * u }
+    ring(a, std.f32.cos(std.f32.TAU * k * a), 0.0)
+}
+
+// Split n samples among m families, with no gaps for non-divisible counts.
+// Return the family, the index within the family, and that family's size.
+@inline
+priv fn partition(i: u32, n: u32, m: u32) -> (u32, u32, u32) {
+    let id = (i * m) / n
+    let first = (id * n + m - 1) / m
+    let end = ((id + 1) * n + m - 1) / m
+    (id, i - first, end - first)
+}
+
+priv fn tunnel(i: u32, n: u32, t: f32) -> Point {
+    let m = std.f32.max(1.0, std.f32.round(std.f32.sqrt(n.to_f32() * 0.2))).to_u32()
+    let (id, k, count) = partition(i, n, m)
+    let h = if m == 1 { 1.0f32 } else { id.to_f32() / (m - 1).to_f32() }
+    ring(k.to_f32() / count.to_f32() + (h - 1.0) * t * 0.11, 0.105 + 0.895 * h, 2.0 * h - 1.0)
+}
+
+priv fn mobius(i: u32, u: f32) -> Point {
+    let (s, c) = std.f32.sin_cos(std.f32.PI * u)
+    let across = 0.35 * (2.0 * golden(i) - 1.0)
+    ring(u, 0.65 + across * c, across * s)
+}
+
+priv fn pendulum(v: f32, t: f32) -> Point {
+    let (s, c) = std.f32.sin_cos(1.19 * std.f32.sin(std.f32.TAU * v * t))
+    let len = 0.35 + v * 0.65
+    xyz(s * len, c * len * 2.0 - 1.0, v * 2.0 - 1.0)
+}
+
+priv fn shell(i: u32, v: f32, t: f32) -> Point {
+    let r = std.f32.exp((v - 1.0) * 3.5)
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * golden(i))
+    ring((v - 1.0) * t, r * (0.62 + 0.38 * c), r * s * 0.38 + 0.40 * (1.0 - v))
+}
+
+priv fn hopf(i: u32, n: u32, t: f32) -> Point {
+    let m = std.num.min(std.num.max(1u32, n / 4), std.num.max(2u32, t.to_u32()))
+    let (id, k, count) = partition(i, n, m)
+    let (a, b) = std.f32.sin_cos(std.f32.TAU * id.to_f32() / m.to_f32())
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * k.to_f32() / count.to_f32())
+    let r = 0.31 + 0.69 * c
+    let h = 0.345 * s
+    xyz(b * r - a * h, a * r + b * h, 0.5975575 * s)
+}
+
+priv fn butterfly(u: f32, t: f32) -> Point {
+    let a = std.f32.TAU * t * u
+    let (s, c) = std.f32.sin_cos(a)
+    let p = std.f32.sin(a / 12.0)
+    let q = 2.0 * c * c - 1.0
+    let r = (std.f32.exp(c) - 4.0 * q * q + 2.0 + p * p * p * p * p) * 0.222
+    xyz(s * r, -c * r, 0.0)
+}
+
+priv fn galaxy(i: u32, v: f32, t: f32, seed: u32) -> Point {
+    let arms = std.num.max(1u32, t.to_u32())
+    let start = (i % arms).to_f32() / arms.to_f32()
+    if t > arms.to_f32() {
+        // Keep stars on their orbits as the number of arms changes.
+        let other = (i % (arms + 1)).to_f32() / (arms + 1).to_f32()
+        let delta = other - start
+        start += (delta - delta.round()) * blend(t - arms.to_f32())
+    }
+    let angle = start + v * 0.81 + 0.069 * (random(i, seed ^ 0x3e168e4a) - 0.5)
+    let z = (random(i, seed ^ 0xe7d2ab1e) - 0.5) * (0.41 - 0.32 * v)
+    ring(angle, v * (0.91 + 0.09 * random(i, seed)), z)
+}
+
+// Quantize an arbitrary count onto the smallest containing 4^k grid.
+// Integer rotation at each level keeps all addresses exact through order 8.
+priv fn hilbert(i: u32, n: u32) -> Point {
+    let edge = 2u32
+    while edge * edge < n { edge *= 2 }
+    let d = (i * (edge * edge - 1) + (n - 1) / 2) / (n - 1)
+    let x = 0u32
+    let y = 0u32
+    let step = 1u32
+    while step < edge {
+        let rx = (d >> 1) & 1
+        let ry = (d ^ rx) & 1
+        if ry == 0 {
+            let tx = x
+            if rx == 1 {
+                x = step - 1 - y
+                y = step - 1 - tx
+            } else {
+                x = y
+                y = tx
+            }
+        }
+        x += step * rx
+        y += step * ry
+        d >>= 2
+        step *= 2
+    }
+    let unit = 2.0 / (edge - 1).to_f32()
+    xyz(unit * x.to_f32() - 1.0, unit * y.to_f32() - 1.0, 0.0)
+}
+
+// Direct evaluation on a Koch snowflake. Follow the base-four digit of
+// the arc parameter at each refinement level. No path allocation or recursion.
+priv fn snowflake(i: u32, n: u32) -> Point {
+    let edge = i * 3 / n
+    let cursor = (i * 3) % n
+    let radii = 0.8660254037844386f32
+    let x = if edge == 0 { 0.0f32 } else if edge == 1 { radii } else { -radii }
+    let y = if edge == 0 { -1.0f32 } else { 0.5f32 }
+    let dx = if edge == 1 { -2.0 * radii } else { radii }
+    let dy = if edge == 0 { 1.5f32 } else if edge == 1 { 0.0f32 } else { -1.5f32 }
+    let segments = 3u32
+    while segments < n {
+        segments *= 4
+        cursor *= 4
+        let child = cursor / n
+        cursor %= n
+        dx /= 3.0
+        dy /= 3.0
+        if child == 3 {
+            x += 2.0 * dx
+            y += 2.0 * dy
+        } else if child != 0 {
+            x += dx
+            y += dy
+            let side = if child == 1 { -radii } else { radii }
+            if child == 2 {
+                x += 0.5 * dx + radii * dy
+                y += 0.5 * dy - radii * dx
+            }
+            let old = dx
+            dx = 0.5 * old - side * dy
+            dy = 0.5 * dy + side * old
+        }
+    }
+    let f = cursor.to_f32() / n.to_f32()
+    xyz(coord(x + f * dx), coord(y + f * dy), 0.0)
+}
+
+priv fn crown(u: f32, t: f32) -> Point {
+    let q = std.f32.max(2.0, t)
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * q * u)
+    ring((q - 1.0) * u, 0.70 + 0.30 * c, 0.30 * s)
+}
+
+priv fn vortex(i: u32, n: u32, t: f32) -> Point {
+    let m = std.num.min(13u32, std.num.max(1u32, n / 23))
+    let (id, k, count) = partition(i, n, m)
+    let u = k.to_f32() / (count - 1).to_f32()
+    let h = 2.0 * u - 1.0
+    let r = std.f32.sqrt(0.04 + 0.96 * h * h)
+    let (s, c) = std.f32.sin_cos(std.f32.TAU * (id.to_f32() / m.to_f32() + t * u))
+    xyz(c * r, h, s * r)
+}
+
+// Each point follows its own deterministic path through the four affine maps.
+// A stable iteration count makes the cost independent of the requested index.
+priv fn fern(i: u32, seed: u32) -> Point {
+    let x = 0.0f32
+    let y = 10.0 * random(i, seed)
+    // Each byte picks one map. Four random words cover all sixteen steps.
+    for k in 1..5u32 {
+        let word = bits(i, seed ^ k)
+        for _ in 0..4u32 {
+            let p = word & 255
+            word >>= 8
+            let old = x
+            if p < 218 {
+                x = 0.85 * old + 0.04 * y
+                y = -0.04 * old + 0.85 * y + 1.6
+            } else if p < 236 {
+                x = 0.2 * old - 0.26 * y
+                y = 0.23 * old + 0.22 * y + 1.6
+            } else if p < 254 {
+                x = -0.15 * old + 0.28 * y
+                y = 0.26 * old + 0.24 * y + 0.44
+            } else {
+                x = 0.0
+                y *= 0.16
+            }
+        }
+    }
+    xyz(coord((x - 0.25) * 0.40), coord(1.0 - 0.2 * y), 0.0)
+}

@@ -1,0 +1,590 @@
+// Generated from catalog.json by tools/catalog.py. Edit that file instead.
+namespace tessera
+
+/// A layer is one instanced draw with a shared transform, motion and material.
+/// Times are seconds. A zero end time follows the project duration.
+@derive(std.Json)
+pub struct Layer {
+    pub shape: str = "disc"
+    pub layout: str = "single"
+    pub target: str = "ring"
+    pub motion: str = "still"
+    pub material: str = "flat"
+    pub morph: str = "manual"
+    pub links: str = "none"
+    pub blend: str = "normal"
+    pub palette: str = "gradient"
+    pub color: str = "#ff663d"
+    pub end_color: str = "#ffe991"
+    pub name: str = "Layer"
+    pub enabled: bool = true
+    pub seed: u32 = 1
+    pub start: f64 = 0.0
+    pub end: f64 = 0.0
+    pub text: str = "HELLO"
+    pub font: str = "sans-serif"
+    pub shader: str = "silk"
+    pub source: str = ""
+    pub id: str = ""
+    pub locked: bool = false
+    pub parent: str = ""
+    pub pin: u32 = 0
+    pub asset: str = ""
+    pub track: bool = false
+    pub path: Vec<f32> = []
+    pub keys: Vec<Key> = []
+    pub bindings: Vec<Binding> = []
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub z: f32 = 0.0
+    pub scale: f32 = 1.0
+    pub rx: f32 = 0.0
+    pub ry: f32 = 0.0
+    pub rz: f32 = 0.0
+    pub size: f32 = 80.0
+    pub sx: f32 = 1.0
+    pub sy: f32 = 1.0
+    pub sz: f32 = 1.0
+    pub tilt: f32 = 0.0
+    pub turn: f32 = 0.0
+    pub roll: f32 = 0.0
+    pub count: f32 = 1.0
+    pub radius: f32 = 300.0
+    pub flatness: f32 = 1.0
+    pub depth: f32 = 1.0
+    pub turns: f32 = 3.0
+    pub mix: f32 = 0.0
+    pub spread: f32 = 0.0
+    pub speed: f32 = 1.0
+    pub phase: f32 = 0.0
+    pub amount: f32 = 1.0
+    pub spin: f32 = 0.0
+    pub twist: f32 = 0.0
+    pub fan: f32 = 0.0
+    pub scatter: f32 = 0.0
+    pub taper: f32 = 0.0
+    pub pulse: f32 = 0.0
+    pub opacity: f32 = 1.0
+    pub hue: f32 = 0.0
+    pub shift: f32 = 0.0
+    pub shine: f32 = 0.5
+    pub stroke: f32 = 2.0
+    pub skip: f32 = 7.0
+    pub echoes: f32 = 0.0
+    pub shutter: f32 = 0.35
+    pub falloff: f32 = 0.65
+    pub reveal: f32 = 1.0
+    pub path_t: f32 = 0.0
+    pub magnet: f32 = 0.0
+    pub reach: f32 = 320.0
+    pub focus_x: f32 = 0.0
+    pub focus_y: f32 = 0.0
+    pub bevel: f32 = 0.0
+    pub glow: f32 = 0.0
+    pub p1: f32 = 0.5
+    pub p2: f32 = 0.5
+    pub p3: f32 = 0.5
+    pub p4: f32 = 0.5
+}
+
+pub const WIDTH: u64 = 79
+pub const CHANNELS: u64 = 51
+pub const P_X: u64 = 0
+pub const P_Y: u64 = 1
+pub const P_Z: u64 = 2
+pub const P_SCALE: u64 = 3
+pub const P_RX: u64 = 4
+pub const P_RY: u64 = 5
+pub const P_RZ: u64 = 6
+pub const P_SIZE: u64 = 7
+pub const P_SX: u64 = 8
+pub const P_SY: u64 = 9
+pub const P_SZ: u64 = 10
+pub const P_TILT: u64 = 11
+pub const P_TURN: u64 = 12
+pub const P_ROLL: u64 = 13
+pub const P_COUNT: u64 = 14
+pub const P_RADIUS: u64 = 15
+pub const P_FLATNESS: u64 = 16
+pub const P_DEPTH: u64 = 17
+pub const P_TURNS: u64 = 18
+pub const P_MIX: u64 = 19
+pub const P_SPREAD: u64 = 20
+pub const P_SPEED: u64 = 21
+pub const P_PHASE: u64 = 22
+pub const P_AMOUNT: u64 = 23
+pub const P_SPIN: u64 = 24
+pub const P_TWIST: u64 = 25
+pub const P_FAN: u64 = 26
+pub const P_SCATTER: u64 = 27
+pub const P_TAPER: u64 = 28
+pub const P_PULSE: u64 = 29
+pub const P_OPACITY: u64 = 30
+pub const P_HUE: u64 = 31
+pub const P_SHIFT: u64 = 32
+pub const P_SHINE: u64 = 33
+pub const P_STROKE: u64 = 34
+pub const P_SKIP: u64 = 35
+pub const P_ECHOES: u64 = 36
+pub const P_SHUTTER: u64 = 37
+pub const P_FALLOFF: u64 = 38
+pub const P_REVEAL: u64 = 39
+pub const P_PATH_T: u64 = 40
+pub const P_MAGNET: u64 = 41
+pub const P_REACH: u64 = 42
+pub const P_FOCUS_X: u64 = 43
+pub const P_FOCUS_Y: u64 = 44
+pub const P_BEVEL: u64 = 45
+pub const P_GLOW: u64 = 46
+pub const P_P1: u64 = 47
+pub const P_P2: u64 = 48
+pub const P_P3: u64 = 49
+pub const P_P4: u64 = 50
+pub const P_LAYOUT: u64 = 51
+pub const P_TARGET: u64 = 52
+pub const P_MOTION: u64 = 53
+pub const P_MORPH: u64 = 54
+pub const P_PALETTE: u64 = 55
+pub const P_SHAPE: u64 = 56
+pub const P_LINKS: u64 = 57
+pub const P_MATERIAL: u64 = 58
+pub const P_BLEND: u64 = 59
+pub const P_SEED: u64 = 60
+pub const P_RED: u64 = 61
+pub const P_GREEN: u64 = 62
+pub const P_BLUE: u64 = 63
+pub const P_RED2: u64 = 64
+pub const P_GREEN2: u64 = 65
+pub const P_BLUE2: u64 = 66
+pub const P_PROGRESS: u64 = 67
+pub const P_SECONDS: u64 = 68
+pub const P_BEAT: u64 = 69
+pub const P_LOW: u64 = 70
+pub const P_MID: u64 = 71
+pub const P_HIGH: u64 = 72
+pub const P_LEVEL: u64 = 73
+pub const P_POINTER_X: u64 = 74
+pub const P_POINTER_Y: u64 = 75
+pub const P_PRESS: u64 = 76
+pub const P_CUE: u64 = 77
+pub const P_TRACK: u64 = 78
+
+pub fn initial(l: Layer) -> Vec<f32> {
+    let data = Vec.filled<f32>(WIDTH, 0.0)
+    data[P_X] = l.x
+    data[P_Y] = l.y
+    data[P_Z] = l.z
+    data[P_SCALE] = l.scale
+    data[P_RX] = l.rx
+    data[P_RY] = l.ry
+    data[P_RZ] = l.rz
+    data[P_SIZE] = l.size
+    data[P_SX] = l.sx
+    data[P_SY] = l.sy
+    data[P_SZ] = l.sz
+    data[P_TILT] = l.tilt
+    data[P_TURN] = l.turn
+    data[P_ROLL] = l.roll
+    data[P_COUNT] = l.count
+    data[P_RADIUS] = l.radius
+    data[P_FLATNESS] = l.flatness
+    data[P_DEPTH] = l.depth
+    data[P_TURNS] = l.turns
+    data[P_MIX] = l.mix
+    data[P_SPREAD] = l.spread
+    data[P_SPEED] = l.speed
+    data[P_PHASE] = l.phase
+    data[P_AMOUNT] = l.amount
+    data[P_SPIN] = l.spin
+    data[P_TWIST] = l.twist
+    data[P_FAN] = l.fan
+    data[P_SCATTER] = l.scatter
+    data[P_TAPER] = l.taper
+    data[P_PULSE] = l.pulse
+    data[P_OPACITY] = l.opacity
+    data[P_HUE] = l.hue
+    data[P_SHIFT] = l.shift
+    data[P_SHINE] = l.shine
+    data[P_STROKE] = l.stroke
+    data[P_SKIP] = l.skip
+    data[P_ECHOES] = l.echoes
+    data[P_SHUTTER] = l.shutter
+    data[P_FALLOFF] = l.falloff
+    data[P_REVEAL] = l.reveal
+    data[P_PATH_T] = l.path_t
+    data[P_MAGNET] = l.magnet
+    data[P_REACH] = l.reach
+    data[P_FOCUS_X] = l.focus_x
+    data[P_FOCUS_Y] = l.focus_y
+    data[P_BEVEL] = l.bevel
+    data[P_GLOW] = l.glow
+    data[P_P1] = l.p1
+    data[P_P2] = l.p2
+    data[P_P3] = l.p3
+    data[P_P4] = l.p4
+    data[P_LAYOUT] = layouts_id(l.layout).to_f32()
+    data[P_TARGET] = layouts_id(l.target).to_f32()
+    data[P_MOTION] = motions_id(l.motion).to_f32()
+    data[P_MORPH] = modes_id(l.morph).to_f32()
+    data[P_PALETTE] = palettes_id(l.palette).to_f32()
+    data[P_SHAPE] = shapes_id(l.shape).to_f32()
+    data[P_LINKS] = connections_id(l.links).to_f32()
+    data[P_MATERIAL] = materials_id(l.material).to_f32()
+    data[P_BLEND] = blends_id(l.blend).to_f32()
+    data[P_SEED] = (l.seed % 16777216).to_f32()
+    set_colors(mut data, l.color, l.end_color)
+    data[P_TRACK] = if l.track { 1.0 } else { 0.0 }
+    data
+}
+
+pub fn channels_id(key: str) -> i32 {
+    if key == "x" { return 0 }
+    if key == "y" { return 1 }
+    if key == "z" { return 2 }
+    if key == "scale" { return 3 }
+    if key == "rx" { return 4 }
+    if key == "ry" { return 5 }
+    if key == "rz" { return 6 }
+    if key == "size" { return 7 }
+    if key == "sx" { return 8 }
+    if key == "sy" { return 9 }
+    if key == "sz" { return 10 }
+    if key == "tilt" { return 11 }
+    if key == "turn" { return 12 }
+    if key == "roll" { return 13 }
+    if key == "count" { return 14 }
+    if key == "radius" { return 15 }
+    if key == "flatness" { return 16 }
+    if key == "depth" { return 17 }
+    if key == "turns" { return 18 }
+    if key == "mix" { return 19 }
+    if key == "spread" { return 20 }
+    if key == "speed" { return 21 }
+    if key == "phase" { return 22 }
+    if key == "amount" { return 23 }
+    if key == "spin" { return 24 }
+    if key == "twist" { return 25 }
+    if key == "fan" { return 26 }
+    if key == "scatter" { return 27 }
+    if key == "taper" { return 28 }
+    if key == "pulse" { return 29 }
+    if key == "opacity" { return 30 }
+    if key == "hue" { return 31 }
+    if key == "shift" { return 32 }
+    if key == "shine" { return 33 }
+    if key == "stroke" { return 34 }
+    if key == "skip" { return 35 }
+    if key == "echoes" { return 36 }
+    if key == "shutter" { return 37 }
+    if key == "falloff" { return 38 }
+    if key == "reveal" { return 39 }
+    if key == "path_t" { return 40 }
+    if key == "magnet" { return 41 }
+    if key == "reach" { return 42 }
+    if key == "focus_x" { return 43 }
+    if key == "focus_y" { return 44 }
+    if key == "bevel" { return 45 }
+    if key == "glow" { return 46 }
+    if key == "p1" { return 47 }
+    if key == "p2" { return 48 }
+    if key == "p3" { return 49 }
+    if key == "p4" { return 50 }
+    -1
+}
+
+pub fn layouts_id(key: str) -> i32 {
+    if key == "single" { return 0 }
+    if key == "ring" { return 1 }
+    if key == "grid" { return 2 }
+    if key == "line" { return 3 }
+    if key == "spiral" { return 4 }
+    if key == "phyllotaxis" { return 5 }
+    if key == "sphere" { return 6 }
+    if key == "torus" { return 7 }
+    if key == "helix" { return 8 }
+    if key == "wave" { return 9 }
+    if key == "lissajous" { return 10 }
+    if key == "heart" { return 11 }
+    if key == "cloud" { return 12 }
+    if key == "path" { return 13 }
+    if key == "trefoil" { return 14 }
+    if key == "rose" { return 15 }
+    if key == "tunnel" { return 16 }
+    if key == "mobius" { return 17 }
+    if key == "cube" { return 18 }
+    if key == "pendulum" { return 19 }
+    if key == "shell" { return 20 }
+    if key == "dna" { return 21 }
+    if key == "hopf" { return 22 }
+    if key == "butterfly" { return 23 }
+    if key == "galaxy" { return 24 }
+    if key == "hilbert" { return 25 }
+    if key == "snowflake" { return 26 }
+    if key == "crown" { return 27 }
+    if key == "vortex" { return 28 }
+    if key == "fern" { return 29 }
+    -1
+}
+
+pub fn motions_id(key: str) -> i32 {
+    if key == "still" { return 0 }
+    if key == "orbit" { return 1 }
+    if key == "pulse" { return 2 }
+    if key == "tumble" { return 3 }
+    if key == "wave" { return 4 }
+    if key == "twist" { return 5 }
+    if key == "flock" { return 6 }
+    if key == "ripples" { return 7 }
+    if key == "pendulum" { return 8 }
+    if key == "fountain" { return 9 }
+    if key == "explode" { return 10 }
+    if key == "flutter" { return 11 }
+    if key == "fold" { return 12 }
+    if key == "tide" { return 13 }
+    if key == "clockwork" { return 14 }
+    if key == "bounce" { return 15 }
+    if key == "tunnel" { return 16 }
+    if key == "chase" { return 17 }
+    if key == "ribbon" { return 18 }
+    if key == "scatter" { return 19 }
+    if key == "heartbeats" { return 20 }
+    if key == "vortex" { return 21 }
+    if key == "draw" { return 22 }
+    if key == "conveyor" { return 23 }
+    -1
+}
+
+pub fn modes_id(key: str) -> i32 {
+    if key == "manual" { return 0 }
+    if key == "cycle" { return 1 }
+    if key == "wave" { return 2 }
+    if key == "cascade" { return 3 }
+    if key == "scatter" { return 4 }
+    -1
+}
+
+pub fn palettes_id(key: str) -> i32 {
+    if key == "gradient" { return 0 }
+    if key == "alternate" { return 1 }
+    if key == "bands" { return 2 }
+    if key == "pulse" { return 3 }
+    if key == "random" { return 4 }
+    if key == "spectrum" { return 5 }
+    if key == "solid" { return 6 }
+    -1
+}
+
+pub fn shapes_id(key: str) -> i32 {
+    if key == "rect" { return 0 }
+    if key == "disc" { return 1 }
+    if key == "ring" { return 2 }
+    if key == "triangle" { return 3 }
+    if key == "hexagon" { return 4 }
+    if key == "star" { return 5 }
+    if key == "heart" { return 6 }
+    if key == "diamond" { return 7 }
+    if key == "cube" { return 8 }
+    if key == "sphere" { return 9 }
+    if key == "cylinder" { return 10 }
+    if key == "cone" { return 11 }
+    if key == "torus" { return 12 }
+    if key == "octahedron" { return 13 }
+    if key == "icosahedron" { return 14 }
+    if key == "knot" { return 15 }
+    if key == "mobius" { return 16 }
+    if key == "surface" { return 17 }
+    if key == "text" { return 18 }
+    if key == "image" { return 19 }
+    if key == "shader" { return 20 }
+    if key == "mesh" { return 21 }
+    -1
+}
+
+pub fn connections_id(key: str) -> i32 {
+    if key == "none" { return 0 }
+    if key == "chain" { return 1 }
+    if key == "loop" { return 2 }
+    if key == "rays" { return 3 }
+    if key == "skip" { return 4 }
+    if key == "grid" { return 5 }
+    if key == "stitch" { return 6 }
+    -1
+}
+
+pub fn materials_id(key: str) -> i32 {
+    if key == "flat" { return 0 }
+    if key == "satin" { return 1 }
+    if key == "chrome" { return 2 }
+    if key == "glass" { return 3 }
+    if key == "wire" { return 4 }
+    if key == "normal" { return 5 }
+    if key == "ink" { return 6 }
+    -1
+}
+
+pub fn blends_id(key: str) -> i32 {
+    if key == "normal" { return 0 }
+    if key == "add" { return 1 }
+    if key == "multiply" { return 2 }
+    if key == "screen" { return 3 }
+    -1
+}
+
+pub fn signals_id(key: str) -> i32 {
+    if key == "beat" { return 0 }
+    if key == "low" { return 1 }
+    if key == "mid" { return 2 }
+    if key == "high" { return 3 }
+    if key == "level" { return 4 }
+    if key == "pointerX" { return 5 }
+    if key == "pointerY" { return 6 }
+    if key == "press" { return 7 }
+    if key == "sine" { return 8 }
+    if key == "triangle" { return 9 }
+    if key == "saw" { return 10 }
+    if key == "square" { return 11 }
+    if key == "noise" { return 12 }
+    if key == "cue" { return 13 }
+    -1
+}
+
+pub fn eases_id(key: str) -> i32 {
+    if key == "linear" { return 0 }
+    if key == "smooth" { return 1 }
+    if key == "hold" { return 2 }
+    if key == "in" { return 3 }
+    if key == "out" { return 4 }
+    if key == "inOut" { return 5 }
+    if key == "back" { return 6 }
+    if key == "bounce" { return 7 }
+    if key == "spring" { return 8 }
+    if key == "sine" { return 9 }
+    if key == "expo" { return 10 }
+    if key == "step4" { return 11 }
+    if key == "step8" { return 12 }
+    if key == "quint" { return 13 }
+    if key == "elastic" { return 14 }
+    if key == "snap" { return 15 }
+    -1
+}
+
+pub fn clamp_control(id: u64, x: f32) -> f32 {
+    match id {
+        0 => x.clamp(-16384.0, 16384.0),
+        1 => x.clamp(-16384.0, 16384.0),
+        2 => x.clamp(-16384.0, 16384.0),
+        3 => x.clamp(0.0, 50.0),
+        4 => x.clamp(-36000.0, 36000.0),
+        5 => x.clamp(-36000.0, 36000.0),
+        6 => x.clamp(-36000.0, 36000.0),
+        7 => x.clamp(0.0, 8192.0),
+        8 => x.clamp(0.001, 100.0),
+        9 => x.clamp(0.001, 100.0),
+        10 => x.clamp(0.001, 100.0),
+        11 => x.clamp(-36000.0, 36000.0),
+        12 => x.clamp(-36000.0, 36000.0),
+        13 => x.clamp(-36000.0, 36000.0),
+        14 => x.round().clamp(1.0, 65536.0),
+        15 => x.clamp(0.0, 8192.0),
+        16 => x.clamp(-8.0, 8.0),
+        17 => x.clamp(-8.0, 8.0),
+        18 => x.clamp(0.1, 32.0),
+        19 => x.clamp(0.0, 1.0),
+        20 => x.clamp(-5.0, 5.0),
+        21 => x.clamp(-96.0, 96.0),
+        22 => x.clamp(-1024.0, 1024.0),
+        23 => x.clamp(-12.0, 12.0),
+        24 => x.clamp(-96.0, 96.0),
+        25 => x.clamp(-36.0, 36.0),
+        26 => x.clamp(-4.0, 4.0),
+        27 => x.clamp(0.0, 4.0),
+        28 => x.clamp(-1.0, 1.0),
+        29 => x.clamp(-1.0, 1.0),
+        30 => x.clamp(0.0, 1.0),
+        31 => x.clamp(-7200.0, 7200.0),
+        32 => x.clamp(-32.0, 32.0),
+        33 => x.clamp(0.0, 2.0),
+        34 => x.clamp(0.0, 100.0),
+        35 => x.round().clamp(1.0, 8192.0),
+        36 => x.round().clamp(0.0, 32.0),
+        37 => x.clamp(0.0, 10.0),
+        38 => x.clamp(0.0, 1.0),
+        39 => x.clamp(0.0, 1.0),
+        40 => x.clamp(0.0, 1.0),
+        41 => x.clamp(-4.0, 4.0),
+        42 => x.clamp(1.0, 8192.0),
+        43 => x.clamp(-16384.0, 16384.0),
+        44 => x.clamp(-16384.0, 16384.0),
+        45 => x.clamp(0.0, 0.5),
+        46 => x.clamp(0.0, 2.0),
+        47 => x.clamp(-1000.0, 1000.0),
+        48 => x.clamp(-1000.0, 1000.0),
+        49 => x.clamp(-1000.0, 1000.0),
+        50 => x.clamp(-1000.0, 1000.0),
+        _ => x,
+    }
+}
+
+pub fn validate_options(l: Layer) -> str {
+    if !l.x.is_finite() || l.x != clamp_control(P_X, l.x) { return "x" }
+    if !l.y.is_finite() || l.y != clamp_control(P_Y, l.y) { return "y" }
+    if !l.z.is_finite() || l.z != clamp_control(P_Z, l.z) { return "z" }
+    if !l.scale.is_finite() || l.scale != clamp_control(P_SCALE, l.scale) { return "scale" }
+    if !l.rx.is_finite() || l.rx != clamp_control(P_RX, l.rx) { return "rx" }
+    if !l.ry.is_finite() || l.ry != clamp_control(P_RY, l.ry) { return "ry" }
+    if !l.rz.is_finite() || l.rz != clamp_control(P_RZ, l.rz) { return "rz" }
+    if !l.size.is_finite() || l.size != clamp_control(P_SIZE, l.size) { return "size" }
+    if !l.sx.is_finite() || l.sx != clamp_control(P_SX, l.sx) { return "sx" }
+    if !l.sy.is_finite() || l.sy != clamp_control(P_SY, l.sy) { return "sy" }
+    if !l.sz.is_finite() || l.sz != clamp_control(P_SZ, l.sz) { return "sz" }
+    if !l.tilt.is_finite() || l.tilt != clamp_control(P_TILT, l.tilt) { return "tilt" }
+    if !l.turn.is_finite() || l.turn != clamp_control(P_TURN, l.turn) { return "turn" }
+    if !l.roll.is_finite() || l.roll != clamp_control(P_ROLL, l.roll) { return "roll" }
+    if !l.count.is_finite() || l.count != clamp_control(P_COUNT, l.count) { return "count" }
+    if !l.radius.is_finite() || l.radius != clamp_control(P_RADIUS, l.radius) { return "radius" }
+    if !l.flatness.is_finite() || l.flatness != clamp_control(P_FLATNESS, l.flatness) { return "flatness" }
+    if !l.depth.is_finite() || l.depth != clamp_control(P_DEPTH, l.depth) { return "depth" }
+    if !l.turns.is_finite() || l.turns != clamp_control(P_TURNS, l.turns) { return "turns" }
+    if !l.mix.is_finite() || l.mix != clamp_control(P_MIX, l.mix) { return "mix" }
+    if !l.spread.is_finite() || l.spread != clamp_control(P_SPREAD, l.spread) { return "spread" }
+    if !l.speed.is_finite() || l.speed != clamp_control(P_SPEED, l.speed) { return "speed" }
+    if !l.phase.is_finite() || l.phase != clamp_control(P_PHASE, l.phase) { return "phase" }
+    if !l.amount.is_finite() || l.amount != clamp_control(P_AMOUNT, l.amount) { return "amount" }
+    if !l.spin.is_finite() || l.spin != clamp_control(P_SPIN, l.spin) { return "spin" }
+    if !l.twist.is_finite() || l.twist != clamp_control(P_TWIST, l.twist) { return "twist" }
+    if !l.fan.is_finite() || l.fan != clamp_control(P_FAN, l.fan) { return "fan" }
+    if !l.scatter.is_finite() || l.scatter != clamp_control(P_SCATTER, l.scatter) { return "scatter" }
+    if !l.taper.is_finite() || l.taper != clamp_control(P_TAPER, l.taper) { return "taper" }
+    if !l.pulse.is_finite() || l.pulse != clamp_control(P_PULSE, l.pulse) { return "pulse" }
+    if !l.opacity.is_finite() || l.opacity != clamp_control(P_OPACITY, l.opacity) { return "opacity" }
+    if !l.hue.is_finite() || l.hue != clamp_control(P_HUE, l.hue) { return "hue" }
+    if !l.shift.is_finite() || l.shift != clamp_control(P_SHIFT, l.shift) { return "shift" }
+    if !l.shine.is_finite() || l.shine != clamp_control(P_SHINE, l.shine) { return "shine" }
+    if !l.stroke.is_finite() || l.stroke != clamp_control(P_STROKE, l.stroke) { return "stroke" }
+    if !l.skip.is_finite() || l.skip != clamp_control(P_SKIP, l.skip) { return "skip" }
+    if !l.echoes.is_finite() || l.echoes != clamp_control(P_ECHOES, l.echoes) { return "echoes" }
+    if !l.shutter.is_finite() || l.shutter != clamp_control(P_SHUTTER, l.shutter) { return "shutter" }
+    if !l.falloff.is_finite() || l.falloff != clamp_control(P_FALLOFF, l.falloff) { return "falloff" }
+    if !l.reveal.is_finite() || l.reveal != clamp_control(P_REVEAL, l.reveal) { return "reveal" }
+    if !l.path_t.is_finite() || l.path_t != clamp_control(P_PATH_T, l.path_t) { return "path_t" }
+    if !l.magnet.is_finite() || l.magnet != clamp_control(P_MAGNET, l.magnet) { return "magnet" }
+    if !l.reach.is_finite() || l.reach != clamp_control(P_REACH, l.reach) { return "reach" }
+    if !l.focus_x.is_finite() || l.focus_x != clamp_control(P_FOCUS_X, l.focus_x) { return "focus_x" }
+    if !l.focus_y.is_finite() || l.focus_y != clamp_control(P_FOCUS_Y, l.focus_y) { return "focus_y" }
+    if !l.bevel.is_finite() || l.bevel != clamp_control(P_BEVEL, l.bevel) { return "bevel" }
+    if !l.glow.is_finite() || l.glow != clamp_control(P_GLOW, l.glow) { return "glow" }
+    if !l.p1.is_finite() || l.p1 != clamp_control(P_P1, l.p1) { return "p1" }
+    if !l.p2.is_finite() || l.p2 != clamp_control(P_P2, l.p2) { return "p2" }
+    if !l.p3.is_finite() || l.p3 != clamp_control(P_P3, l.p3) { return "p3" }
+    if !l.p4.is_finite() || l.p4 != clamp_control(P_P4, l.p4) { return "p4" }
+    if layouts_id(l.layout) < 0 { return "layout" }
+    if layouts_id(l.target) < 0 { return "target" }
+    if motions_id(l.motion) < 0 { return "motion" }
+    if modes_id(l.morph) < 0 { return "morph" }
+    if palettes_id(l.palette) < 0 { return "palette" }
+    if shapes_id(l.shape) < 0 { return "shape" }
+    if connections_id(l.links) < 0 { return "links" }
+    if materials_id(l.material) < 0 { return "material" }
+    if blends_id(l.blend) < 0 { return "blend" }
+    ""
+}

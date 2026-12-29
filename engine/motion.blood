@@ -1,0 +1,202 @@
+namespace tessera
+
+/// Local deformation is expressed before non-uniform layer stretch and rotation.
+/// No frame history is read. A shutter sample can visit any time, in any order.
+@derive(Copy)
+pub struct Pose {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub z: f32 = 0.0
+    pub ax: f32 = 0.0
+    pub ay: f32 = 0.0
+    pub az: f32 = 0.0
+    pub width: f32 = 1.0
+    pub height: f32 = 1.0
+    pub size: f32 = 1.0
+    pub alpha: f32 = 1.0
+}
+
+/// A stable per-copy identity survives any number of layout and motion changes.
+@derive(Copy)
+pub struct Index {
+    pub i: u32
+    pub count: u32
+    pub seed: u32
+    pub u: f32
+    pub dice: f32
+    pub cycle: f32
+}
+
+priv fn rotate_xy(mut a: Pose, angle: f32) {
+    let (s,c) = angle.sin_cos()
+    let x = a.x
+    a.x = x*c - a.y*s
+    a.y = x*s + a.y*c
+}
+
+priv fn move_out(mut a: Pose, u: f32) {
+    a.x *= u
+    a.y *= u
+    a.z *= u
+}
+
+priv fn bell(x: f32, radius: f32) -> f32 {
+    let v = (1.0 - x.abs()/radius).max(0.0)
+    v * v * (3.0 - 2.0 * v)
+}
+
+/// Each gesture has a time domain, not an update step. Motions that respawn
+/// copies hide the seam analytically, including when moving backwards.
+pub fn gesture(mut a: Pose, k: Index, id: u32, amount: f32, turns: f32) {
+    if id == 0 || amount == 0.0 { return }
+    let h = k.u - 0.5
+    let time = k.cycle
+    let theta = std.f32.TAU * time
+    let key = k.dice
+    let phi = theta + std.f32.TAU * k.u * turns
+    if id == 1 {
+        if k.count == 1 && a.x == 0.0 && a.y == 0.0 { a.y = -1.0 }
+        rotate_xy(mut a, theta * amount)
+    } else if id == 2 {
+        let w = amount * theta.sin()
+        a.size *= (1.0 + 0.48 * w).max(0.001)
+        move_out(mut a, 1.0 + 0.16 * w)
+    } else if id == 3 {
+        a.ax += theta * amount
+        a.ay += amount * (theta + 0.4 * phi.cos())
+        a.az += 0.4 * amount * phi.sin()
+    } else if id == 4 {
+        let (s,c) = phi.sin_cos()
+        a.y -= 0.48 * amount * s
+        a.z += 0.24 * amount * c
+        a.az += 0.65 * amount * c
+    } else if id == 5 {
+        let angle = amount * (theta + h * 2.0 * std.f32.TAU + (theta - 6.0*h).sin())
+        let (s,c) = angle.sin_cos()
+        let x = a.x
+        a.x = c * x - s * a.z
+        a.z = s * x + c * a.z
+        a.ay -= angle
+    } else if id == 6 {
+        let b = key * std.f32.TAU
+        let heading = theta + 0.36 * (2.0*theta + b).sin()
+        a.x += amount * (0.6 * heading.cos() + 0.17 * (theta*3.0 + b).cos())
+        a.y += amount * (0.4 * (2.0*heading).sin() + 0.24 * (theta + b).sin())
+        a.z += amount * 0.35 * (theta * 3.0 - b).sin()
+        a.az += (0.8 * (2.0*heading).cos()).atan2(-0.6 * heading.sin())
+    } else if id == 7 {
+        let r = (a.x*a.x + a.y*a.y).sqrt()
+        let (s,c) = (theta - r * turns * std.f32.TAU).sin_cos()
+        a.z += amount * 0.46 * s
+        a.size *= (1.0 + 0.58 * amount * s).max(0.01)
+        a.ax += amount * c * a.y
+        a.ay -= amount * c * a.x
+    } else if id == 8 {
+        // Frequencies differ by one whole turn per group, so all meet again.
+        let rate = 1.0 + (k.u * turns).floor()
+        let arc = 1.2 * amount * (rate*theta).sin()
+        let (s,c) = arc.sin_cos()
+        a.x += 0.66 * s
+        a.y -= 0.66 * (1.0 - c)
+        a.az -= arc
+    } else if id == 9 {
+        let f = wrap_unit(time + key)
+        let v = 4.0 * f * (1.0 - f)
+        let slope = layout.random(k.i, k.seed ^ 487) * 2.0 - 1.0
+        a.x += amount * f * slope
+        a.y -= amount * v * (0.44 + 0.88 * key)
+        a.z += amount * f * (1.0 - 2.0 * key)
+        a.az += f * std.f32.TAU * (2.0 * key - 1.0)
+        a.alpha *= (v * 5.0).min(1.0)
+    } else if id == 10 {
+        let det = (0.5 - 0.5 * theta.cos() - key * 0.23).clamp(0.0, 0.77) / 0.77
+        let u = (1.0 - (1.0-det)*(1.0-det)) * amount
+        let (s,c) = (std.f32.TAU * key).sin_cos()
+        let v = layout.random(k.i, k.seed ^ 259) * 1.7 - 0.85
+        a.x += u * c
+        a.y += u * s + 0.15*u*u
+        a.z += u * v
+        a.ax += 4.0 * u * c
+        a.az += 5.0 * u * s
+    } else if id == 11 {
+        let (s,c) = phi.sin_cos()
+        a.ay += amount * 1.32 * s
+        a.z += 0.1 * amount * c
+        a.x += 0.07 * amount * (theta - phi*2.0).sin()
+        a.ax += 0.51 * amount * (phi*2.0).sin()
+    } else if id == 12 {
+        let fold = amount * (0.5 - 0.5 * theta.cos()) * std.f32.PI
+        let side: f32 = if a.x < 0.0 { -1.0 } else { 1.0 }
+        let (s,c) = fold.sin_cos()
+        a.z += a.x.abs() * s
+        a.x *= c
+        a.ay -= side * fold
+    } else if id == 13 {
+        let w = theta + 2.38 * a.x + 1.1 * a.y
+        let (s,c) = w.sin_cos()
+        a.x += amount * 0.23 * c
+        a.y += amount * 0.28 * s
+        a.z += amount * 0.33 * (w * 2.0).sin()
+        a.az += amount * 0.9 * s
+    } else if id == 14 {
+        let rate = turns.round().max(1.0)
+        let t = time * rate - k.u
+        let u = ease(15, wrap_unit(t))
+        let tooth = (t.floor() + u + k.u) * std.f32.TAU / rate
+        rotate_xy(mut a, tooth * amount)
+        a.az += if k.i % 2 == 0 { tooth } else { -tooth }
+    } else if id == 15 {
+        let f = wrap_unit(time + k.u)
+        let y = 4.0 * f * (1.0 - f)
+        let c = bell(y, 0.36) * 0.39
+        let jump = amount * y
+        a.y -= jump
+        a.height *= 1.0 - c
+        a.width *= 1.0 / (1.0 - c)
+    } else if id == 16 {
+        let f = wrap_unit(time + k.u)
+        let z = f * f
+        a.z += amount * (3.8*z - 1.9)
+        a.size *= 0.3 + z
+        a.alpha *= (8.0 * f * (1.0 - f)).min(1.0)
+        rotate_xy(mut a, theta)
+    } else if id == 17 {
+        let wave = wrap_unit(time - k.u)
+        let hot = bell((wave - 0.18), 0.18)
+        a.size *= (1.0 + amount * hot * 2.0).max(0.02)
+        a.alpha *= 0.15 + hot * 0.85
+        a.z += 0.36 * amount * hot
+    } else if id == 18 {
+        let bend = phi + 0.76 * (theta*2.0 - h*4.0).sin()
+        a.ax += amount * bend
+        a.y += 0.25 * amount * bend.cos()
+        a.z += 0.31 * amount * bend.sin()
+    } else if id == 19 {
+        let m = 0.5 * (1.0 - theta.cos()) * amount
+        a.x += m * (2.0 * key - 1.0)
+        a.y += m * (2.0 * layout.random(k.i, k.seed ^ 1729) - 1.0)
+        a.z += m * (2.0 * layout.random(k.i, k.seed ^ 491) - 1.0)
+        a.az += (key - 0.5) * m * 9.0
+    } else if id == 20 {
+        let u = wrap_unit(time)
+        let m = (bell(u-0.18, 0.12) + 0.53 * bell(u-0.4, 0.15)) * amount
+        a.size *= (1.0 + m * 0.45).max(0.0)
+        move_out(mut a, 1.0 + 0.16 * m)
+    } else if id == 21 {
+        let r = (a.x*a.x + a.y*a.y).sqrt()
+        rotate_xy(mut a, theta + (1.0-r) * (theta - 2.0*r).sin() * amount * turns)
+        a.z += 0.28 * amount * (phi + r).sin()
+    } else if id == 22 {
+        let f = 0.5 - 0.5 * theta.cos()
+        let seen = ((f-k.u)*12.0+0.5).clamp(0.0,1.0)
+        a.alpha *= seen
+        a.size *= seen
+        a.y += amount * (1.0-seen) * 0.15
+    } else if id == 23 {
+        let f = wrap_unit(k.u+time)
+        let cut = (f * (1.0-f)*22.0).min(1.0)
+        a.x += amount * (f - k.u) * 2.0
+        a.alpha *= cut
+        a.ax += theta
+    }
+}

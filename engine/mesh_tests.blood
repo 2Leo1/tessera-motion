@@ -1,0 +1,123 @@
+namespace tessera.mesh
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn build(kind: u32, detail: u32, mut dst: [f32]) -> u32 {
+    emit(kind, detail, mut dst)
+}
+
+priv fn triple(buffer: [f32], i: u64) -> Point {
+    p(buffer[i], buffer[i+1], buffer[i+2])
+}
+
+priv fn signed_area(buffer: [f32]) -> f32 {
+    let area: f32 = 0.0
+    for i in 0..(buffer.len() / 24) {
+        let o = i * 24
+        let a = triple(buffer, o)
+        let b = triple(buffer, o + 8)
+        let c = triple(buffer, o + 16)
+        area += cross(sub(b, a), sub(c, a)).z * 0.5
+    }
+    area
+}
+
+test "all shapes have finite unit normals, bounded UVs and consistent winding" {
+    let query: Vec<f32> = []
+    for kind in 0..21u32 {
+        for detail in 0..4u32 {
+            let count = build(kind, detail, mut query)
+            assert count > 0 && count <= 65536 && count % 3 == 0
+            let dst = Vec.filled<f32>(count.to_u64() * 8, std.f32.NAN)
+            assert build(kind, detail, mut dst) == count
+            for i in 0..(count.to_u64() / 3) {
+                let o = i * 24
+                let a = triple(dst, o)
+                let b = triple(dst, o + 8)
+                let c = triple(dst, o + 16)
+                let winding = cross(sub(b, a), sub(c, a))
+                for j in 0..3u64 {
+                    let k = o + j * 8
+                    let pos = triple(dst, k)
+                    let n = triple(dst, k + 3)
+                    assert pos.x.abs() <= 0.5 && pos.y.abs() <= 0.5 && pos.z.abs() <= 0.5
+                    assert (dot(n, n) - 1.0).abs() < 0.00001
+                    assert dot(winding, n) > 0.0
+                    assert dst[k + 6] >= 0.0 && dst[k + 6] <= 1.0
+                    assert dst[k + 7] >= 0.0 && dst[k + 7] <= 1.0
+                    if kind < 8 || kind >= 18 {
+                        assert pos.z == 0.0 && n.z == 1.0
+                        assert pos.x + 0.5 == dst[k + 6] && pos.y + 0.5 == dst[k + 7]
+                    }
+                    if kind == 9 { assert (dot(pos, pos) - 0.25).abs() < 0.00001 }
+                }
+            }
+        }
+    }
+}
+
+test "short buffers receive only whole vertices and return the full count" {
+    let empty: Vec<f32> = []
+    let sentinel: f32 = -77.0
+    let capacities: Vec<u64> = [1, 7, 8, 9, 15, 16, 23, 24, 31, 33, 47, 49]
+    for kind in 0..21u32 {
+        let reference = Vec.filled<f32>(64, sentinel)
+        let n = tm_mesh(kind, 1, mut empty)
+        assert build(kind, 1, mut reference) == n
+        for capacity in capacities {
+            let clipped = Vec.filled<f32>(capacity, sentinel)
+            assert tm_mesh(kind, 1, mut clipped) == n
+            for i in 0..capacity {
+                if i < capacity / 8 * 8 {
+                    assert clipped[i] == reference[i]
+                } else {
+                    assert clipped[i] == sentinel
+                }
+            }
+        }
+    }
+}
+
+test "unknown shapes and levels leave buffers untouched" {
+    let values = Vec.filled<f32>(48, 77.0)
+    assert tm_mesh(21, 0, mut values) == 0
+    assert tm_mesh(std.u32.MAX, 1, mut values) == 0
+    assert tm_mesh(0, 4, mut values) == 0
+    assert tm_mesh(9, std.u32.MAX, mut values) == 0
+    for x in values { assert x == 77.0 }
+}
+
+test "sprite aliases preserve rectangle UVs and plane areas" {
+    let rect = Vec.filled<f32>(48, 0.0)
+    assert build(0, 0, mut rect) == 6
+    assert signed_area(rect) == 1.0
+    assert rect[0] == -0.5 && rect[1] == -0.5 && rect[6] == 0.0 && rect[7] == 0.0
+    for kind in 18..21u32 {
+        let sprite = Vec.filled<f32>(48, 0.0)
+        assert build(kind, 1, mut sprite) == 6
+        for i in 0..48u64 { assert rect[i] == sprite[i] }
+    }
+    let area: Vec<f32> = [1.0, std.f32.PI / 4.0, std.f32.PI * (0.25 - 0.355 * 0.355), 0.5, 0.75, 0.35872, 0.650, 0.5]
+    for kind in 0..8u32 {
+        let probe: Vec<f32> = []
+        let n = build(kind, 2, mut probe)
+        let dst = Vec.filled<f32>(n.to_u64() * 8, 0.0)
+        assert build(kind, 2, mut dst) == n
+        assert (signed_area(dst) - area[kind.to_u64()]).abs() < 0.002
+    }
+}
+
+test "the trefoil closes and the mobius strip reverses at the seam" {
+    let empty: Vec<f32> = []
+    for kind in 15..17u32 {
+        let n = build(kind, 0, mut empty)
+        let dst = Vec.filled<f32>(n.to_u64() * 8, 0.0)
+        assert build(kind, 0, mut dst) == n
+        let first = triple(dst, 0)
+        let last = triple(dst, dst.len() - 32)
+        assert (first.x - last.x).abs() < 0.000001
+        assert (first.y - last.y).abs() < 0.000001
+        assert (first.z - last.z).abs() < 0.000001
+        let alignment = dot(triple(dst, 3), triple(dst, dst.len() - 29))
+        if kind == 15 { assert alignment > 0.99999 } else { assert alignment < -0.99999 }
+    }
+}

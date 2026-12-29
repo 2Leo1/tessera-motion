@@ -1,0 +1,131 @@
+namespace tessera
+
+/// Interpolate anchors, not matrices, to avoid a collapse halfway through a turn.
+priv fn morph_weight(kind: u32, manual: f32, k: Index) -> f32 {
+    if kind == 0 { return manual }
+    if kind == 1 { return 0.5 - 0.5 * (std.f32.TAU * k.cycle).cos() }
+    if kind == 2 { return 0.5 - 0.5 * (std.f32.TAU * (k.cycle - k.u)).cos() }
+    let peak = 1.0 - (wrap_unit(k.cycle) * 2.0 - 1.0).abs()
+    let bias = if kind == 3 { k.u } else { k.dice }
+    ease(13, (peak - bias * 0.48) / 0.52)
+}
+
+priv fn anchor(p: [f32], k: Index, path: [f32]) -> Pose {
+    let a = p[P_LAYOUT].to_u32_sat()
+    let b = p[P_TARGET].to_u32_sat()
+    let w = morph_weight(p[P_MORPH].to_u32_sat(), p[P_MIX], k)
+    let src = layout.at(if w >= 1.0 { b } else { a }, k.i, k.count, p[P_TURNS], k.seed, path)
+    let q = Pose { x: src.x, y: src.y, z: src.z }
+    if w > 0.0 && w < 1.0 && a != b {
+        let dst = layout.at(b, k.i, k.count, p[P_TURNS], k.seed, path)
+        q.x += (dst.x - q.x) * w
+        q.y += (dst.y - q.y) * w
+        q.z += (dst.z - q.z) * w
+    }
+    let jitter = p[P_SCATTER]
+    if jitter != 0.0 {
+        q.x += jitter * (k.dice * 2.0 - 1.0)
+        q.y += jitter * (layout.random(k.i, k.seed ^ 14581) * 2.0 - 1.0)
+        q.z += jitter * (layout.random(k.i, k.seed ^ 7391) * 2.0 - 1.0)
+    }
+    q
+}
+
+priv fn magnet(mut dst: [f32], k: u64, p: [f32]) {
+    let x = p[P_FOCUS_X] - dst[k + 3]
+    let y = p[P_FOCUS_Y] - dst[k + 7]
+    let reach = p[P_REACH].max(1.0)
+    let f = (1.0 - (x*x + y*y) / (reach * reach)).max(0.0)
+    let w = f * f * p[P_MAGNET]
+    dst[k + 3] += x * w
+    dst[k + 7] += y * w
+    dst[k + 11] += w * reach * 0.28
+}
+
+priv fn batch(p: [f32], path: [f32], pin: u32, follow_one: bool, mut dst: [f32]) -> u32 {
+    if p.len() < WIDTH { return 0 }
+    for k in 0..WIDTH {
+        if !p[k].is_finite() { return 0 }
+    }
+    let count = std.num.min(p[P_COUNT].to_u32_sat(), 65536)
+    let limit = if follow_one { std.num.min(count, 1) } else { count }
+    let n = std.num.min(limit, std.num.min(dst.len() / 16, 65536).to_u32())
+    if n == 0 { return 0 }
+    let seed = p[P_SEED].to_u32_sat()
+    let group = axes(p[P_RX] * DEG, p[P_RY] * DEG, p[P_RZ] * DEG)
+    let colors = pigment(p)
+    let time = p[P_SPEED] * p[P_PROGRESS] + p[P_PHASE]
+    let size = p[P_SIZE] * p[P_SCALE]
+    let radius = p[P_RADIUS] * p[P_SCALE]
+    let reach = p[P_REVEAL] * count.to_f32()
+    let kind = p[P_MOTION].to_u32_sat()
+    let inv: f32 = if count > 1 { 1.0 / (count - 1).to_f32() } else { 0.0 }
+    let fixed = p[P_SPIN] == 0.0 && p[P_TWIST] == 0.0 && p[P_FAN] == 0.0
+    let facing = group.compose(axes(p[P_TILT] * DEG, p[P_TURN] * DEG, p[P_ROLL] * DEG))
+    let follow = p[P_TRACK] != 0.0 && path.len() >= 3
+    let fixed_path = if follow && p[P_SPREAD] == 0.0 { layout.path_at(path, p[P_PATH_T]) } else { layout.Point { x: 0.0, y: 0.0, z: 0.0 } }
+    let first = if follow_one { pin % count } else { 0u32 }
+    for slot in 0..n {
+        let i = first + slot
+        let u = i.to_f32() * inv
+        let cycle = time - p[P_SPREAD] * u
+        let k = Index { i, count, seed, u, dice: layout.random(i, seed), cycle }
+        let a = anchor(p, k, path)
+        gesture(mut a, k, kind, p[P_AMOUNT], p[P_TURNS])
+        if follow {
+            let point = if p[P_SPREAD] == 0.0 { fixed_path } else {
+                layout.path_at(path, wrap_unit(p[P_PATH_T] - p[P_SPREAD] * u))
+            }
+            a.x += point.x
+            a.y += point.y
+            a.z += point.z
+        }
+        let frame = if fixed && a.ax == 0.0 && a.ay == 0.0 && a.az == 0.0 {
+            facing
+        } else {
+            let spin = p[P_SPIN]*cycle + p[P_TWIST]*u
+            let az = a.az + p[P_ROLL] * DEG + spin * std.f32.TAU
+            if p[P_FAN] != 0.0 && (a.x != 0.0 || a.y != 0.0) {
+                az += p[P_FAN] * a.y.atan2(a.x)
+            }
+            group.compose(axes(a.ax + p[P_TILT]*DEG, a.ay + p[P_TURN]*DEG, az))
+        }
+        let x = a.x * radius
+        let y = a.y * radius * p[P_FLATNESS]
+        let z = a.z * radius * p[P_DEPTH]
+        let off = slot.to_u64() * 16
+        dst[off + 3] = p[P_X] + group.xx*x + group.xy*y + group.xz*z
+        dst[off + 7] = p[P_Y] + group.yx*x + group.yy*y + group.yz*z
+        dst[off + 11] = p[P_Z] + group.zx*x + group.zy*y + group.zz*z
+        if p[P_MAGNET] != 0.0 { magnet(mut dst, off, p) }
+        if follow_one {
+            put_basis(mut dst, off, frame, 1.0, 1.0, 1.0)
+            for c in 12..16u64 { dst[off + c] = 1.0 }
+            continue
+        }
+        let v = (reach - i.to_f32()).clamp(0.0, 1.0)
+        let s = size * a.size * (1.0 + p[P_TAPER] * (u * 2.0 - 1.0))
+        if p[P_PULSE] != 0.0 { s *= 1.0 + p[P_PULSE] * (cycle * std.f32.TAU).sin() }
+        put_basis(mut dst, off, frame, s * a.width * p[P_SX], s * a.height * p[P_SY], s * p[P_SZ])
+        paint(colors, i, u, k.dice, mut dst, off + 12)
+        dst[off + 15] = v * p[P_OPACITY] * a.alpha
+    }
+    n
+}
+
+/// Write whole instances only. If a smaller destination is supplied, the first
+/// instances keep the same transforms as they would with full capacity.
+pub fn sample(p: [f32], path: [f32], mut dst: [f32]) -> u32 {
+    batch(p, path, 0, false, mut dst)
+}
+
+/// Evaluate just one carrier, preserving orientation even at zero scale.
+@export("tm_carrier")
+pub fn carrier(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
+    batch(p, path, pin, true, mut dst)
+}
+
+@export("tm_sample")
+pub fn sample_api(params: [f32], path: [f32], mut dst: [f32]) -> u32 {
+    sample(params, path, mut dst)
+}

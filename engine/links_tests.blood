@@ -1,0 +1,15 @@
+namespace tessera
+
+test "grid seams and short destination" {
+    let p = initial(Layer { layout:"grid", count:9.0, links:"grid" })
+    let geo = Vec.filled<f32>(9*16,0.0)
+    let buf = Vec.filled<f32>(18*16,0.0)
+    assert sample(p,[],mut geo) == 9
+    assert connect(p,geo,mut buf) == 12
+    assert buf[0] == geo[3]
+    assert buf[4] == geo[19]
+    assert buf[20] == geo[51]
+    let tiny = Vec.filled<f32>(23,-1.0)
+    assert connect(p,geo,mut tiny) == 1
+    assert tiny[16] == -1.0
+}

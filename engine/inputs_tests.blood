@@ -1,0 +1,14 @@
+namespace tessera
+test "audio interpolation and cue on exact frame, with live pointer" {
+    let v: Vec<f32> = [0.0, 0.3, 0.7, 0.25, 1.0, 0.3, 1.0, 0.75]
+    let t: Vec<f64> = [0.25, 1.0, 1.0, 2.5]
+    let p = Vec.filled<f32>(8, 0.25)
+    inputs(1.0 / 120.0, v, t, mut p)
+    assert p[0] == 0.5 && p[3] == 0.5 && p[4] == 0.25 && p[7] == 0.0
+    inputs(1.0, v, t, mut p)
+    assert p[0] == 0.0 && p[7] == 1.0
+    inputs(0.249999999, v, t, mut p)
+    assert p[7] == 0.0
+    inputs(1.1, [], t, mut p)
+    assert p[7] > 0.3 && p[7] < 0.31
+}

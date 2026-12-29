@@ -1,0 +1,38 @@
+namespace tessera
+
+/// A project stores an optional 60 Hz envelope, independent of the video frame
+/// rate. Cues are sorted absolute timestamps. Pointer inputs 4..6 stay live.
+pub fn inputs(time: f64, analyzer: [f32], cues: [f64], mut signals: [f32]) {
+    if signals.len() < 8 { return }
+    for i in 0..4u64 { signals[i] = 0.0 }
+    signals[7] = 0.0
+    if !time.is_finite() || time < 0.0 { return }
+    let frames = analyzer.len() / 4
+    let pos = time * 60.0
+    if pos < frames.to_f64() {
+        let a = pos.to_u32_sat().to_u64()
+        let b = std.num.min(frames - 1, a + 1)
+        let f = (pos - a.to_f64()).to_f32()
+        for i in 0..4u64 {
+            let from = analyzer[a * 4 + i]
+            let to = analyzer[b * 4 + i]
+            let value = from + (to - from) * f
+            signals[i] = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 }
+        }
+    }
+    let left: u64 = 0
+    let right = cues.len()
+    while left < right {
+        let i = (left + right) / 2
+        if cues[i] <= time { left = i + 1 } else { right = i }
+    }
+    if left > 0 {
+        let elapsed = (time - cues[left - 1]).to_f32()
+        if elapsed < 1.0 { signals[7] = (-12.0 * elapsed).exp() }
+    }
+}
+
+@export("tm_inputs")
+pub fn input_api(time: f64, analyzer: [f32], cues: [f64], mut signals: [f32]) {
+    inputs(time, analyzer, cues, mut signals)
+}

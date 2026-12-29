@@ -1,0 +1,18 @@
+namespace tessera
+
+test "load minimal project with implicit defaults" {
+    let p = std.json.decode<Project>("{\"layers\":[{\"motion\":\"pulse\",\"size\":5}]}")?
+    assert p.fps == 60
+    assert p.layers.len() == 1
+    let l = p.layers[0]
+    assert validate_options(l) == ""
+    let values = initial(l)
+    assert values[P_SIZE] == 5.0
+    assert values[P_MOTION] == 2.0
+    assert values[P_RED] == 1.0
+    assert values[P_RADIUS] == 300.0
+    assert rgb("#002Bff") == .Some(11263)
+    assert rgb("#abcdzz") == .None
+    assert rgb("9999999") == .None
+    assert rgb("") == .None
+}

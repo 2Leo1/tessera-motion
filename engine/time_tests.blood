@@ -1,0 +1,34 @@
+namespace tessera
+
+test "easing preserves endpoints and stays finite" {
+    for k in 0..16u64 {
+        assert ease(k.to_i32(), -0.5) == 0.0
+        assert ease(k.to_i32(), 1.0) == 1.0
+        for i in 0..100u64 { assert ease(k.to_i32(), i.to_f32() / 100.0).is_finite() }
+    }
+}
+test "tie on an exact 60fps boundary, independent of history" {
+    let v = initial(Layer {})
+    let out = Vec.filled<f32>(WIDTH, 0.0)
+    let t: f64 = 169.0 / 60.0
+    let keys: Vec<f64> = [0.0, 4.0, 0.0, 7.0, 2.0, t, 3.0, 0.0, t, 11.0, 0.0, t+1.0, 31.0, 0.0]
+    assert animate(t + 0.5, 0.0, 5.0, 120.0, v, keys, [], mut out) == 1
+    assert (out[P_X] - 21.0).abs() < 0.0001
+    assert animate(t - 0.000000001, 0.0, 5.0, 120.0, v, keys, [], mut out) == 1
+    assert out[P_X] == 7.0
+    assert animate(t, 0.0, 5.0, 120.0, v, keys, [], mut out) == 1
+    assert out[P_X] == 11.0
+    assert animate(5.0, 0.0, 5.0, 120.0, v, keys, [], mut out) == 0
+}
+test "signals add after curves and stop at limits" {
+    let v = initial(Layer {})
+    let out = Vec.filled<f32>(WIDTH, 0.0)
+    let keys: Vec<f64> = [0.0,0.0,1.0,40.0,1.0,0.0,3.0,0.0,0.0,2.0,1.0,0.0]
+    let mic: Vec<f32> = [0.75]
+    assert animate(0.5, 0.0, 5.0, 120.0, v, keys, mic, mut out) == 1
+    assert out[P_X] == 30.0
+    assert out[P_SCALE] == 3.0
+    for i in 1..6u64 {
+        assert animate(0.5, 0.0, 5.0, 120.0, v, keys[0..i], mic, mut out) == 0
+    }
+}

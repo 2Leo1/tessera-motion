@@ -1,0 +1,91 @@
+namespace tessera
+
+/// Orthonormal frame, stored by row. Column magnitudes are applied only once,
+/// when the instance is written. Positive Z rotation is clockwise on screen.
+@derive(Copy)
+pub struct Axes {
+    pub xx: f32 = 1.0
+    pub xy: f32 = 0.0
+    pub xz: f32 = 0.0
+    pub yx: f32 = 0.0
+    pub yy: f32 = 1.0
+    pub yz: f32 = 0.0
+    pub zx: f32 = 0.0
+    pub zy: f32 = 0.0
+    pub zz: f32 = 1.0
+}
+
+pub const DEG: f32 = 0.017453292519943295
+
+/// Rz · Ry · Rx, radians.
+pub fn axes(x: f32, y: f32, z: f32) -> Axes {
+    let (sz, cz) = z.sin_cos()
+    if x == 0.0 && y == 0.0 {
+        return Axes { xx: cz, xy: -sz, yx: sz, yy: cz }
+    }
+    let (sy, cy) = y.sin_cos()
+    let (sx, cx) = x.sin_cos()
+    Axes {
+        xx: cz * cy, xy: cz * sy * sx - sz * cx, xz: cz * sy * cx + sz * sx,
+        yx: sz * cy, yy: sz * sy * sx + cz * cx, yz: sz * sy * cx - cz * sx,
+        zx: -sy, zy: cy * sx, zz: cy * cx,
+    }
+}
+
+pub fn Axes.compose(a: Axes, b: Axes) -> Axes {
+    Axes {
+        xx: a.xx*b.xx + a.xy*b.yx + a.xz*b.zx, xy: a.xx*b.xy + a.xy*b.yy + a.xz*b.zy, xz: a.xx*b.xz + a.xy*b.yz + a.xz*b.zz,
+        yx: a.yx*b.xx + a.yy*b.yx + a.yz*b.zx, yy: a.yx*b.xy + a.yy*b.yy + a.yz*b.zy, yz: a.yx*b.xz + a.yy*b.yz + a.yz*b.zz,
+        zx: a.zx*b.xx + a.zy*b.yx + a.zz*b.zx, zy: a.zx*b.xy + a.zy*b.yy + a.zz*b.zy, zz: a.zx*b.xz + a.zy*b.yz + a.zz*b.zz,
+    }
+}
+
+/// ABI: row 0 xyz + tx, row 1 xyz + ty, row 2 xyz + tz, straight RGBA.
+priv fn put_basis(mut dst: [f32], off: u64, a: Axes, sx: f32, sy: f32, sz: f32) {
+    dst[off] = a.xx * sx
+    dst[off + 1] = a.xy * sy
+    dst[off + 2] = a.xz * sz
+    dst[off + 4] = a.yx * sx
+    dst[off + 5] = a.yy * sy
+    dst[off + 6] = a.yz * sz
+    dst[off + 8] = a.zx * sx
+    dst[off + 9] = a.zy * sy
+    dst[off + 10] = a.zz * sz
+}
+
+/// Pin a batch of instances to the position and orientation of a moving particle.
+/// Remove the carrier's stretch to keep the child's own pixels meaningful.
+pub fn attach(carrier: [f32], mut dst: [f32]) -> u32 {
+    if carrier.len() < 16 || dst.len() % 16 != 0 { return 0 }
+    let fx = 1.0 / (carrier[0]*carrier[0] + carrier[4]*carrier[4] + carrier[8]*carrier[8]).sqrt().max(0.000001)
+    let fy = 1.0 / (carrier[1]*carrier[1] + carrier[5]*carrier[5] + carrier[9]*carrier[9]).sqrt().max(0.000001)
+    let fz = 1.0 / (carrier[2]*carrier[2] + carrier[6]*carrier[6] + carrier[10]*carrier[10]).sqrt().max(0.000001)
+    for i in 0..dst.len()/4 {
+        let n = (i / 4) * 16 + i % 4
+        let x = dst[n] * fx
+        let y = dst[n + 4] * fy
+        let z = dst[n + 8] * fz
+        let w: f32 = if n % 4 == 3 { 1.0 } else { 0.0 }
+        dst[n] = carrier[0]*x + carrier[1]*y + carrier[2]*z + carrier[3]*w
+        dst[n + 4] = carrier[4]*x + carrier[5]*y + carrier[6]*z + carrier[7]*w
+        dst[n + 8] = carrier[8]*x + carrier[9]*y + carrier[10]*z + carrier[11]*w
+    }
+    1
+}
+
+@export("tm_attach")
+pub fn attach_api(carrier: [f32], mut batch: [f32]) -> u32 { attach(carrier, mut batch) }
+
+/// Transform the ray hub too. The full scene stays in the same coordinate
+/// system when a layer inherits the motion of a particle on a different layer.
+@export("tm_pin")
+pub fn pin_batch(parent: [f32], mut values: [f32], mut dst: [f32]) -> u32 {
+    if values.len() < WIDTH || attach(parent, mut dst) == 0 { return 0 }
+    let x = values[P_X]
+    let y = values[P_Y]
+    let z = values[P_Z]
+    values[P_X] = parent[0]*x + parent[1]*y + parent[2]*z + parent[3]
+    values[P_Y] = parent[4]*x + parent[5]*y + parent[6]*z + parent[7]
+    values[P_Z] = parent[8]*x + parent[9]*y + parent[10]*z + parent[11]
+    1
+}

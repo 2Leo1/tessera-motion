@@ -1,0 +1,68 @@
+namespace tessera
+
+/// A random-access movie in logical pixels, with layers in back-to-front order.
+@derive(std.Json)
+pub struct Project {
+    pub version: u32 = 1
+    pub name: str = "Untitled"
+    pub width: u32 = 1920
+    pub height: u32 = 1080
+    pub duration: f64 = 6.0
+    pub fps: u32 = 60
+    pub bpm: f32 = 120.0
+    pub background: str = "#0b0c10"
+    pub projection: str = "perspective"
+    pub analyzer: Vec<f32> = []
+    pub cues: Vec<f64> = []
+    pub layers: Vec<Layer> = []
+}
+
+/// A key's ease is applied on the way to its right neighbor.
+@derive(std.Json)
+pub struct Key {
+    pub field: str
+    pub time: f64
+    pub value: f64
+    pub ease: str = "smooth"
+}
+
+/// Add an external or analytical signal to an animated field.
+@derive(std.Json)
+pub struct Binding {
+    pub field: str
+    pub source: str
+    pub amount: f32 = 1.0
+    pub rate: f32 = 1.0
+    pub phase: f32 = 0.0
+}
+
+priv fn nibble(b: u8) -> u32 {
+    if b >= 48 && b <= 57 { return (b - 48).to_u32() }
+    if b >= 65 && b <= 70 { return (b - 55).to_u32() }
+    if b >= 97 && b <= 102 { return (b - 87).to_u32() }
+    16
+}
+
+pub fn rgb(hex: str) -> Option<u32> {
+    if hex.len() != 7 || hex.byte(0) != 35 { return .None }
+    let value: u32 = 0
+    for i in 1..7u64 {
+        let part = nibble(hex.byte(i))
+        if part > 15 { return .None }
+        value = value * 16 + part
+    }
+    .Some(value)
+}
+
+priv fn set_rgb(mut data: [f32], base: u64, code: str) {
+    let c = rgb(code) ?? 16777215
+    data[base] = (c / 65536).to_f32() / 255.0
+    data[base + 1] = (c / 256 % 256).to_f32() / 255.0
+    data[base + 2] = (c % 256).to_f32() / 255.0
+}
+
+pub fn set_colors(mut data: [f32], from_color: str, to_color: str) {
+    if data.len() < WIDTH { return }
+    set_rgb(mut data, P_RED, from_color)
+    set_rgb(mut data, P_RED2, to_color)
+}

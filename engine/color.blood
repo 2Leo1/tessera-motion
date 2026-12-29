@@ -1,0 +1,62 @@
+namespace tessera
+
+priv fn wrap_unit(x: f32) -> f32 { x - x.floor() }
+priv fn hue_band(k: f32) -> f32 {
+    ((wrap_unit(k) * 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0)
+}
+
+@derive(Copy)
+priv struct Pigment {
+    a: f32
+    b: f32
+    c: f32
+    d: f32
+    e: f32
+    f: f32
+    phase: f32
+    spread: f32
+    mode: u32
+}
+
+priv fn pigment(p: [f32]) -> Pigment {
+    // Rotate about the neutral axis once for the two end stops, never per item.
+    let (s, c) = (p[P_HUE] * DEG).sin_cos()
+    let q = (1.0 - c) / 3.0
+    let a = c + q
+    let b = q - s * 0.57735027
+    let d = q + s * 0.57735027
+    let r = p[P_RED]
+    let g = p[P_GREEN]
+    let u = p[P_BLUE]
+    let v = p[P_RED2]
+    let w = p[P_GREEN2]
+    let t = p[P_BLUE2]
+    Pigment {
+        a:a*r+b*g+d*u, b:d*r+a*g+b*u, c:b*r+d*g+a*u,
+        d:a*v+b*w+d*t, e:d*v+a*w+b*t, f:b*v+d*w+a*t,
+        phase:p[P_SHIFT] * p[P_PROGRESS], spread:p[P_TURNS],
+        mode:p[P_PALETTE].to_u32_sat(),
+    }
+}
+
+priv fn paint(colors: Pigment, slot: u32, at: f32, dice: f32, mut data: [f32], k: u64) {
+    let u = at + colors.phase
+    let m = colors.mode
+    if m == 5 {
+        data[k] = hue_band(u)
+        data[k + 1] = hue_band(u - 0.33333333)
+        data[k + 2] = hue_band(u + 0.33333333)
+        return
+    }
+    let g = match m {
+        1 => (slot % 2).to_f32(),
+        2 => if wrap_unit(at*colors.spread + colors.phase) < 0.5 { 0.0 } else { 1.0 },
+        3 => 0.5 - 0.5 * (std.f32.TAU * (at*colors.spread + colors.phase)).cos(),
+        4 => wrap_unit(dice + colors.phase),
+        6 => 0.0,
+        _ => 1.0 - (2.0 * wrap_unit(u * 0.5) - 1.0).abs(),
+    }
+    data[k] = (colors.a + (colors.d - colors.a) * g).clamp(0.0, 1.0)
+    data[k + 1] = (colors.b + (colors.e - colors.b) * g).clamp(0.0, 1.0)
+    data[k + 2] = (colors.c + (colors.f - colors.c) * g).clamp(0.0, 1.0)
+}

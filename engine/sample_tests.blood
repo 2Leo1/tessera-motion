@@ -1,0 +1,57 @@
+namespace tessera
+
+test "placement and handedness" {
+    let p = initial(Layer { size: 10.0, radius: 25.0, rz: 90.0, count: 4.0, layout: "ring", x: 16.0 })
+    let buf = Vec.filled<f32>(64, 0.0)
+    assert sample(p, [], mut buf) == 4
+    assert (buf[3] - 41.0).abs() < 0.0001
+    assert buf[7].abs() < 0.0001
+    assert (buf[23] - 25.0).abs() < 0.0001
+    assert (buf[1] + 10.0).abs() < 0.0001
+    let few = Vec.filled<f32>(19, -1.0)
+    assert sample(p, [], mut few) == 1
+    assert few[3] == buf[3]
+    assert few[16] == -1.0
+}
+
+test "all motion families and layouts have finite transforms" {
+    let p = initial(Layer { count: 19.0, seed: 463, turns: 4.75, amount: 0.75, speed: -1.6 })
+    let path: Vec<f32> = [-1.0,0.2,0.0,0.3,-1.0,0.6,1.0,0.2,-1.0]
+    let buf = Vec.filled<f32>(19 * 16, 0.0)
+    for m in 0..24u32 {
+        p[P_MOTION] = m.to_f32()
+        for j in 0..30u32 {
+            p[P_LAYOUT] = j.to_f32()
+            p[P_PROGRESS] = 0.324
+            assert sample(p, path, mut buf) == 19
+            for value in buf { assert value.is_finite() }
+        }
+    }
+}
+
+test "morph and parent space are independent of size" {
+    let p = initial(Layer { count: 2.0, radius: 100.0, layout: "line", target: "ring", mix: 0.5 })
+    let dst = Vec.filled<f32>(32, 0.0)
+    assert sample(p, [], mut dst) == 2
+    assert (dst[3] + 50.0).abs() < 0.001
+    assert (dst[7] + 50.0).abs() < 0.001
+    let base = initial(Layer { x: 57.0, y: 120.0, size: 120.0, sx: 2.0, rz: 90.0 })
+    let mat = Vec.filled<f32>(16,0.0)
+    assert sample(base, [], mut mat) == 1
+    assert attach(mat, mut dst) == 1
+    assert (dst[3] - 107.0).abs() < 0.001
+    assert (dst[7] - 70.0).abs() < 0.001
+}
+
+test "pin an invisible carrier in constant time including ray hub" {
+    let v = initial(Layer { size: 0.0, x: 4.0, rz: 90.0, layout: "line", count: 65536.0 })
+    let pin = Vec.filled<f32>(16, 0.0)
+    assert carrier(v, [], 65536, mut pin) == 1
+    let child = initial(Layer { x: 20.0, links: "rays" })
+    let body = Vec.filled<f32>(16, 0.0)
+    assert sample(child, [], mut body) == 1
+    assert pin_batch(pin, mut child, mut body) == 1
+    assert (body[7] - pin[7] - 20.0).abs() < 0.001
+    assert (body[7] - child[P_Y]).abs() < 0.001
+    assert (body[4] - 80.0).abs() < 0.001
+}
