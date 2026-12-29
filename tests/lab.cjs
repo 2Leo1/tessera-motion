@@ -111,7 +111,7 @@ async function test(browser){
     await p.evaluate(()=>Tessera.studio.open({name:'At sea',width:960,height:540,layers:[]}));
     await go('layer');await go('newLab');
     assert.equal(await p.locator('[data-lab]').count(),6);
-    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.cards canvas')).every(c=>{
+    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.cards canvas.still')).every(c=>{
       const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
       return a.some((x,i)=>i%4===0&&x>89);
     }));

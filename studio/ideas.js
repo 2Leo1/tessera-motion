@@ -1,11 +1,12 @@
-// Live previews share one temporary renderer. No other canvas gets a GPU
-// context and hover never mutates the user's animation or its undo history.
+// Static examples ship as tiny renders from the same projects. Decode these
+// without asking for a second GPU context. One live canvas moves with focus.
 function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
-  let frameId=0,stopped=false,renderer=null,index=0,active=-1,current=-1,hoveredAt=0,lastPaint=0;
-  const cards=items.map((item,i)=>'<button data-'+tag+'="'+i+'"><canvas width="416" height="234"></canvas><span>'+
+  let frameId=0,timer=0,stopped=false,renderer=null,active=-1,current=-1,hoveredAt=0,lastPaint=0;
+  const cards=items.map((item,i)=>'<button data-'+tag+'="'+i+'"><canvas class="still" width="416" height="234"></canvas><span>'+
     esc(item.name)+'</span></button>').join('');
   modal(title,tabs+(info?'<p class="card-info">'+esc(info)+'</p>':'')+'<div class="cards">'+cards+'</div>',true,()=>{
     stopped=true;
+    clearTimeout(timer);
     cancelAnimationFrame(frameId);
     if(renderer) {
       const gl=renderer.backend.gl;
@@ -14,27 +15,45 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
     }
   });
   dialog.classList.add('collection');
+  const buttons=$all('.cards button',dialog),queue=[];
   const canvas=document.createElement('canvas');
-  renderer=new T.Engine(canvas,{layers:[]},{software:engine.kind==='software',trusted:shadeStore});
-  if(tag!=='example'){
-    renderer.assets.files=engine.assets.files;
-    renderer.assets.titles=engine.assets.titles;
-    renderer.assets.atlases=engine.assets.atlases;
+  canvas.className='live';
+  canvas.setAttribute('aria-hidden','true');
+  function wake(){
+    if(!stopped&&!frameId)frameId=requestAnimationFrame(paint);
   }
-  const buttons=$all('.cards button',dialog);
-  const mark=i=>{
+  function mark(i){
     if(hiddenMotion || stopped)return;
-    active=i;
-    hoveredAt=performance.now();
-    if(!frameId)frameId=requestAnimationFrame(paint);
-  };
+    clearTimeout(timer);
+    timer=setTimeout(()=>{
+      if(stopped)return;
+      active=i;
+      hoveredAt=performance.now();lastPaint=0;
+      wake();
+    },175);
+  }
+  function leave(){
+    clearTimeout(timer);
+    active=-1;
+    canvas.remove();
+  }
   function paint(now){
+    frameId=0;
     if(stopped)return;
-    const i=index<buttons.length?index++:active;
-    if(i>=0 && (!lastPaint || now-lastPaint>38 || current!==i)) {
+    const live=!queue.length;
+    const i=live?active:queue.shift();
+    if(i>=0 && (!live || !lastPaint || now-lastPaint>41 || current!==i)) {
       const item=items[i],model=item.model;
-      const out=buttons[i].querySelector('canvas'),ctx=out.getContext('2d');
+      const out=buttons[i].querySelector('.still');
       try{
+        if(!renderer){
+          renderer=new T.Engine(canvas,{layers:[]},{software:engine.kind==='software',trusted:shadeStore});
+          if(tag!=='example'){
+            renderer.assets.files=engine.assets.files;
+            renderer.assets.titles=engine.assets.titles;
+            renderer.assets.atlases=engine.assets.atlases;
+          }
+        }
         if(current!==i){
           renderer.motion.set(model);
           renderer.assets.prepareType(model,renderer.motion);
@@ -42,30 +61,45 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
           renderer.resize(Math.max(1,Math.round(model.width*f)),Math.max(1,Math.round(model.height*f)));
           current=i;
         }
-        const dt=i===active?Math.max(0,now-hoveredAt)/1000:0;
+        const dt=live?Math.max(0,now-hoveredAt)/1000:0;
         const span=item.span||model.duration;
-        const offset=i===active && tag==='typecard'?0:item.offset??.18;
+        const offset=live && tag==='typecard'?0:item.offset??.18;
+        if(live && canvas.parentNode!==buttons[i])buttons[i].appendChild(canvas);
         renderer.render((item.begin||0)+(dt+span*offset)%span,{quality:'draft'});
-        ctx.fillStyle='#111216';ctx.fillRect(0,0,out.width,out.height);
-        ctx.drawImage(canvas,(out.width-canvas.width)/2,(out.height-canvas.height)/2);
+        if(!live){
+          const ctx=out.getContext('2d');
+          ctx.fillStyle='#111216';ctx.fillRect(0,0,out.width,out.height);
+          ctx.drawImage(canvas,(out.width-canvas.width)/2,(out.height-canvas.height)/2);
+        }
       }catch(e){
         buttons[i].title=e.message;
+        const ctx=out.getContext('2d');
         ctx.fillStyle='#ffb36b';ctx.font='20px system-ui';ctx.fillText('⚠ '+tr('perf'),15,120);
-        active=-1;
+        leave();
       }
       lastPaint=now;
     }
-    frameId=index<buttons.length||active>=0?requestAnimationFrame(paint):0;
+    if(queue.length||active>=0)wake();
   }
   buttons.forEach((b,i)=>{
+    const poster=POSTERS[tag]?.[i];
+    if(poster){
+      const image=new Image();
+      image.onload=()=>{
+        if(stopped)return;
+        b.querySelector('.still').getContext('2d').drawImage(image,0,0);
+      };
+      image.onerror=()=>{queue.push(i);wake();};
+      image.src=poster;
+    }else queue.push(i);
     b.onpointerenter=b.onfocus=()=>mark(i);
-    b.onpointerleave=b.onblur=()=>{active=-1;};
+    b.onpointerleave=b.onblur=leave;
     b.onclick=async()=>{
       dismiss(false);
       try {await activate(items[i],i);}catch(e){report(e);}
     };
   });
-  frameId=requestAnimationFrame(paint);
+  if(queue.length)wake();
 }
 function variations(l) {
   const effects=[],start=l.start,span=(l.end||scene.duration)-start;

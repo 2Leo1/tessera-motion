@@ -224,6 +224,8 @@ body.focus #workspace{grid-template-rows:var(--top) minmax(0,1fr)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .cards button { display:grid; grid-template-rows:auto 21px; width:100%; min-width:0; justify-items:start; gap:6px; justify-content:stretch; align-content:start; }
 .cards canvas { aspect-ratio:16/9; width:100%; min-width:0; height:auto; }
+.cards button { position:relative }
+.cards canvas.live { position:absolute;left:0;top:0;object-fit:contain;background:#111216 }
 .cards span { align-self:center; font-weight:550; }
 .cards button:hover canvas { filter:brightness(1.1); }
 @media(max-width:640px) {

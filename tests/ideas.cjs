@@ -29,8 +29,8 @@ async function test(name) {
     const original=await read();
     step='motion ideas';
     await go('ideas');
-    await p.waitForFunction(()=>[...document.querySelectorAll('.cards canvas')].length===6 &&
-      [...document.querySelectorAll('.cards canvas')].every(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]));
+    await p.waitForFunction(()=>[...document.querySelectorAll('.cards canvas.still')].length===6 &&
+      [...document.querySelectorAll('.cards canvas.still')].every(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]));
     await shot('ideas');
     await p.locator('[data-idea="0"]').click();
     await p.evaluate(()=>Tessera.studio.pause());

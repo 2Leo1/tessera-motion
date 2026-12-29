@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -51,12 +52,29 @@ def bundle(modules=CORE):
         source.append(read(WEB/(name+'.js')))
     return '\n'.join(source)
 
+def posters(files):
+    folder = WEB/'posters'
+    manifest = folder/'sources.json'
+    if not manifest.is_file():
+        return {}
+    known = json.loads(read(manifest))
+    def shot(name, path):
+        data = folder/(name+'.webp')
+        if not data.is_file() or known.get(name) != hashlib.sha256(read(path).encode()).hexdigest():
+            return ''
+        return 'data:image/webp;base64,'+base64.b64encode(data.read_bytes()).decode('ascii')
+    sims = json.loads(read(ROOT/'catalog.json'))['simulations'][1:]
+    return {'example':[shot(f.stem,f) for f in files], 'lab':[shot('lab-'+s,WEB/'lab.js') for s in sims]}
+
+
 def studio():
     runtime = bundle()
     write(OUT/'tessera.js',runtime)
-    library = [json.loads(read(f)) for f in sorted((ROOT/'examples').glob('*.tessera'))]
+    example_files = sorted((ROOT/'examples').glob('*.tessera'))
+    library = [json.loads(read(f)) for f in example_files]
     ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','dialogs','media','vectors','publish','gallery','ideas','lab','find','boot']
-    editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';']
+    editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';',
+              'const POSTERS = '+json_string(posters(example_files))+';']
     editor.extend(read(WEB/(module+'.js')) for module in ui)
     editor.append('})(globalThis.Tessera);')
     blocks = [('runtime',runtime), ('io',read(WEB/'exports.js')+'\n'+read(WEB/'sound.js')),

@@ -29,7 +29,7 @@ async function test(name) {
     await go('typeIdeas');
     assert.equal(await p.locator('[data-typecard]').count(),9);
     await p.locator('[data-variant=both]').click();
-    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.cards canvas')).every(c=>{
+    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.cards canvas.still')).every(c=>{
       const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
       return a.some((x,i)=>i%4===0&&x>89);
     }));
