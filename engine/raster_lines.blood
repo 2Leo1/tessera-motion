@@ -1,0 +1,75 @@
+namespace tessera.raster
+
+@derive(Copy)
+priv struct Tip {
+    x: f32
+    y: f32
+    z: f32
+    radius: f32
+    c: Color
+}
+
+@inline
+priv fn fade(a: Color, b: Color, t: f32) -> Color {
+    Color { r: mix(a.r,b.r,t), g: mix(a.g,b.g,t), b: mix(a.b,b.b,t), a: mix(a.a,b.a,t) }
+}
+
+priv fn clipped(a: Tip, b: Tip, z: f32) -> Tip {
+    let t = (z - a.z) / (b.z - a.z)
+    Tip { x: mix(a.x,b.x,t), y: mix(a.y,b.y,t), z, radius: mix(a.radius,b.radius,t), c: fade(a.c,b.c,t) }
+}
+
+priv fn projected(cam: View, pt: Tip) -> Tip {
+    let f = cam.scale / (1.0 - pt.z*cam.inv)
+    Tip { x: cam.cx+pt.x*f, y: cam.cy+pt.y*f, z: pt.z, radius: pt.radius*f, c: pt.c }
+}
+
+// Projected AA capsule. Clip each scanline to the horizontal reach of the
+// segment, keeping diagonal strokes linear in length even on a large canvas.
+priv fn line(cam: View, s: Style, links: [f32], o: u64, mut pixels: [u8]) {
+    let a = Tip {
+        x: links[o], y: links[o+1], z: links[o+2], radius: links[o+3]*0.5,
+        c: rgba(links,o+8,s.opacity),
+    }
+    let b = Tip {
+        x: links[o+4], y: links[o+5], z: links[o+6], radius: links[o+7]*0.5,
+        c: rgba(links,o+12,s.opacity),
+    }
+    let clip = near_clip(cam)
+    if a.z > clip && b.z > clip { return }
+    if a.z > clip { a = clipped(a,b,clip) }
+    if b.z > clip { b = clipped(b,a,clip) }
+    a = projected(cam,a)
+    b = projected(cam,b)
+    let dx = b.x-a.x
+    let dy = b.y-a.y
+    let inv_y = if dy != 0.0 { 1.0/dy } else { 0.0f32 }
+    let inv_length2 = 1.0 / (dx*dx+dy*dy).max(0.00000001)
+    let pad = a.radius.max(b.radius)+0.5
+    let lo = low(a.y.min(b.y)-pad,cam.height)
+    let hi = high(a.y.max(b.y)+pad,cam.height)
+    if hi <= lo || a.x.min(b.x)-pad >= cam.width.to_f32() || a.x.max(b.x)+pad <= 0.0 { return }
+    for y in lo..hi {
+        let v = y.to_f32()+0.5-a.y
+        let min_x = a.x
+        let max_x = b.x
+        if dy != 0.0 {
+            min_x = a.x + dx*((v-pad)*inv_y).clamp(0.0,1.0)
+            max_x = a.x + dx*((v+pad)*inv_y).clamp(0.0,1.0)
+        }
+        let start = low(min_x.min(max_x)-pad,cam.width)
+        let end = high(min_x.max(max_x)+pad,cam.width)
+        if end <= start { continue }
+        for x in start..end {
+            let u = x.to_f32()+0.5-a.x
+            let t = ((u*dx+v*dy)*inv_length2).clamp(0.0,1.0)
+            let width = mix(a.radius,b.radius,t)
+            let d2 = square(u-dx*t)+square(v-dy*t)
+            if d2 >= square(width+0.5) || width <= 0.0 { continue }
+            let d = d2.sqrt()
+            let coverage = (0.5+width-d).min(1.0) - (0.5-width-d).max(0.0)
+            let index = (y*cam.width + x) * cam.stride
+            composite(mut pixels, index, fade(a.c,b.c,t), coverage, s.blend)
+        }
+    }
+}

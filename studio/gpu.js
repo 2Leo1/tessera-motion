@@ -1,0 +1,409 @@
+// WebGL2 is the presentation backend. One instance record or line segment
+// from Blood maps to four attributes. No per-particle JS objects or uniforms.
+(function (T) {
+  'use strict';
+  const {P,glsl} = T;
+  function link(gl,vert,frag) {
+    const program = gl.createProgram();
+    function attach(type,source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader,source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error(log || 'GLSL compilation failed');
+      }
+      gl.attachShader(program,shader);
+      gl.deleteShader(shader);
+    }
+    try {
+      attach(gl.VERTEX_SHADER,vert);
+      attach(gl.FRAGMENT_SHADER,frag);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program,gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(program));
+      }
+      const uniforms = Object.create(null);
+      for (let i=0; i<gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS); i++) {
+        const {name} = gl.getActiveUniform(program,i);
+        uniforms[name] = gl.getUniformLocation(program,name);
+      }
+      return {program,u:new Proxy(uniforms,{get:(o,k) => o[k] ?? null})};
+    } catch (e) {
+      gl.deleteProgram(program);
+      throw e;
+    }
+  }
+  function texture(gl,w,h,source) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,source ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    if (source) {
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    }
+    return t;
+  }
+  class Target {
+    constructor(gl,w,h,depth=false,samples=0) {
+      this.gl=gl;
+      this.w=w; this.h=h; this.samples=samples;
+      this.fbo=gl.createFramebuffer();
+      this.textures = [];
+      this.buffers = [];
+      gl.bindFramebuffer(gl.FRAMEBUFFER,this.fbo);
+      const colors = depth ? [gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0];
+      const makeBuffer = (type, where) => {
+        const b=gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER,b);
+        if (samples) gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,type,w,h);
+        else gl.renderbufferStorage(gl.RENDERBUFFER,type,w,h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,where,gl.RENDERBUFFER,b);
+        this.buffers.push(b);
+      };
+      for (const where of colors) {
+        if (samples) makeBuffer(gl.RGBA8,where);
+        else {
+          const t = texture(gl,w,h);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER,where,gl.TEXTURE_2D,t,0);
+          this.textures.push(t);
+        }
+      }
+      if (depth) makeBuffer(gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT);
+      gl.drawBuffers(colors);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) {
+        this.dispose();
+        throw new Error('Unsupported render size or insufficient GPU memory');
+      }
+    }
+    resolve(target) {
+      const gl=this.gl;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,target.fbo);
+      for (let i=0;i<2;i++) {
+        gl.readBuffer(gl.COLOR_ATTACHMENT0+i);
+        gl.drawBuffers(i ? [gl.NONE,gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0,gl.NONE]);
+        gl.blitFramebuffer(0,0,this.w,this.h,0,0,this.w,this.h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+      }
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+    }
+    bind() {
+      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER,this.fbo);
+      this.gl.viewport(0,0,this.w,this.h);
+    }
+    dispose() {
+      for (const t of this.textures) this.gl.deleteTexture(t);
+      for (const b of this.buffers) this.gl.deleteRenderbuffer(b);
+      this.gl.deleteFramebuffer(this.fbo);
+    }
+  }
+  function getContext(canvas,options = {}) {
+    return canvas.getContext('webgl2',{alpha:true,antialias:false,premultipliedAlpha:true,depth:false,
+      preserveDrawingBuffer:options.preserve !== false, powerPreference:options.preference || 'default'});
+  }
+  class GPU {
+    constructor(canvas,gl,options = {}) {
+      this.canvas = canvas;
+      this.gl = gl;
+      this.kind='webgl2';
+      this.options = options;
+      this.lost = false;
+      this.losing = e => { e.preventDefault(); this.lost=true; options.onLost?.(); };
+      this.restoring = () => { this.init(); this.lost=false; options.onRestore?.(); };
+      canvas.addEventListener('webglcontextlost',this.losing);
+      canvas.addEventListener('webglcontextrestored',this.restoring);
+      this.init();
+    }
+    init() {
+      const g = this.gl;
+      this.shaders = new Map();
+      this.textures = new Map();
+      this.geometries = new Map();
+      this.screen = g.createVertexArray();
+      this.lines = g.createVertexArray();
+      this.instances = g.createBuffer();
+      this.capacity = 0;
+      this.base = link(g, glsl['body.vert'],glsl['body.frag'].replace('#include "materials.glsl"',glsl['materials.glsl']));
+      this.strokes = link(g,glsl['line.vert'],glsl['line.frag']);
+      this.post = link(g,glsl['quad.vert'],glsl['post.frag']);
+      this.blur = link(g,glsl['quad.vert'],glsl['blur.frag']);
+      this.target=this.aa=this.small=this.tmp=null;
+      g.bindVertexArray(this.lines);
+      this.instanceLayout();
+      g.bindVertexArray(null);
+      g.depthFunc(g.GEQUAL);
+      g.clearDepth(0);
+      g.disable(g.CULL_FACE);
+      g.disable(g.DITHER);
+      g.disable(g.SCISSOR_TEST);
+      g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+      this.empty=texture(g,1,1);
+      const sampleCounts=g.getInternalformatParameter(g.RENDERBUFFER,g.RGBA8,g.SAMPLES);
+      const depths=g.getInternalformatParameter(g.RENDERBUFFER,g.DEPTH_COMPONENT24,g.SAMPLES);
+      this.samples=Array.from(sampleCounts).find(n=>n>1 && n<=4 && depths.includes(n)) || 0;
+      this.limit=Math.min(g.getParameter(g.MAX_TEXTURE_SIZE),g.getParameter(g.MAX_RENDERBUFFER_SIZE));
+      this.bg = new Float32Array(4);
+      this.zero = new Float32Array(4);
+      this.drawSample = s=>this.batch(s);
+    }
+    shader(source) {
+      const cached = this.shaders.get(source);
+      if (cached) return cached;
+      const program = link(this.gl,glsl['body.vert'],glsl['user.frag'].replace('#include "mainImage"',()=>source));
+      if (this.shaders.size >= 24) {
+        const key = this.shaders.keys().next().value;
+        this.gl.deleteProgram(this.shaders.get(key).program);
+        this.shaders.delete(key);
+      }
+      this.shaders.set(source,program);
+      return program;
+    }
+    instanceLayout() {
+      const g=this.gl;
+      g.bindBuffer(g.ARRAY_BUFFER,this.instances);
+      for (let i=0;i<4;i++) {
+        g.enableVertexAttribArray(i+3);
+        g.vertexAttribPointer(i+3,4,g.FLOAT,false,64,i*16);
+        g.vertexAttribDivisor(i+3,1);
+      }
+    }
+    upload(view) {
+      const g=this.gl;
+      g.bindBuffer(g.ARRAY_BUFFER,this.instances);
+      if (view.byteLength > this.capacity) {
+        this.capacity = Math.max(4096,2**Math.ceil(Math.log2(view.byteLength)));
+        g.bufferData(g.ARRAY_BUFFER,this.capacity,g.STREAM_DRAW);
+      }
+      g.bufferSubData(g.ARRAY_BUFFER,0,view);
+    }
+    geometry(verts) {
+      const g=this.gl;
+      let item=this.geometries.get(verts);
+      if (!item) {
+        if (this.geometries.size >= 48) {
+          const [k,v] = this.geometries.entries().next().value;
+          g.deleteBuffer(v.buffer);
+          g.deleteVertexArray(v.vao);
+          this.geometries.delete(k);
+        }
+        item={vao:g.createVertexArray(),buffer:g.createBuffer()};
+        this.geometries.set(verts,item);
+        g.bindVertexArray(item.vao);
+        g.bindBuffer(g.ARRAY_BUFFER,item.buffer);
+        g.bufferData(g.ARRAY_BUFFER,verts,g.STATIC_DRAW);
+        for (let i=0;i<3;i++) {
+          g.enableVertexAttribArray(i);
+          g.vertexAttribPointer(i,i===2?2:3,g.FLOAT,false,32,i*12);
+        }
+        this.instanceLayout();
+      }
+      g.bindVertexArray(item.vao);
+    }
+    image(source) {
+      if (!source) return this.empty;
+      const g=this.gl;
+      let t=this.textures.get(source);
+      if (!t) {
+        if (this.textures.size >= 24) {
+          const key = this.textures.keys().next().value;
+          g.deleteTexture(this.textures.get(key));
+          this.textures.delete(key);
+        }
+        t=texture(g,0,0,source);
+        this.textures.set(source,t);
+      }
+      return t;
+    }
+    prepare(w,h,aa) {
+      if (w>this.limit || h>this.limit || w<1 || h<1) throw new RangeError('GPU size limit ' + this.limit);
+      const samples = aa && w*h<=4194304 ? this.samples : 0;
+      if (this.target?.w===w && this.target?.h===h && (this.aa?.samples || 0)===samples) return;
+      this.dropTargets();
+      const g=this.gl;
+      this.target = new Target(g,w,h,true);
+      if (samples) this.aa = new Target(g,w,h,true,samples);
+      this.small = new Target(g,Math.ceil(w/4),Math.ceil(h/4));
+      this.tmp = new Target(g,Math.ceil(w/4),Math.ceil(h/4));
+    }
+    dropTargets() {
+      for (const name of ['target','aa','small','tmp']) {
+        this[name]?.dispose();
+        this[name] = null;
+      }
+    }
+    configure(program,s) {
+      const g=this.gl, {u}=program, {values:v}=s;
+      g.useProgram(program.program);
+      g.uniform4f(u.view,2/this.scene.width,-2/this.scene.height,this.lens,this.ortho);
+      g.uniform1f(u.density,this.density);
+      g.uniform3f(u.exposure,s.opacity,v[P.glow],this.scene.bloom);
+      if (v[P.glow]>0) this.lit=true;
+      const mode=v[P.blend];
+      const src=mode===2 ? g.DST_COLOR : g.ONE;
+      const dst=mode===1 ? g.ONE : mode===3 ? g.ONE_MINUS_SRC_COLOR : g.ONE_MINUS_SRC_ALPHA;
+      g.blendFuncSeparate(src,dst,g.ONE,g.ONE_MINUS_SRC_ALPHA);
+      return u;
+    }
+    batch(s) {
+      const {layer,values:v,segments,links,count,instances}=s;
+      if (v[P.opacity]===0 || v[P.scale]===0 || v[P.reveal]===0) return;
+      const g=this.gl, shape=v[P.shape], mat=v[P.material];
+      if (segments) {
+        this.configure(this.strokes,s);
+        g.disable(g.DEPTH_TEST);
+        g.bindVertexArray(this.lines);
+        this.upload(links);
+        g.drawArraysInstanced(g.TRIANGLES,0,6,segments);
+        this.vertices+=segments*6;
+      }
+      if (v[P.size]===0) return;
+      const data = T.geometry(this.motion,this.assets,s,this.quality);
+      if (!data) return;
+      let prog=this.base;
+      if (shape===20) {
+        const custom = layer.source;
+        if (custom && !this.options.trusted?.has(custom)) {
+          this.warnings.add('shaderPermission');
+          return;
+        }
+        const src = custom || glsl[layer.shader+'.toy'];
+        if (!src) throw new Error('Missing GLSL · '+layer.shader);
+        prog = this.shader(src);
+      }
+      const u=this.configure(prog,s);
+      g.uniform1i(u.shape,shape);
+      g.uniform1i(u.finish,mat);
+      g.uniform4f(u.surface,v[P.size],v[P.stroke],v[P.bevel],v[P.shine]);
+      if (shape>=18 && shape<=20) {
+        g.activeTexture(g.TEXTURE0);
+        const sprite=this.assets.sprite(layer);
+        if (shape!==20 && !sprite) return;
+        g.bindTexture(g.TEXTURE_2D,this.image(sprite));
+        g.uniform1i(u.picture,0);
+        if (shape===20) this.setShader(u,s);
+      }
+      this.geometry(data);
+      this.upload(instances);
+      g.enable(g.DEPTH_TEST);
+      g.clear(g.DEPTH_BUFFER_BIT);
+      if ((shape>=8 && shape<=17 || shape===21) && mat!==4 && (mat===3 || v[P.opacity]*s.opacity<.9999)) {
+        g.colorMask(false,false,false,false);
+        g.drawArraysInstanced(g.TRIANGLES,0,data.length/8,count);
+        g.colorMask(true,true,true,true);
+        this.vertices+=data.length/8*count;
+      }
+      g.drawArraysInstanced(g.TRIANGLES,0,data.length/8,count);
+      this.vertices+=data.length/8*count;
+    }
+    setShader(u,s) {
+      const g=this.gl, v=s.values;
+      const width=v[P.size]*v[P.sx]*v[P.scale], height=v[P.size]*v[P.sy]*v[P.scale];
+      const x=(v[P.pointer_x]+1)*.5*width, y=(1-v[P.pointer_y])*.5*height;
+      g.uniform3f(u.iResolution,width,height,1);
+      g.uniform1f(u.iTime,s.time);
+      g.uniform1f(u.iTimeDelta,1/this.scene.fps);
+      g.uniform1i(u.iFrame,Math.floor(s.time*this.scene.fps+1e-8));
+      g.uniform4f(u.iMouse,x,y,v[P.press]?x:-x,v[P.press]?y:-y);
+      g.uniform4f(u.iKnobs,v[P.p1],v[P.p2],v[P.p3],v[P.p4]);
+      g.uniform4f(u.iAudio,v[P.low],v[P.mid],v[P.high],v[P.level]);
+      g.uniform1f(u.iProgress,v[P.progress]*v[P.speed]+v[P.phase]);
+      g.uniform1f(u.iBeat,v[P.beat]);
+      g.uniform1f(u.iCue,v[P.cue]);
+      g.uniform3f(u.iColor,s.instances[12],s.instances[13],s.instances[14]);
+      g.uniform3f(u.iColor2,v[P.red2],v[P.green2],v[P.blue2]);
+      g.uniform1i(u.iChannel0,0);
+    }
+    blurPass(source,target,x,y,down=false) {
+      const g=this.gl, u=this.blur.u;
+      target.bind();
+      g.bindTexture(g.TEXTURE_2D,source);
+      g.uniform2f(u.stepSize,x,y);
+      g.uniform1i(u.downsample,+down);
+      g.drawArrays(g.TRIANGLES,0,3);
+    }
+    finish(time) {
+      const g=this.gl, {scene,small,tmp,target}=this;
+      g.disable(g.BLEND);
+      g.disable(g.DEPTH_TEST);
+      if (this.aa) this.aa.resolve(target);
+      g.bindVertexArray(this.screen);
+      g.activeTexture(g.TEXTURE0);
+      if (this.lit) {
+        g.useProgram(this.blur.program);
+        this.blurPass(target.textures[1],small,1/target.w,1/target.h,true);
+        const radius=Math.max(.65,this.density*1.6);
+        this.blurPass(small.textures[0],tmp,radius/small.w,0);
+        this.blurPass(tmp.textures[0],small,0,radius/small.h);
+      }
+      g.bindFramebuffer(g.FRAMEBUFFER,null);
+      g.viewport(0,0,target.w,target.h);
+      g.useProgram(this.post.program);
+      const {u}=this.post;
+      g.bindTexture(g.TEXTURE_2D,target.textures[0]);
+      g.uniform1i(u.scene,0);
+      g.activeTexture(g.TEXTURE1);
+      g.bindTexture(g.TEXTURE_2D,this.lit ? small.textures[0] : this.empty);
+      g.uniform1i(u.halo,1);
+      g.uniform1i(u.mirror,scene.mirror);
+      g.uniform1f(u.time,time);
+      g.uniform2f(u.viewport,target.w,target.h);
+      g.uniform4f(u.effects,scene.vignette,scene.fringe*this.density,scene.grain,Number(this.lit));
+      g.drawArrays(g.TRIANGLES,0,3);
+    }
+    render(motion,assets,time,{quality='auto',aa=false,trails=true}={}) {
+      const g=this.gl;
+      if (this.lost || g.isContextLost()) throw new Error('WebGL context lost');
+      const scene=motion.scene;
+      this.prepare(this.canvas.width,this.canvas.height,aa);
+      this.scene=scene; this.motion=motion; this.assets=assets; this.quality=quality;
+      this.density=this.canvas.width/scene.width;
+      this.lens=1.6*Math.max(scene.width,scene.height);
+      this.ortho=+(scene.projection==='ortho');
+      this.lit=scene.bloom>0;
+      this.vertices=0;
+      this.warnings=new Set();
+      const code=scene.transparent ? 0 : parseInt(scene.background.slice(1),16);
+      this.bg[0]=(code>>16)/255;
+      this.bg[1]=((code>>8)&255)/255;
+      this.bg[2]=(code&255)/255;
+      this.bg[3]=scene.transparent?0:1;
+      // Post processing leaves the scene texture bound. Detach it from the
+      // material sampler before that same texture becomes a render target.
+      g.activeTexture(g.TEXTURE0);
+      g.bindTexture(g.TEXTURE_2D,this.empty);
+      (this.aa||this.target).bind();
+      g.clearBufferfv(g.COLOR,0,this.bg);
+      g.clearBufferfv(g.COLOR,1,this.zero);
+      g.enable(g.BLEND);
+      const stats=motion.each(time,this.drawSample,{trails});
+      this.finish(time);
+      return {...stats,vertices:this.vertices,warnings:[...this.warnings]};
+    }
+    dispose() {
+      const g=this.gl;
+      this.canvas.removeEventListener('webglcontextlost',this.losing);
+      this.canvas.removeEventListener('webglcontextrestored',this.restoring);
+      this.dropTargets();
+      for (const t of this.textures.values()) g.deleteTexture(t);
+      for (const {vao,buffer} of this.geometries.values()) {
+        g.deleteBuffer(buffer);
+        g.deleteVertexArray(vao);
+      }
+      for (const s of [this.base,this.strokes,this.post,this.blur,...this.shaders.values()]) g.deleteProgram(s.program);
+      g.deleteVertexArray(this.screen);
+      g.deleteVertexArray(this.lines);
+      g.deleteBuffer(this.instances);
+      g.deleteTexture(this.empty);
+      this.shaders.clear();
+      this.textures.clear();
+      this.geometries.clear();
+    }
+  }
+  Object.assign(T,{GPU,getContext});
+})(globalThis.Tessera);

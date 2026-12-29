@@ -1,0 +1,20 @@
+// Two independent inks over a dot screen. A frequency · B waves · C slip · D contrast
+vec2 lattice(vec2 p, float a, float cells) {
+    vec2 q = mat2(cos(a),-sin(a),sin(a),cos(a))*p*cells;
+    return fract(q)-.5;
+}
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 p = (fragCoord-.5*iResolution.xy)/iResolution.y;
+    float t = iProgress*6.2831853;
+    float cells = max(4.,14.+iKnobs.x*70.);
+    float field = cos(p.x*7.+t)+sin(p.y*9.-t);
+    field += cos((p.x+p.y*.3)*6.+field*iKnobs.y*3.);
+    float d = length(lattice(p,.22,cells));
+    float e = length(lattice(p+.02*vec2(cos(t),sin(t)),.34+iKnobs.z*.1,cells));
+    float bleed = 1.8*cells/iResolution.y;
+    float a = smoothstep(-bleed,bleed,.27+.22*cos(field*1.45+t)-d);
+    float b = smoothstep(-bleed,bleed,.26+.21*cos(field*1.6-t+.8)-e);
+    vec3 tint = mix(iColor,iColor2,b);
+    tint *= 1.-a*b*iKnobs.w;
+    fragColor = vec4(tint,max(a,b));
+}

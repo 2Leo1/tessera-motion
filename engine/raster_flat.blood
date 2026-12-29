@@ -1,0 +1,202 @@
+namespace tessera.raster
+
+@inline
+priv fn cross(a: Point, b: Point) -> Point {
+    point(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+}
+
+@inline
+priv fn inside(radius: f32, d: f32) -> f32 { (0.5 + radius - d).clamp(0.0,1.0) }
+
+// Common particle path. The transform is an isotropic rotation parallel
+// to the screen, so no inverse projection or material evaluation is needed.
+priv fn disc(cam: View, s: Style, color: Color, cx: f32, cy: f32, z: f32, r: f32,
+    mut pixels: [u8], mut depth: [f32]) {
+    let inner = if s.shape == 2 || s.material == 4 { r*(1.0-2.0*s.thickness) } else { 0.0f32 }
+    if r <= inner { return }
+    let subpixel = r < 0.5
+    let pad = if subpixel { 1.0f32 } else { r + 0.5 }
+    let min_y = low(cy-pad, cam.height)
+    let max_y = high(cy+pad, cam.height)
+    let min_x = low(cx-pad, cam.width)
+    let max_x = high(cx+pad, cam.width)
+    if max_x <= min_x || max_y <= min_y { return }
+    let area = std.f32.PI*(r*r-inner*inner)
+    let full = square((r-0.5).max(0.0))
+    let open = square((inner-0.5).max(0.0))
+    let close = square(inner+0.5)
+    let edge = square(r+0.5)
+    for y in min_y..max_y {
+        let v = y.to_f32()+0.5-cy
+        let vy = v*v
+        let row = y*cam.width
+        for x in min_x..max_x {
+            let at = row+x
+            if z < depth[at] { continue }
+            let u = x.to_f32()+0.5-cx
+            let d2 = u*u+vy
+            let alpha: f32 = 1.0
+            if subpixel {
+                alpha = area * (1.0-u.abs()).max(0.0) * (1.0-v.abs()).max(0.0)
+            } else if d2 >= edge || d2 < open {
+                continue
+            } else if d2 > full || (inner > 0.0 && d2 < close) {
+                let d = d2.sqrt()
+                alpha = inside(r,d)
+                if inner > 0.0 { alpha -= inside(inner,d) }
+            }
+            if alpha <= 0.0 { continue }
+            depth[at] = z
+            composite(mut pixels, at*cam.stride, color, alpha, s.blend)
+        }
+    }
+}
+
+@inline
+priv fn texel(texture: [u8], index: u64) -> Color {
+    let i = index * 4
+    let unit: f32 = 1.0/255.0
+    Color {
+        r: texture[i].to_f32()*unit, g: texture[i+1].to_f32()*unit,
+        b: texture[i+2].to_f32()*unit, a: texture[i+3].to_f32()*unit,
+    }
+}
+
+priv fn mapped(texture: [u8], s: Style, u: f32, v: f32, tint: Color) -> Color {
+    let width = s.texture_width
+    let height = s.texture_height
+    let fx = ((u+0.5)*width.to_f32()-0.5).clamp(0.0, (width-1).to_f32())
+    let fy = ((v+0.5)*height.to_f32()-0.5).clamp(0.0, (height-1).to_f32())
+    let x = fx.to_u32_sat().to_u64()
+    let y = fy.to_u32_sat().to_u64()
+    let x1 = std.num.min(x+1,width-1)
+    let y1 = std.num.min(y+1,height-1)
+    let dx = fx-x.to_f32()
+    let a = fade(texel(texture, y*width+x), texel(texture, y*width+x1), dx)
+    let b = fade(texel(texture, y1*width+x), texel(texture, y1*width+x1), dx)
+    let c = fade(a,b,fy-y.to_f32())
+    Color { r: c.r*tint.r, g: c.g*tint.g, b: c.b*tint.b, a: c.a*tint.a }
+}
+
+// Analytic distance in the local plane. Transform its derivative back into
+// screen pixels so stretched ellipses and rotated rounded corners get a
+// one-pixel antialias band even when the plane recedes in perspective.
+priv fn mask(s: Style, u: f32, v: f32, row_u: Point, row_v: Point, row_w: Point, w: f32) -> f32 {
+    let d: f32 = 0.0
+    let nx: f32 = 0.0
+    let ny: f32 = 0.0
+    let round = s.shape == 1 || s.shape == 2
+    if round {
+        let radius = (u*u+v*v).sqrt()
+        d = radius-0.5
+        if radius <= 0.000001 { nx = 1.0 } else {
+            nx = u/radius
+            ny = v/radius
+        }
+    } else {
+        let qx = u.abs()-0.5+s.bevel
+        let qy = v.abs()-0.5+s.bevel
+        let corner = (square(qx.max(0.0))+square(qy.max(0.0))).sqrt()
+        d = corner + qx.max(qy).min(0.0) - s.bevel
+        if corner > 0.000001 {
+            nx = qx.max(0.0).copysign(u)/corner
+            ny = qy.max(0.0).copysign(v)/corner
+        } else if qx >= qy { nx = 1.0f32.copysign(u) } else { ny = 1.0f32.copysign(v) }
+    }
+    let z = nx*u + ny*v
+    let gx = nx*row_u.x + ny*row_v.x - z*row_w.x
+    let gy = nx*row_u.y + ny*row_v.y - z*row_w.y
+    let f = 1.0 / ((gx*gx+gy*gy).sqrt()*w).max(0.000000001)
+    let a = (0.5-d*f).clamp(0.0,1.0)
+    if (s.shape == 2 || s.material == 4) && s.thickness < 0.5 {
+        return a - (0.5-(d+s.thickness)*f).clamp(0.0,1.0)
+    }
+    a
+}
+
+@derive(Copy)
+priv struct Bounds {
+    left: f32
+    top: f32
+    right: f32
+    bottom: f32
+}
+
+priv fn extend(mut b: Bounds, cam: View, p: Point) {
+    let f = 1.0 / p.z.max(0.001)
+    let x = cam.cx + p.x*f
+    let y = cam.cy + p.y*f
+    b.left = b.left.min(x)
+    b.top = b.top.min(y)
+    b.right = b.right.max(x)
+    b.bottom = b.bottom.max(y)
+}
+
+priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [u8],
+    mut pixels: [u8], mut depth: [f32]) {
+    let a = point(inst[i]*cam.scale, inst[i+4]*cam.scale, -inst[i+8]*cam.inv)
+    let b = point(inst[i+1]*cam.scale, inst[i+5]*cam.scale, -inst[i+9]*cam.inv)
+    let q = point(inst[i+3]*cam.scale, inst[i+7]*cam.scale, 1.0-inst[i+11]*cam.inv)
+    let extent = 0.5*(a.z.abs()+b.z.abs())
+    if q.z + extent < 0.001 { return }
+    if s.texture_width == 0 && s.shape != 0 && (s.material == 0 || s.material == 4)
+        && inst[i+8] == 0.0 && inst[i+9] == 0.0 {
+        let size = a.x*a.x + a.y*a.y
+        if (size - b.x*b.x - b.y*b.y).abs() <= 0.000001*size && (a.x*b.x+a.y*b.y).abs() <= 0.000001*size {
+            let f = 1.0 / q.z
+            disc(cam, s, color, cam.cx+q.x*f, cam.cy+q.y*f, inst[i+11], 0.5*size.sqrt()*f, mut pixels, mut depth)
+            return
+        }
+    }
+    let u_inv = cross(b,q)
+    let det = dot(a,u_inv)
+    if det.abs() < 0.000000001 { return }
+    let scale = 1.0/det
+    let row_u = mul(u_inv,scale)
+    let row_v = mul(cross(q,a),scale)
+    let row_w = mul(cross(a,b),scale)
+    let bounds = Bounds { left: cam.width.to_f32(), right: 0.0, top: cam.height.to_f32(), bottom: 0.0 }
+    let d1 = mul(add(a,b),0.5)
+    let d2 = add(mul(a,0.5),mul(b,-0.5))
+    extend(mut bounds,cam,add(q,d1))
+    extend(mut bounds,cam,add(q,d2))
+    extend(mut bounds,cam,add(q,mul(d1,-1.0)))
+    extend(mut bounds,cam,add(q,mul(d2,-1.0)))
+    if q.z-extent < 0.001 {
+        // A clipped edge can reach beyond either unclipped endpoint.
+        bounds = Bounds { left: 0.0, top: 0.0, right: cam.width.to_f32(), bottom: cam.height.to_f32() }
+    }
+    let min_x = low(bounds.left-0.5,cam.width)
+    let max_x = high(bounds.right+0.5,cam.width)
+    let min_y = low(bounds.top-0.5,cam.height)
+    let max_y = high(bounds.bottom+0.5,cam.height)
+    if max_x <= min_x || max_y <= min_y { return }
+    let normal = cross(point(inst[i],inst[i+4],inst[i+8]),point(inst[i+1],inst[i+5],inst[i+9]))
+    for y in min_y..max_y {
+        let py = y.to_f32()+0.5-cam.cy
+        let a_u = row_u.y*py + row_u.z
+        let a_v = row_v.y*py + row_v.z
+        let a_w = row_w.y*py + row_w.z
+        for x in min_x..max_x {
+            let px = x.to_f32()+0.5-cam.cx
+            let inv = row_w.x*px + a_w
+            if inv <= 0.0 || inv > 1000.0 { continue }
+            let w = 1.0/inv
+            let u = (row_u.x*px + a_u)*w
+            let v = (row_v.x*px + a_v)*w
+            let z = inst[i+11]+u*inst[i+8]+v*inst[i+9]
+            let at = y*cam.width + x
+            if z < depth[at] { continue }
+            let alpha = mask(s,u,v,row_u,row_v,row_w,w)
+            if alpha <= 0.0 { continue }
+            let c = color
+            if s.texture_width != 0 { c = mapped(texture,s,u,v,c) }
+            if c.a <= 0.0 { continue }
+            if s.material != 0 && s.material != 4 {
+                c = light(c,normal,x.to_f32()+0.5,y.to_f32()+0.5,cam,s)
+            }
+            depth[at] = z
+            composite(mut pixels, at*cam.stride, c, alpha, s.blend)
+        }
+    }
+}

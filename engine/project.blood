@@ -12,9 +12,25 @@ pub struct Project {
     pub bpm: f32 = 120.0
     pub background: str = "#0b0c10"
     pub projection: str = "perspective"
+    pub bloom: f32 = 0.0
+    pub fringe: f32 = 0.0
+    pub grain: f32 = 0.0
+    pub vignette: f32 = 0.0
+    pub mirror: u32 = 0
+    pub transparent: bool = false
+    pub assets: Vec<Asset> = []
     pub analyzer: Vec<f32> = []
     pub cues: Vec<f64> = []
     pub layers: Vec<Layer> = []
+}
+
+/// Embedded assets keep projects portable and offline.
+@derive(std.Json)
+pub struct Asset {
+    pub id: str
+    pub kind: str
+    pub name: str = ""
+    pub data: str
 }
 
 /// A key's ease is applied on the way to its right neighbor.

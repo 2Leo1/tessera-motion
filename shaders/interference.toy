@@ -1,0 +1,15 @@
+// Interference. Two coherent sources and a caustic envelope.
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 p = (fragCoord-.5*iResolution.xy)/iResolution.y;
+    float t = iProgress*6.2831853;
+    vec2 drift = vec2(cos(t),sin(t*2.))*(.06+iKnobs.z*.14);
+    float sep = iKnobs.x*.42+.16;
+    float u = length(p+vec2(sep,0.)-drift);
+    float v = length(p-vec2(sep,0.)+drift);
+    float a = max(2.,40.+iKnobs.y*110.);
+    float waves = .5+.25*(cos(a*u-t*3.)+cos(a*v-t*3.));
+    float spark = pow(waves,9.);
+    float energy = (.12*waves+spark)*exp(-dot(p,p)*3.);
+    vec3 rgb = mix(iColor,iColor2,smoothstep(-.36,.36,u-v));
+    fragColor = vec4(rgb+vec3(spark*iKnobs.w),energy*1.8);
+}

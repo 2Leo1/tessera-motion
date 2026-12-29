@@ -1,0 +1,17 @@
+// Tectonic. Continuous warped elevation lines. A field · B density · C line width · D sway
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 p = (fragCoord-.5*iResolution.xy)/iResolution.y;
+    float t = iProgress*6.2831853;
+    vec2 q = p*(1.9+3.*iKnobs.x);
+    q += .38*vec2(sin(q.y*1.7+t),cos(q.x*1.27-t));
+    q += (.17+.23*iKnobs.w)*vec2(cos(q.y*2.-sin(t)),sin(q.x*2.+cos(t)));
+    float h = .46*sin(q.x+cos(t))+.32*cos(q.y*1.5+sin(t))+.22*sin(q.x-q.y+t);
+    float lines = h*(15.+28.*iKnobs.y)+t/3.14159265;
+    float m = abs(fract(lines+.5)-.5);
+    float w = max(.001,fwidth(lines));
+    float relief = clamp(.5+(w*(.35+.6*iKnobs.z)-m)/w,0.,1.);
+    float water = smoothstep(.1,.18,h);
+    vec3 c = mix(iColor,iColor2,.5+.5*h);
+    c *= .72+.28*water;
+    fragColor = vec4(c,relief*(1.-smoothstep(.3,.9,w)));
+}

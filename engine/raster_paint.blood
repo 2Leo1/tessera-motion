@@ -1,0 +1,141 @@
+namespace tessera.raster
+
+@derive(Copy)
+priv struct Point {
+    x: f32
+    y: f32
+    z: f32
+}
+
+@inline
+priv fn point(x: f32, y: f32, z: f32) -> Point { Point { x, y, z } }
+
+@inline
+priv fn mul(a: Point, k: f32) -> Point { point(a.x*k, a.y*k, a.z*k) }
+
+@inline
+priv fn add(a: Point, b: Point) -> Point { point(a.x+b.x, a.y+b.y, a.z+b.z) }
+
+@inline
+priv fn dot(a: Point, b: Point) -> f32 { a.x*b.x + a.y*b.y + a.z*b.z }
+
+@inline
+priv fn unit(a: Point) -> Point { mul(a, 1.0 / dot(a,a).max(0.00000000000000000001).sqrt()) }
+
+@inline
+priv fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b-a)*t }
+
+@derive(Copy)
+priv struct Color {
+    r: f32
+    g: f32
+    b: f32
+    a: f32
+}
+
+@inline
+priv fn rgba(a: [f32], i: u64, opacity: f32) -> Color {
+    Color { r: a[i], g: a[i+1], b: a[i+2], a: a[i+3] * opacity }
+}
+
+@inline
+priv fn tint(c: Color, k: f32, r: f32, g: f32, b: f32, alpha: f32) -> Color {
+    Color { r: c.r*k+r, g: c.g*k+g, b: c.b*k+b, a: c.a*alpha }
+}
+
+@inline
+priv fn square(x: f32) -> f32 { x*x }
+
+@inline
+priv fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let v = ((x-a)/(b-a)).clamp(0.0,1.0)
+    v*v*(3.0-2.0*v)
+}
+
+// Double-sided lighting in camera space. The reflection is procedural so
+// scrubbing stays deterministic and chrome needs no environment texture.
+priv fn light(c: Color, normal: Point, pixel_x: f32, pixel_y: f32, cam: View, s: Style) -> Color {
+    let v = if cam.inv == 0.0 {
+        point(0.0, 0.0, 1.0)
+    } else {
+        unit(point(cam.cx-pixel_x, cam.cy-pixel_y, cam.distance*cam.scale))
+    }
+    let n = unit(normal)
+    let facing = dot(n,v)
+    if facing < 0.0 { n = mul(n, -1.0) }
+    let ndv = facing.abs().min(1.0)
+    if s.material == 5 {
+        return Color { r: n.x*0.5+0.5, g: n.y*0.5+0.5, b: n.z*0.5+0.5, a: c.a }
+    }
+    let key = point(-0.48, -0.64, 0.60)
+    let d = dot(n,key)
+    if s.material == 6 {
+        let k: f32 = if ndv < 0.12 { 0.06 } else if d > 0.72 { 1.0 } else if d > 0.12 { 0.72 } else { 0.34 }
+        return tint(c, k, 0.0, 0.0, 0.0, 1.0)
+    }
+    let rim = square(1.0-ndv)
+    let r = add(mul(n, 2.0*ndv), mul(v, -1.0))
+    let high = square(square(square(square(dot(r,key).max(0.0)))))
+    let shine = s.shine
+    if s.material == 1 {
+        let k = 0.33 + 0.68*d.max(0.0) - 0.09*n.y
+        return tint(c, k, shine*(high+rim*0.23), shine*(high+rim*0.36), shine*(high+rim*0.53), 1.0)
+    }
+    if s.material == 3 {
+        let l = shine*(high+rim*0.88)
+        return tint(c, 0.65+0.35*rim, l, l, l, 0.22+0.78*rim.max(high))
+    }
+    let h = r.y + r.x*0.22
+    let sky = 0.5-0.5*r.y
+    let strip = 1.0-smooth(0.0, 0.09, (h-0.13).abs())
+    let soft = 1.0-smooth(0.05, 0.46, (h+0.42).abs())
+    let k = 0.18 + 0.3*sky + 0.3*soft
+    let env = shine*(0.2+0.65*soft+0.38*rim)
+    let band = shine*(strip+high)
+    tint(c, k, env*mix(0.32,0.58,sky)+band, env*mix(0.23,0.78,sky)+band, env*mix(0.22,1.0,sky)+band, 1.0)
+}
+
+@inline
+priv fn rounded(value: f32) -> u8 { (value + 0.5).min(255.0).to_u32_sat().to_u8() }
+
+@inline
+priv fn channel(bg: u8, top: f32, a: f32, blend: u32) -> u8 {
+    let d = bg.to_f32()
+    let x = top.clamp(0.0,1.0)
+    let value = match blend {
+        1 => d + x*(255.0*a),
+        2 => d * (1.0 - a*(1.0-x)),
+        3 => d + (255.0-d)*(x*a),
+        _ => d + (255.0*x-d)*a,
+    }
+    rounded(value)
+}
+
+// Straight sRGB source over an opaque target. RGBA output (WebAssembly)
+// leaves alpha as supplied by the host, normally 255. The fourth channel is
+// not needed by native RGB, so both paths can share this inner loop.
+@inline
+priv fn composite(mut dst: [u8], k: u64, c: Color, coverage: f32, blend: u32) {
+    let a = (c.a * coverage).min(1.0)
+    if a <= 0.0 { return }
+    if blend == 0 && a >= 1.0 {
+        dst[k] = rounded(c.r*255.0)
+        dst[k+1] = rounded(c.g*255.0)
+        dst[k+2] = rounded(c.b*255.0)
+    } else {
+        dst[k] = channel(dst[k], c.r, a, blend)
+        dst[k+1] = channel(dst[k+1], c.g, a, blend)
+        dst[k+2] = channel(dst[k+2], c.b, a, blend)
+    }
+}
+
+@inline
+priv fn near_clip(cam: View) -> f32 {
+    if cam.inv == 0.0 { std.f32.MAX } else { cam.distance * 0.999 }
+}
+
+@inline
+priv fn low(x: f32, extent: u64) -> u64 { std.num.min(x.to_u32_sat().to_u64(), extent) }
+
+@inline
+priv fn high(x: f32, extent: u64) -> u64 { std.num.min(x.ceil().to_u32_sat().to_u64(), extent) }

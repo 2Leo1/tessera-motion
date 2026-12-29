@@ -1,0 +1,30 @@
+// Silk. A folds · B fibre spacing · C pearlescence · D thickness
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 p = (fragCoord-.5*iResolution.xy)/iResolution.y;
+    float t = 6.2831853*iProgress;
+    vec3 rgb = vec3(0.);
+    float a = 0.;
+    for (int i=0; i<5; ++i) {
+        float j = float(i);
+        float spin = t+j*.48;
+        float flow = p.x*(2.3+iKnobs.x) + .62*sin(spin-p.x*1.7);
+        float k = .25*sin(flow+spin)+.055*cos(2.*flow-spin);
+        float tilt = .6*cos(flow+spin*.1+j)+.4*sin(flow-spin);
+        float width = .021 + (.094+iKnobs.w*.18)*abs(tilt);
+        float h = (p.y-k+(j-2.)*.032)/width;
+        float u = h*.5+.5;
+        float thread = u*(60.+170.*iKnobs.y)+p.x*5.-3.*t;
+        float lines = .5+.5*cos(thread);
+        lines = mix(lines,.5,smoothstep(.3,4.,fwidth(thread)));
+        float glint = pow(max(0.,1.-abs(h+.5*sin(spin+flow*2.))),9.);
+        float edge = exp(-65.*abs(1.-abs(h)));
+        float inside = 1.-smoothstep(.7,1.,abs(h));
+        float w = .38*inside*(.3+.7*lines)+.78*edge+inside*glint*.65;
+        w *= smoothstep(.02,.32,width+.2)*(.72+.28*cos(flow*2.+spin));
+        vec3 dye = mix(iColor,iColor2,.5+.5*sin(flow*1.7+j*.58-spin));
+        dye += vec3(.32,.44,.55)*(edge+glint)*iKnobs.z;
+        rgb += dye*w;
+        a += w;
+    }
+    fragColor = vec4(rgb/max(.001,a),1.-exp(-a*1.25));
+}

@@ -1,0 +1,72 @@
+namespace tessera.raster
+test "init and resolve RGB" {
+    let img = init(8, 8, 0xabcdef, false)
+    viewport(mut img, 4, 4)
+    let dst = Vec.filled<u8>(48, 0)
+    assert resolve(img, 2, mut dst)
+    assert dst[0] == 0xab && dst[1] == 0xcd && dst[2] == 0xef
+    let p = tessera.initial(tessera.Layer { shape: "cube" })
+    let empty: Vec<f32> = []
+    layer(mut img, p, empty, empty, 1.0, 0)
+}
+
+test "blend modes and double-sided lighting" {
+    let s = style(tessera.initial(tessera.Layer { material: "normal" }),1.0)
+    let c = Color { r: 1.0, g: 0.0, b: 0.5, a: 0.5 }
+    let dst: Vec<u8> = [0,255,255]
+    composite(mut dst, 0, c, 1.0, 0)
+    assert dst[0] == 128 && dst[1] == 128 && dst[2] == 191
+    assert channel(128,0.5,1.0,1) == 255
+    assert channel(128,0.5,1.0,2) == 64
+    assert channel(128,0.5,1.0,3) == 192
+    let cam = camera(64,64,64,64,true,3)
+    let n = point(0.0,0.0,-1.0)
+    let l = light(c,n,32.0,32.0,cam,s)
+    assert l.r == 0.5 && l.g == 0.5 && l.b == 1.0
+}
+
+test "gradient capsules clip to frame rows and interpolate alpha" {
+    let img = init(10,6,0,true)
+    let p = tessera.initial(tessera.Layer {})
+    let links: Vec<f32> = [-3.5,-0.5,0.0,1.0,2.5,-0.5,0.0,1.0,1.0,0.0,0.0,1.0,0.0,1.0,0.0,1.0]
+    let empty: Vec<f32> = []
+    layer(mut img, p, empty, links, 1.0, 0)
+    assert img.pixels[21*3] == 255 && img.pixels[21*3+1] == 0
+    assert img.pixels[24*3] == 128 && img.pixels[24*3+1] == 128
+    assert img.pixels[27*3] == 0 && img.pixels[27*3+1] == 255
+    assert img.pixels[14*3] == 0 && img.pixels[34*3] == 0
+}
+
+test "analytic circles, wire and rounded squares" {
+    let img = init(11,11,0,true)
+    let p = tessera.initial(tessera.Layer { size: 6.0, color: "#ffffff", stroke: 1.5 })
+    let inst = Vec.filled<f32>(16,0.0)
+    let empty: Vec<f32> = []
+    assert tessera.sample(p,empty,mut inst) == 1
+    layer(mut img,p,inst,empty,1.0,0)
+    assert img.pixels[60*3] == 255 && img.pixels[63*3] == 128 && img.pixels[64*3] == 0
+    clear(mut img,0)
+    p[tessera.P_SHAPE] = 2.0
+    layer(mut img,p,inst,empty,1.0,0)
+    assert img.pixels[60*3] == 0 && img.pixels[62*3] == 255 && img.pixels[63*3] == 128
+    p[tessera.P_SHAPE] = 0.0
+    p[tessera.P_BEVEL] = 0.5
+    clear(mut img,0)
+    layer(mut img,p,inst,empty,1.0,0)
+    assert img.pixels[60*3] == 255 && img.pixels[63*3] == 128 && img.pixels[64*3] == 0
+}
+
+test "nearer faces win inside each layer and depth resets between layers" {
+    let img = init(10,10,0,true)
+    let p = tessera.initial(tessera.Layer { shape: "cube", size: 6.0, count: 2.0, color: "#ff0000", end_color: "#0000ff" })
+    let inst = Vec.filled<f32>(32,0.0)
+    let empty: Vec<f32> = []
+    assert tessera.sample(p,empty,mut inst) == 2
+    inst[11] = 100.0
+    layer(mut img,p,inst,empty,1.0,0)
+    assert img.pixels[55*3] == 255 && img.pixels[55*3+2] == 0
+    assert img.pixels[25*3] == 255 && img.pixels[15*3] == 0
+    inst[11] = -100.0
+    layer(mut img,p,inst,empty,1.0,0)
+    assert img.pixels[55*3] == 0 && img.pixels[55*3+2] == 255
+}
