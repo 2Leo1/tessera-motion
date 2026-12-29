@@ -66,6 +66,8 @@ function previewFrame(t){
         if(cpuStage.height!==canvas.height)cpuStage.height=canvas.height;
         const stats=T.preview(cpuPreview,engine.motion,engine.assets,t,{quality:'auto'});
         if(!stats.warnings.some(w=>w!=='previewReduced')){
+          // Transparent pixels must show the checkerboard, not the last GPU frame.
+          canvas.hidden=true;
           cpuStage.hidden=false;
           return stats;
         }
@@ -73,7 +75,7 @@ function previewFrame(t){
     }catch{}
     alternate=-1;
   }
-  if(cpuStage)cpuStage.hidden=true;
+  if(cpuStage){cpuStage.hidden=true;canvas.hidden=false;}
   const quality=preview==='draft'||(dynamic&&qualityScale<.6)?'fast':dynamic&&qualityScale<.76?'draft':'auto';
   const aa=!playing||preview==='full'||(dynamic&&qualityScale>.84&&canvas.width<1350);
   return T.preview(engine.backend,engine.motion,engine.assets,t,{quality,aa,budgetScale:preview==='full'?3:1});
@@ -248,7 +250,9 @@ function useDrawing(points) {
   if (!path.length)return;
   const l=selected();
   edit(()=>{
-    const z= l && !l.locked && l.layout==='single' && l.shape!=='shader' && l.shape!=='camera' && !l.parent && !l.keys.some(k=>['x','y','radius'].includes(k.field))
+    const connected=l&&(l.contact||scene.layers.some(q=>q.contact===l.id));
+    const keepSpace=!connected||l.screen||!engine.motion.cameras.length;
+    const z= l && !l.locked && keepSpace && l.layout==='single' && l.shape!=='shader' && l.shape!=='camera' && !l.parent && !l.keys.some(k=>['x','y','radius'].includes(k.field))
       ? l : addLayer({shape:'disc',name:L('Comet','Комета'),size:30,color:'#ffb36b',end_color:'#fff1d2',glow:1,echoes:16,shutter:.62,falloff:.9});
     if(engine.motion.cameras.length)z.screen=true;
     z.x=T.adjust('x',x);
@@ -263,7 +267,7 @@ function useDrawing(points) {
     expanded.add('path');
   });
   changeMode('select');
-  start();
+  if(!hiddenMotion)start();
 }
 function stageFinish(g) {
   engine.pointer(engine.motion.pointer[0],engine.motion.pointer[1],false);

@@ -354,21 +354,28 @@ montage.addEventListener('change',ev=>{
   try{
     if(node.type==='number'&&!node.value)throw new Error(L('Enter a number','Нужно число'));
     changeClip(node.id.slice(5),node.type==='checkbox'?node.checked:node.type==='number'?+node.value:node.value);
-  }catch(error){inspectFilm(film);movieIssue(error);}
+  }catch(error){film.invalidField=true;inspectFilm(film);movieIssue(error);}
 });
 // Replacing inspector fields can return focus to body in Chromium.
 document.addEventListener('keydown',e=>{
   if(e.isComposing||dialog.open||!montage.open||!film)return;
+  const mod=e.metaKey||e.ctrlKey;
+  const letter=e.code.startsWith('Key')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
+  if(mod && ['s','o','e'].includes(letter)){
+    e.preventDefault();e.stopImmediatePropagation();
+    film.invalidField=false;
+    if(!e.repeat&&finishField(e.target)&&!film.invalidField)
+      filmCommand(({s:'save',o:'open',e:'export'})[letter]);
+    return;
+  }
   if(e.target.type==='checkbox'&&e.key===' ')return;
   if(e.target.closest('input:not([type=checkbox]),select,textarea,[contenteditable=true]')){
     if(e.key==='Enter'&&e.target.type==='number'){e.preventDefault();e.target.blur();}
-    if(e.key==='Escape'){e.preventDefault();inspectFilm(film);}
+    if(e.key==='Escape'){e.preventDefault();inspectFilm(film);el('film-play').focus({preventScroll:true});}
     return;
   }
   if(e.key==='Escape' || e.key==='Tab')return;
-  const mod=e.metaKey||e.ctrlKey;
-  const letter=e.code.startsWith('Key')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
-  const key=mod?({s:'save',o:'open',e:'export',z:e.shiftKey?'future':'history',y:'future',d:'copy'})[letter]:
+  const key=mod?({z:e.shiftKey?'future':'history',y:'future',d:'copy'})[letter]:
     ({s:'split',b:'exit',g:'add',delete:'delete',backspace:'delete',home:'home',' ':'play','?':'help',
       arrowleft:e.altKey?'earlier':'prev',arrowright:e.altKey?'later':'next','=':'more','+':'more','-':'less','0':'fit'})[letter]||
     ({BracketLeft:'trimIn',BracketRight:'trimOut'})[e.code];

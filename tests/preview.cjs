@@ -46,7 +46,7 @@ async function test(name){
       }
       function original(label){
         check(studio.renderer==='webgl2'&&studio.previewRenderer==='webgl2',label+' renderer');
-        check(studio.canvas===stage&&(!cpu||!cpu.getClientRects().length),label+' visible canvas');
+        check(studio.canvas===stage&&stage.getClientRects().length&&(!cpu||!cpu.getClientRects().length),label+' visible canvas');
       }
       function alternate(label){
         cpu=studio.canvas;
@@ -86,8 +86,15 @@ async function test(name){
         studio.play();
         for(let i=0;i<5;i++)step(17);
         original('normal cadence in replacement');
+        // A delayed transparent scene now has a lossless alpha CPU path.
+        await studio.open({...scene,transparent:true});
+        slow();alternate('alpha');
+        check(!stage.getClientRects().length,'visible GPU ghosts behind transparent CPU frames');
+        const context=cpu.getContext('2d');
+        check(!context.getImageData(0,0,1,1).data[3],'CPU corner should be transparent');
+        check(context.getImageData(cpu.width>>1,cpu.height>>1,1,1).data[3]>0,'CPU layer should be visible');
+        studio.pause();step(17);original('alpha pause');
         for(const [label,props] of [
-          ['alpha',{transparent:true}],
           ['glow',{layers:[{...circle,glow:.75}]}],
           ['effect',{layers:[circle,{shape:'shader',shader:'fluted',backdrop:true}]}]
         ]){

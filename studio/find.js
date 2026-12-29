@@ -20,9 +20,15 @@ function commandSearch() {
   }
   const glyphs={newContact:'spark',newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
-  const aliases={newContact:'interaction trail contact brush layer effect след влияния реакция кисть взаимодействие',filmDemo:'sample signal garden showreel film demo монтаж демо фильм пример ролик клип',story:'sequence cut edit movie clip join transition film монтаж переходы клип фильм склейка',perform:'mouse interaction capture cursor pressure pointer input жесты движения курсор мышь нажатия запись управление сцена',mattes:'alpha track matte mask cutout luma яркость альфа маска вырезать',newLab:'physics физика симуляция частицы ткань gravity school marbles billiards string cloth',newLetters:'3d шрифт надпись заголовок type signal mono текст',sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
+  const aliases={newContact:'interaction|trail|contact|brush|след влияния|реакция|контакт|кисть|взаимодействие',
+    help:'guide|quick start|shortcuts|помощь|справка|быстрый старт|горячие клавиши|подсказки',
+    typeIdeas:'animate text|kinetic type|анимация текста|титры',newType:'text|title|текст|надпись|анимация текста',filmDemo:'sample signal garden showreel film demo монтаж демо фильм пример ролик клип',story:'sequence cut edit movie clip join transition film монтаж переходы клип фильм склейка',perform:'mouse interaction capture cursor pressure pointer input жесты движения курсор мышь нажатия запись управление сцена',mattes:'alpha track matte mask cutout luma яркость альфа маска вырезать',newLab:'physics физика симуляция частицы ткань gravity school marbles billiards string cloth',newLetters:'3d шрифт надпись заголовок type signal mono текст',sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
     importAudio:'audio звук музыка ритм bpm',newMesh:'obj модель',newSvg:'path кривая',
-    newCamera:'облет наезд zoom pan',language:'английский русский english russian язык',ideas:'animate presets анимировать пресеты шаблон',export:'video png gif mp4 webm zip html видео',settings:'canvas size duration fps resolution размер холст длительность фон background'};
+    newCamera:'облет наезд zoom pan',language:'английский русский english russian язык',ideas:'animate presets анимировать пресеты шаблон',export:'video png gif mp4 webm zip html видео',settings:'canvas size|duration|fps|resolution|размер холста|холст|длительность|фон|background'};
+  if(layer && ['text','letters'].includes(layer.shape)&&!layer.locked)aliases.newType='text|title|текст|надпись';
+  const live=playing;
+  add(tr('pause'),actions,'pause',()=>pause(),'pause|stop|пауза|стоп|остановить',live?'Space':'');
+  add(tr('play'),actions,'play',()=>start(),'play|playback|start playback|запустить|воспроизведение|проиграть',live?'':'Space');
   for(const key of ops){
     add(tr(key),basic.includes(key)?make:actions,glyphs[key]||(iconPath[key]?key:'right'),()=>go(key,byAction(key)||byAction('size')),
       key+'|'+dictionary[key]+'|'+(aliases[key]||''),keys[key]);
@@ -45,7 +51,7 @@ function commandSearch() {
         const input=row?.querySelector('input.value')||row?.querySelector('select,input');
         input?.focus({preventScroll:true});
         if(input?.type==='number')input.select();
-      },k+' '+(dictionary[k]||'')+' '+(C.controls[k]?.slice(4).join(' ')||''));
+      },k+'|'+(dictionary[k]||'')+'|'+(C.controls[k]?.slice(4).join('|')||''));
     }
     if(!layer.locked && layer.mods.length<16)C.modifiers.forEach((k,i)=>{
       const ru=optionRU.modifiers.split('|')[i];

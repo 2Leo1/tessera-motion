@@ -71,6 +71,7 @@ function topState() {
   byAction('undo').disabled=!previous.length;
   byAction('redo').disabled=!future.length;
   byAction('loop').classList.toggle('active',loop);
+  byAction('loop').setAttribute('aria-pressed',String(loop));
   byAction('perform').classList.toggle('active',!!scene.performance.length);
   byAction('audio').classList.toggle('active',!!track || !!scene.analyzer.length);
   const mark=el('gpu-status');
@@ -363,6 +364,19 @@ function download(name,data,type='application/octet-stream') {
   a.download=name.replace(/[\x00-\x1f<>:"/\\|?*]/g,'-');
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+// A hotkey does not cause the browser to blur a numeric or text field.
+// Commit it using its ordinary change handler before taking a snapshot.
+function finishField(node) {
+  if(!node?.closest('input,textarea,select,[contenteditable=true]'))return true;
+  if(node.type==='number' && !Number.isFinite(node.valueAsNumber)){
+    node.setCustomValidity(L('Enter a number first','Сначала введи число'));
+    node.reportValidity();
+    node.setCustomValidity('');
+    return false;
+  }
+  node.blur();
+  return !busy;
 }
 function save() {
   commit();

@@ -237,6 +237,7 @@ class Reel {
     el('film-history').disabled=!this.past.length;
     el('film-future').disabled=!this.next.length;
     el('film-loop').classList.toggle('active',this.loop);
+    el('film-loop').setAttribute('aria-pressed',String(this.loop));
     el('film-audio').classList.toggle('active',!!this.music&&!this.muted);
     el('film-add').disabled=this.doc.clips.length>=32768;
     document.title=this.doc.name+' · Tessera';

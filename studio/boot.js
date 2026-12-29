@@ -175,11 +175,10 @@ document.addEventListener('keydown',e=>{
     if(key==='enter'||key===' ')return;
     closePop();
   }
-  if((mod&&key==='k')||(key==='/'&&!e.target.closest('input,textarea,select'))){
-    e.preventDefault();go('find');return;
-  }
-  if(mod && ['s','o'].includes(key)){
-    e.preventDefault();go(key==='s'?'save':'open');return;
+  if((mod&&['k','s','o','e'].includes(key))||(key==='/'&&!e.target.closest('input,textarea,select'))){
+    e.preventDefault();
+    if(e.repeat || gesture || !finishField(e.target))return;
+    commit();go(({s:'save',o:'open',e:'export'})[key]||'find');return;
   }
   if(e.target.closest('input,textarea,select,[contenteditable=true]')){
     if(key==='escape'||(key==='enter'&&e.target.tagName==='INPUT'))e.target.blur();
@@ -216,6 +215,7 @@ document.addEventListener('keydown',e=>{
     return;
   }
   if(key===' ') {
+    if(e.target.closest('summary'))return;
     e.preventDefault();
     if(!e.repeat){spaceHeld=true;go('play');}
     return;
