@@ -181,3 +181,83 @@ test "matching physics layers reuse one run and attachment sampling agrees acros
     seek(mut r,2.77)
     assert a == r.batch.instances[3] && b == r.batch.instances[7]
 }
+
+test "recorded pointer supplies every binding and a live override takes effect on the same frame" {
+    let source = tessera.Project {
+        width:96,height:64,projection:"ortho",
+        performance:[0.5,-1.0,0.5,0.0, 1.5,1.0,-0.5,0.75],
+        layers:[
+            tessera.Layer { id:"pin",enabled:false,bindings:[
+                tessera.Binding { field:"x",source:"pointerX",amount:16.0 }
+            ] },
+            tessera.Layer { parent:"pin",size:5.0,bindings:[
+                tessera.Binding { field:"y",source:"pointerY",amount:18.0 },
+                tessera.Binding { field:"z",source:"press",amount:12.0 }
+            ] }
+        ]
+    }
+    let r = init(move source,Options {})?
+    assert !r.live_pointer
+    r.pointer_x = 0.25
+    r.pointer_y = -1.0
+    r.press = 0.5
+    seek(mut r,0.0)
+    assert r.batch.instances[3] == 0.0 && r.batch.instances[7] == 0.0
+    seek(mut r,0.5)
+    assert r.batch.instances[3] == -16.0 && r.batch.instances[7] == 9.0
+    seek(mut r,1.5)
+    assert r.batch.instances[3] == 16.0 && r.batch.instances[7] == -9.0 && r.batch.instances[11] == 9.0
+    r.live_pointer = true
+    seek(mut r,1.5)
+    assert r.batch.instances[3] == 4.0 && r.batch.instances[7] == -18.0 && r.batch.instances[11] == 6.0
+    r.live_pointer = false
+    seek(mut r,1.5)
+    assert r.batch.instances[3] == 16.0 && r.batch.instances[7] == -9.0 && r.batch.instances[11] == 9.0
+    seek(mut r,0.75)
+    assert r.batch.instances[3] == -8.0 && r.batch.instances[7] == 4.5 && r.batch.instances[11] == 0.0
+}
+
+test "recorded exposure times drive matte echoes and parents with a single camera pose" {
+    let source = tessera.Project {
+        width:128,height:64,projection:"ortho",background:"#000000",
+        performance:[0.0,-1.0,0.0,0.0, 0.5,-0.8,0.0,0.0, 1.0,0.8,0.0,1.0],
+        layers:[
+            tessera.Layer { shape:"camera",bindings:[
+                tessera.Binding { field:"x",source:"pointerX",amount:10.0 }
+            ] },
+            tessera.Layer { id:"lead",enabled:false,bindings:[
+                tessera.Binding { field:"x",source:"pointerX",amount:25.0 }
+            ] },
+            tessera.Layer { id:"trail",enabled:false,parent:"lead",size:8.0,
+                echoes:1.0,falloff:1.0,shutter:0.5,bindings:[
+                    tessera.Binding { field:"y",source:"press",amount:10.0 }
+                ] },
+            tessera.Layer { shape:"rect",size:200.0,screen:true,color:"#ffffff",matte:"trail" }
+        ]
+    }
+    let r = init(move source,Options {})?
+    seek(mut r,1.0)
+    let first = r.image.pixels.clone()
+    assert first[3*(128*32+36)] == 64
+    assert first[3*(128*42+76)] == 255
+    assert first[3*(128*32+52)] == 0
+    seek(mut r,0.5)
+    assert pixels(r)[3*(128*32+52)] == 255
+    seek(mut r,1.0)
+    assert r.image.pixels == first
+}
+
+test "an empty performance always uses current live input" {
+    let source = tessera.Project {
+        width:32,height:32,layers:[tessera.Layer { bindings:[
+            tessera.Binding {field:"x",source:"press",amount:10.0}
+        ] }]
+    }
+    let r = init(move source,Options {})?
+    r.press = 0.25
+    seek(mut r,0.0)
+    assert r.batch.instances[3] == 2.5
+    r.press = 0.75
+    seek(mut r,0.0)
+    assert r.batch.instances[3] == 7.5
+}

@@ -47,6 +47,8 @@ pub fn validate(project: Project) -> str {
         if !cue.is_finite() || cue < previous || cue > 1000000000.0 { return "cues must be sorted, nonnegative seconds" }
         previous = cue
     }
+    let recording = performance.issue(project.performance)
+    if recording != "" { return recording }
     let n = project.layers.len()
     if n > 1024 { return "maximum 1024 layers" }
     // A one-time bounded search keeps user IDs out of unseeded hash tables.

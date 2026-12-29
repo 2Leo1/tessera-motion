@@ -1,0 +1,154 @@
+namespace tessera.performance
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn read_pose(t: f64, events: [f64], mut dst: [f32]) {
+    assert sample(t,events,mut dst) == 1
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn pack(events: [f64], tolerance: f64, mut dst: [f64]) -> u32 {
+    reduce(events,tolerance,mut dst)
+}
+
+test "empty and not-yet-started performances are neutral" {
+    let dst = Vec.filled<f32>(4,5.0)
+    read_pose(2.0,[],mut dst)
+    assert dst[0] == 0.0 && dst[1] == 0.0 && dst[2] == 0.0 && dst[3] == 5.0
+    let events: Vec<f64> = [2.0,0.5,-1.0,0.75]
+    read_pose(2.0,events,mut dst)
+    assert dst[0] == 0.5 && dst[1] == -1.0 && dst[2] == 0.75
+    read_pose(1.9999999999,events,mut dst)
+    assert dst[0] == 0.0 && dst[1] == 0.0 && dst[2] == 0.0 && dst[3] == 5.0
+    read_pose(1000.0,events,mut dst)
+    assert dst[0] == 0.5 && dst[1] == -1.0 && dst[2] == 0.75 && dst[3] == 5.0
+}
+
+test "sub-frame press times use f64 and retain analog values between events" {
+    let events: Vec<f64> = [1.0,-1.0,0.2,0.0, 3.0,1.0,0.6,0.75,
+                           3.000000001,1.0,0.6,0.125, 4.0,0.0,1.0,0.0]
+    let dst = Vec.filled<f32>(3,0.0)
+    read_pose(2.0,events,mut dst)
+    assert dst[0] == 0.0 && dst[1] == 0.4 && dst[2] == 0.0
+    read_pose(2.999999999,events,mut dst)
+    assert dst[0] == 1.0 && dst[2] == 0.0
+    read_pose(3.0,events,mut dst)
+    assert dst[2] == 0.75
+    read_pose(3.0000000005,events,mut dst)
+    assert dst[2] == 0.75
+    read_pose(3.000000001,events,mut dst)
+    assert dst[2] == 0.125
+    read_pose(4.0,events,mut dst)
+    assert dst[0] == 0.0 && dst[1] == 1.0 && dst[2] == 0.0
+}
+
+test "invalid sampling requests keep even the first output byte intact" {
+    let dst = Vec.filled<f32>(3,5.0)
+    let short = Vec.filled<f32>(2,4.0)
+    assert sample(std.f64.NAN,[],mut dst) == 0
+    assert sample(0.5,[],mut short) == 0
+    assert sample(0.5,[0.0,1.0,1.0],mut dst) == 0
+    assert sample(0.5,[0.0,1.0,1.0,0.0, 0.0,0.0,0.0,1.0],mut dst) == 0
+    assert sample(0.5,[0.0,0.0,std.f64.NAN,0.0],mut dst) == 0
+    assert sample(0.5,[0.0,0.0,0.0,1.1],mut dst) == 0
+    for v in dst { assert v == 5.0 }
+    for v in short { assert v == 4.0 }
+}
+
+test "strict checking rejects malformed late data and out-of-range controls" {
+    assert issue([]) == ""
+    assert issue([0.0,-1.0,1.0,0.0, 1000000000.0,1.0,-1.0,1.0]) == ""
+    assert issue([0.0]) != ""
+    assert issue([-1.0,0.0,0.0,0.0]) != ""
+    assert issue([0.0,1.0,1.0,1.0, 0.0,1.0,1.0,1.0]) != ""
+    assert issue([2.0,1.0,1.0,1.0, 1.0,1.0,1.0,1.0]) != ""
+    assert issue([1000000000.1,0.0,0.0,0.0]) != ""
+    assert issue([1.0,1.01,0.0,0.0]) != ""
+    assert issue([1.0,0.0,-1.01,0.0]) != ""
+    assert issue([1.0,0.0,0.0,-0.01]) != ""
+    assert issue([1.0,0.0,0.0,1.01]) != ""
+    assert issue([std.f64.NAN,0.0,0.0,0.0]) != ""
+    assert issue([0.0,0.0,std.f64.INFINITY,0.0]) != ""
+    assert issue([0.0,0.0,0.0,std.f64.NAN]) != ""
+}
+
+test "a simplified straight drag retains every press and release exactly" {
+    let events: Vec<f64> = [
+        0.0,-1.0,0.0,0.0,     0.25,-0.75,0.0,0.0,
+        0.5,-0.5,0.0,0.75,    1.0,0.0,0.0,0.75,
+        1.1,0.1,0.0,0.375,    1.10000001,0.10000001,0.0,0.0,
+        1.5,0.5,0.0,0.0,      2.0,1.0,0.0,0.0
+    ]
+    let dst = Vec.filled<f64>(21,77.0)
+    assert pack(events,1.0,mut dst) == 5
+    assert dst[0] == 0.0 && dst[4] == 0.5 && dst[8] == 1.1
+    assert dst[12] == 1.10000001 && dst[16] == 2.0 && dst[20] == 77.0
+    assert dst[7] == 0.75 && dst[11] == 0.375 && dst[15] == 0.0
+    let single = Vec.filled<f64>(4,0.0)
+    assert pack(events[4..8],0.0,mut single) == 1
+    assert single[0] == 0.25 && single[1] == -0.75
+}
+
+test "position error is Euclidean at the original time, exact pauses are pinned" {
+    let events: Vec<f64> = [0.0,0.0,0.0,0.0, 1.0,0.6,0.6,0.0, 2.0,1.0,1.0,0.0]
+    let dst = Vec.filled<f64>(20,0.0)
+    assert pack(events,0.13,mut dst) == 3
+    assert pack(events,0.15,mut dst) == 2
+    let uneven: Vec<f64> = [0.0,0.0,0.0,0.0, 1.0,0.2,0.0,0.0, 1.1,1.0,0.0,0.0]
+    assert pack(uneven,0.01,mut dst) == 3
+    let pause: Vec<f64> = [
+        0.0,-1.0,-1.0,0.5, 0.5,0.0,0.0,0.5, 0.8,0.0,0.0,0.5,
+        1.0,0.0,0.0,0.5, 1.5,1.0,1.0,0.5
+    ]
+    assert pack(pause,100.0,mut dst) == 4
+    assert dst[4] == 0.5 && dst[8] == 1.0
+}
+
+test "reduction failures and late short-buffer overflow never write a prefix" {
+    let events: Vec<f64> = [1.0,0.0,0.0,0.0, 2.0,0.0,0.0,1.0, 2.5,0.0,0.0,0.0]
+    let dst = Vec.filled<f64>(11,91.0)
+    assert pack(events,0.0,mut dst) == 0
+    assert pack(events,std.f64.INFINITY,mut dst) == 0
+    assert pack(events,std.f64.NAN,mut dst) == 0
+    assert pack(events,-1.0,mut dst) == 0
+    assert pack([],0.001,mut dst) == 0
+    events[8] = 2.0
+    assert pack(events,1.0,mut dst) == 0
+    events[8] = 3.0
+    events[10] = std.f64.NAN
+    assert pack(events,1.0,mut dst) == 0
+    for v in dst { assert v == 91.0 }
+}
+
+test "dense curved input stays within the requested distance at every address" {
+    let events = Vec.filled<f64>(4*4096,0.0)
+    for i in 0..4096u64 {
+        let t = i.to_f64()/240.0
+        events[4*i] = t
+        events[4*i+1] = (2.0*t).cos()
+        events[4*i+2] = (3.0*t).sin()
+        events[4*i+3] = ((i/157)%2).to_f64()
+    }
+    let dst = Vec.filled<f64>(events.len(),0.0)
+    let n = pack(events,0.0015,mut dst)
+    assert n > 100 && n < 1500
+    let result = dst.view_of()[0..4*n.to_u64()]
+    assert issue(result) == ""
+    let pose = Vec.filled<f32>(3,0.0)
+    for i in 0..4096u64 {
+        read_pose(events[4*i],result,mut pose)
+        let dx = pose[0].to_f64()-events[4*i+1]
+        let dy = pose[1].to_f64()-events[4*i+2]
+        assert dx*dx+dy*dy <= 0.0015001*0.0015001
+        assert pose[2].to_f64() == events[4*i+3]
+    }
+}
+
+test "the maximum event count is accepted and a longer track is rejected" {
+    let events = Vec.filled<f64>(LIMIT+4,0.0)
+    for i in 0..LIMIT/4 { events[4*i] = i.to_f64() }
+    let tiny = Vec.filled<f64>(8,-1.0)
+    assert pack(events[0..LIMIT],0.0,mut tiny) == 2
+    assert tiny[0] == 0.0 && tiny[4] == 524287.0
+    assert issue(events) != ""
+    assert pack(events,0.0,mut tiny) == 0
+}

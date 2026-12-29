@@ -1,0 +1,95 @@
+namespace tessera.performance
+
+@inline
+priv fn emit(events: [f64], at: u64, used: u64, write: bool, mut dst: [f64]) -> u64 {
+    if write {
+        dst[used] = events[at]
+        dst[used+1] = events[at+1]
+        dst[used+2] = events[at+2]
+        dst[used+3] = events[at+3]
+    }
+    used+4
+}
+
+// Index offsets are multiples of four. Test the original event times
+// against the same linear playback rule as sample. The distance between
+// two linear interpolants is convex on each source interval, so bounding
+// its endpoints bounds every intermediate pose as well.
+priv fn segment(events: [f64], lo: u64, hi: u64, depth: u32, limit2: f64,
+                used: u64, write: bool, mut dst: [f64]) -> u64 {
+    if hi-lo <= 4 { return emit(events,hi,used,write,mut dst) }
+    let start = events[lo]
+    let dt = events[hi]-start
+    let x = events[lo+1]
+    let y = events[lo+2]
+    let dx = events[hi+1]-x
+    let dy = events[hi+2]-y
+    let worst = limit2
+    let pivot = lo
+    let i = lo+4
+    while i < hi {
+        let t = (events[i]-start)/dt
+        let ex = events[i+1]-(x+dx*t)
+        let ey = events[i+2]-(y+dy*t)
+        let d = ex*ex+ey*ey
+        if d > worst || (limit2 == 0.0 && d == 0.0 && (ex != 0.0 || ey != 0.0)) {
+            // Adversarial sawtooth gestures could keep splitting one event
+            // from an endpoint. After 12 levels, bisect by event count.
+            if depth >= 12 {
+                pivot = lo+4*((hi-lo)/8)
+                break
+            }
+            pivot = i
+            worst = d
+        }
+        i += 4
+    }
+    if pivot == lo { return emit(events,hi,used,write,mut dst) }
+    let n = segment(events,lo,pivot,depth+1,limit2,used,write,mut dst)
+    segment(events,pivot,hi,depth+1,limit2,n,write,mut dst)
+}
+
+@inline(always)
+priv fn still(events: [f64], k: u64) -> bool {
+    events[k+1] == events[k+5] && events[k+2] == events[k+6]
+}
+
+// A pressure change belongs to its right-hand interval. Pin the exact event
+// that starts that interval, plus both ends of a deliberate stationary hold.
+priv fn simplify(events: [f64], limit2: f64, write: bool, mut dst: [f64]) -> u64 {
+    let used = emit(events,0,0,write,mut dst)
+    let lo = 0u64
+    let end = events.len()-4
+    let i = 4u64
+    while i < end {
+        if events[i+3] != events[i-1] || still(events,i-4) != still(events,i) {
+            used = segment(events,lo,i,0,limit2,used,write,mut dst)
+            lo = i
+        }
+        i += 4
+    }
+    if end == 0 { return used }
+    segment(events,lo,end,0,limit2,used,write,mut dst)
+}
+
+/// Compress a strict stream of [seconds, x, y, press] events. Tolerance
+/// bounds Euclidean position error in normalized coordinates before f32
+/// output conversion. Pressure transitions and the first and last events
+/// retain their original f64 values and timing. No heap storage is needed.
+///
+/// Returns a count of complete events. Empty or malformed input, negative
+/// or nonfinite tolerance, and insufficient destination capacity return 0
+/// without writes. A full-size destination avoids the extra counting pass.
+pub fn reduce(input: [f64], tolerance: f64, mut dst: [f64]) -> u32 {
+    if input.is_empty() || dst.len() < 4 || !(tolerance >= 0.0) || !tolerance.is_finite() { return 0 }
+    if check(input) != 0 { return 0 }
+    let cap = tolerance.min(3.0)
+    let limit2 = cap*cap
+    if dst.len() < input.len() && simplify(input,limit2,false,mut dst) > dst.len() { return 0 }
+    (simplify(input,limit2,true,mut dst)/4).to_u32()
+}
+
+@export("tm_reduce_performance")
+pub fn reduce_api(input: [f64], tolerance: f64, mut dst: [f64]) -> u32 {
+    reduce(input,tolerance,mut dst)
+}

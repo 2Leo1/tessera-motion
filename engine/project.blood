@@ -21,6 +21,7 @@ pub struct Project {
     pub assets: Vec<Asset> = []
     pub analyzer: Vec<f32> = []
     pub cues: Vec<f64> = []
+    pub performance: Vec<f64> = []
     pub layers: Vec<Layer> = []
 }
 

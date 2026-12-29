@@ -13,3 +13,20 @@ test "load minimal project, reject large or absent arrays and bad JSON" {
     many.push("]}")
     assert (try parse(many)).is_err()
 }
+
+test "JSON performance retains doubles and validates the whole strict recording" {
+    let source = parse(r#"{"layers":[],"performance":[0.125,-1,1,0,0.1250000001,-0.5,1,0.75]}"#)?
+    assert source.performance.len() == 8
+    assert source.performance[4] == 0.1250000001
+    assert tessera.validate(source) == ""
+    source.performance[4] = source.performance[0]
+    assert tessera.validate(source) != ""
+    source.performance[4] = 2.0
+    source.performance[7] = 1.5
+    assert tessera.validate(source) != ""
+    let rejected = try init(move source,Options {})
+    assert rejected.is_err()
+    assert (try parse(r#"{"layers":[],"performance":{}}"#)).is_err()
+    let short = parse(r#"{"layers":[],"performance":[0.125,-1,1]}"#)?
+    assert tessera.validate(short) != ""
+}

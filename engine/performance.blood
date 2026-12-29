@@ -1,0 +1,88 @@
+namespace tessera.performance
+
+/// Maximum length in f64 values. Each event stores absolute seconds,
+/// normalized X and Y, and pressure. An empty track selects live input.
+pub const LIMIT: u64 = 4*524288
+
+@inline(always)
+priv fn valid_time(t: f64) -> bool { t >= 0.0 && t <= 1000000000.0 }
+
+@inline(always)
+priv fn valid_pose(events: [f64], k: u64) -> bool {
+    events[k+1].abs() <= 1.0 && events[k+2].abs() <= 1.0 &&
+    events[k+3] >= 0.0 && events[k+3] <= 1.0
+}
+
+priv fn check(events: [f64]) -> u32 {
+    if events.len() > LIMIT { return 1 }
+    if events.len()%4 != 0 { return 2 }
+    let previous = -1.0f64
+    for i in 0..events.len()/4 {
+        let k = 4*i
+        let t = events[k]
+        if !valid_time(t) || t <= previous { return 3 }
+        if !valid_pose(events,k) {
+            if events[k+1].abs() <= 1.0 && events[k+2].abs() <= 1.0 { return 5 }
+            return 4
+        }
+        previous = t
+    }
+    0
+}
+
+/// Validate once when importing a recording. An empty result means valid.
+pub fn issue(events: [f64]) -> str {
+    match check(events) {
+        1 => "performance exceeds 524,288 events",
+        2 => "performance requires time, x, y and pressure for every event",
+        3 => "performance times must increase strictly from 0 to 1,000,000,000 seconds",
+        4 => "performance coordinates must be finite values from -1 to 1",
+        5 => "performance pressure must be a finite value from 0 to 1",
+        _ => ""
+    }
+}
+
+/// Seek a validated recording in logarithmic time. Positions interpolate
+/// linearly. Pressure changes at the exact recorded time, then holds.
+/// An empty track and times before its first event produce a neutral pose.
+/// A short destination or invalid query returns 0 without writing. Only the
+/// search path and neighboring samples are checked here. Call issue once to
+/// validate the full input before playback. Success writes X, Y, press.
+pub fn sample(time: f64, events: [f64], mut dst: [f32]) -> u32 {
+    if !time.is_finite() || dst.len() < 3 || events.len() > LIMIT || events.len()%4 != 0 { return 0 }
+    let lo = 0u64
+    let hi = events.len()/4
+    while lo < hi {
+        let mid = (lo+hi)/2
+        let k = 4*mid
+        let t = events[k]
+        if !valid_time(t) || (k > 0 && !(events[k-4] < t)) { return 0 }
+        if t <= time { lo = mid+1 } else { hi = mid }
+    }
+    if lo == 0 {
+        if !events.is_empty() && !valid_pose(events,0) { return 0 }
+        dst[0] = 0.0
+        dst[1] = 0.0
+        dst[2] = 0.0
+        return 1
+    }
+    let k = 4*(lo-1)
+    if !valid_pose(events,k) { return 0 }
+    let x = events[k+1]
+    let y = events[k+2]
+    if k+4 < events.len() {
+        if !valid_pose(events,k+4) { return 0 }
+        let t = (time-events[k])/(events[k+4]-events[k])
+        x += (events[k+5]-x)*t
+        y += (events[k+6]-y)*t
+    }
+    dst[0] = x.to_f32()
+    dst[1] = y.to_f32()
+    dst[2] = events[k+3].to_f32()
+    1
+}
+
+@export("tm_perform")
+pub fn sample_api(time: f64, events: [f64], mut dst: [f32]) -> u32 {
+    sample(time,events,mut dst)
+}

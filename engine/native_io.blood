@@ -34,6 +34,8 @@ priv fn preflight(bytes: [u8]) fails { Invalid, std.json.Bad } {
             cap_items(move field.value, 864000, "analyzer exceeds one hour")?
         } else if field.key_eq("cues") {
             cap_items(move field.value, 262144, "maximum 262,144 cues")?
+        } else if field.key_eq("performance") {
+            cap_items(move field.value, tessera.performance.LIMIT, "performance exceeds 524,288 events")?
         } else if field.key_eq("assets") {
             cap_items(move field.value, 256, "maximum 256 assets")?
         }

@@ -45,6 +45,7 @@ priv struct Scene {
     bpm: f32
     analyzer: Vec<f32>
     cues: Vec<f64>
+    performance: Vec<f64>
     models: Vec<Vec<f32>>
     textures: Vec<tessera.bitmap.Image>
     runs: Vec<Run>
@@ -60,6 +61,8 @@ priv struct Batch {
     view: Vec<f32> = Vec.filled<f32>(16, 0.0)
     pose: Vec<f32> = Vec.filled<f32>(16, 0.0)
     has_view: bool = false
+    recorded: bool = false
+    input_time: f64 = -1.0
     instances: Vec<f32>
     animated: Vec<f32>
     links: Vec<f32>
@@ -67,10 +70,13 @@ priv struct Batch {
 
 /// Reusable movie. Every draw is independent and can be requested out of order.
 /// Live inputs are normalized x/y in -1..1 and pressure in 0..1.
+/// A recorded performance takes priority by default. Set live_pointer
+/// to override it for one or more draws. Empty tracks always use live input.
 pub struct Renderer {
     pub pointer_x: f32 = 0.0
     pub pointer_y: f32 = 0.0
     pub press: f32 = 0.0
+    pub live_pointer: bool = false
     options: Options
     width: u32
     height: u32
@@ -315,7 +321,8 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         scratch: Vec.filled<u8>(workspace,0),
         scene: Scene {
             background, fps: project.fps, duration: project.duration, bpm: project.bpm,
-            analyzer: move project.analyzer, cues: move project.cues, plans: move plans, models: move models,
+            analyzer: move project.analyzer, cues: move project.cues, performance: move project.performance,
+            plans: move plans, models: move models,
             textures:move textures, runs:move runs,
         },
         image: move surface, resolved: move resolved,
@@ -351,7 +358,15 @@ priv fn parent_frame(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool 
 }
 
 priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
-    tessera.inputs(time, scene.analyzer, scene.cues, mut b.signals)
+    // Evaluate every distinct exposure, including historical trail samples.
+    // Parents and siblings at the same instant reuse those exact signals.
+    if time != b.input_time {
+        tessera.inputs(time, scene.analyzer, scene.cues, mut b.signals)
+        if b.recorded && tessera.performance.sample(time,scene.performance,mut b.signals.slice_mut(4,7)) == 0 {
+            return false
+        }
+        b.input_time = time
+    }
     tessera.animate(time, plan.start, plan.end, scene.bpm, plan.base,
                      plan.tracks, b.signals, mut b.values) == 1
 }
@@ -453,6 +468,8 @@ priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
 pub fn draw(mut r: Renderer, time: f64) -> bool {
     if !time.is_finite() || time < 0.0 || time >= r.scene.duration { return false }
     tessera.raster.clear(mut r.image, r.scene.background)
+    r.batch.input_time = -1.0
+    r.batch.recorded = !r.live_pointer && !r.scene.performance.is_empty()
     r.batch.signals[4] = r.pointer_x
     r.batch.signals[5] = r.pointer_y
     r.batch.signals[6] = r.press
