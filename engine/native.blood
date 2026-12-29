@@ -16,6 +16,7 @@ pub struct Invalid {
 }
 
 priv struct Plan {
+    depth_run: u64
     matte: u64
     brush: u64
     brush_pin: u32
@@ -268,6 +269,20 @@ priv fn title(layer: tessera.Layer, index: u64) -> Vec<f32> fails { Invalid } {
     }
 }
 
+// Use the first layer's one-based index as a structural group ID. The
+// previous entry matters even when hidden, outside its clip or a camera.
+// A matte is always a boundary, including when its current mix is zero.
+priv fn depth_run(layer: tessera.Layer, previous: [Plan]) -> u64 {
+    if !layer.shared_depth || layer.matte!="" || layer.shape=="camera" || layer.shape=="shader" {
+        return 0
+    }
+    let i = previous.len()
+    if i>0 && previous[i-1].depth_run!=0 && previous[i-1].screen==layer.screen {
+        return previous[i-1].depth_run
+    }
+    i+1
+}
+
 /// Compile a validated project to an offline renderer. All tracks, bindings
 /// and parent indices are resolved once, before the first frame.
 pub fn init(move project: tessera.Project, options: Options) -> Renderer fails { Invalid } {
@@ -354,8 +369,9 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
         let tracks = compile_tracks(layer)
         let mods = tessera.compile_modifiers(layer.mods)
         retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+layer.profile.len()+layer.trace.len()+layer.warp.len()+mods.len())*4)?
+        let group = depth_run(layer,plans)
         plans.push(Plan {
-            matte: active.index[i], brush: brushes[i], brush_pin: layer.contact_pin,
+            depth_run: group, matte: active.index[i], brush: brushes[i], brush_pin: layer.contact_pin,
             brush_depth: if layer.contact_depth { 1 } else { 0 },
             model, texture, ranges: move ranges, run,
             enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, wrap_trails: layer.wrap_trails, start: layer.start, end,

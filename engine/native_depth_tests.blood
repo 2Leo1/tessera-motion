@@ -1,0 +1,116 @@
+namespace tessera.native
+
+priv fn depth_pixel(r: Renderer, x: u64, y: u64) -> u32 {
+    let k = (y*r.width().to_u64()+x)*r.channels().to_u64()
+    let rgb = pixels(r)
+    (rgb[k].to_u32()<<16) | (rgb[k+1].to_u32()<<8) | rgb[k+2].to_u32()
+}
+
+test "shared native layers are opt-in and retain their Z across inactive group members" {
+    for shared in [false,true] {
+        let project = tessera.Project {
+            width:64, height:64, projection:"ortho", background:"#000000",
+            layers:[
+                tessera.Layer { shape:"rect",size:20.0,z:12.0,color:"#ff0000",end:1.0,shared_depth:shared },
+                tessera.Layer { enabled:false,shared_depth:true },
+                tessera.Layer { start:3.0,shared_depth:true },
+                tessera.Layer { opacity:0.0,shared_depth:true },
+                tessera.Layer { shape:"rect",size:40.0,z:-5.0,color:"#0000ff",shared_depth:shared }
+            ]
+        }
+        let r = init(move project,Options {})?
+        assert r.surface.scratch.len()==0
+        let expected = if shared { 0xff0000u32 } else { 0x0000ffu32 }
+        for time in [0.5f64,1.0,0.0,2.0,0.75] {
+            seek(mut r,time)
+            let center = if time<1.0 { expected } else { 0x0000ffu32 }
+            assert depth_pixel(r,32,32)==center && depth_pixel(r,17,32)==0x0000ff
+        }
+    }
+}
+
+test "depth run boundaries use structural order even for hidden or inactive separators" {
+    let project = tessera.Project {
+        width:64, height:64, projection:"ortho", background:"#000000",
+        layers:[
+            tessera.Layer { id:"first",shared_depth:true },
+            tessera.Layer { enabled:false,shared_depth:true },
+            tessera.Layer { start:3.0,shared_depth:true },
+            tessera.Layer { enabled:false },
+            tessera.Layer { shared_depth:true },
+            tessera.Layer { enabled:false,shape:"camera",shared_depth:true },
+            tessera.Layer { shared_depth:true },
+            tessera.Layer { shape:"shader",enabled:false,shared_depth:true },
+            tessera.Layer { shared_depth:true },
+            tessera.Layer { shared_depth:true,screen:true },
+            tessera.Layer { shared_depth:true,screen:true,enabled:false },
+            tessera.Layer { shared_depth:true,screen:false },
+            tessera.Layer { shared_depth:true,matte:"first",mask_mix:0.0 },
+            tessera.Layer { shared_depth:true,z:12.0,size:36.0,color:"#ff0000" },
+            tessera.Layer { start:3.0 },
+            tessera.Layer { shared_depth:true,z:-5.0,size:36.0,color:"#0000ff" }
+        ]
+    }
+    let r = init(move project,Options {})?
+    let groups: Vec<u64> = [1,1,1,0,5,0,7,0,9,10,10,12,0,14,0,16]
+    for i in 0..groups.len() { assert r.graph.scenes[0].plans[i].depth_run==groups[i] }
+    seek(mut r,0.0)
+    assert depth_pixel(r,32,32)==0x0000ff
+}
+
+test "one shared native layer keeps the earliest echo in front of its later pose" {
+    for shared in [false,true] {
+        let project = tessera.Project {
+            width:64, height:64, projection:"ortho", background:"#000000",
+            layers:[tessera.Layer {
+                shape:"rect",size:20.0,color:"#ff0000",shared_depth:shared,
+                echoes:1.0,shutter:1.0,falloff:1.0,
+                keys:[tessera.Key { field:"z",time:0.0,value:10.0 },
+                      tessera.Key { field:"z",time:1.0,value:-10.0 }]
+            }]
+        }
+        let r = init(move project,Options {})?
+        seek(mut r,1.0)
+        let at = if shared { 0x400000u32 } else { 0xff0000u32 }
+        assert depth_pixel(r,32,32)==at
+        seek(mut r,0.0)
+        assert depth_pixel(r,32,32)==0xff0000
+        seek(mut r,1.0)
+        assert depth_pixel(r,32,32)==at
+    }
+}
+
+test "shared native surfaces isolate a hidden mask, its recipient and the next group" {
+    let project = tessera.Project {
+        width:64, height:64, projection:"ortho", transparent:true,
+        layers:[
+            tessera.Layer { shape:"rect",size:44.0,color:"#ff0000",z:15.0,shared_depth:true },
+            tessera.Layer { id:"mask",size:16.0,z:-20.0,enabled:false,shared_depth:true },
+            tessera.Layer { shape:"rect",size:44.0,color:"#0000ff",z:-10.0,shared_depth:true,matte:"mask" },
+            tessera.Layer { shape:"rect",x:14.0,size:8.0,color:"#00ff00",z:-30.0,shared_depth:true },
+            tessera.Layer { shape:"rect",x:14.0,size:8.0,color:"#ffffff",z:-40.0,shared_depth:true }
+        ]
+    }
+    let r = init(move project,Options { samples:2 })?
+    seek(mut r,0.0)
+    assert depth_pixel(r,32,32)==0x0000ff && depth_pixel(r,16,32)==0xff0000
+    assert depth_pixel(r,46,32)==0x00ff00
+    assert pixels(r)[3]==0 && pixels(r)[4*(32*64+32)+3]==255
+}
+
+test "native custom meshes occlude flat layers while screen space begins a fresh group" {
+    let project = tessera.Project {
+        width:64,height:64,projection:"ortho",background:"#000000",
+        assets:[tessera.Asset { id:"tri",kind:"obj",data:"v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n" }],
+        layers:[
+            tessera.Layer { shape:"mesh",asset:"tri",size:40.0,z:10.0,color:"#ff0000",shared_depth:true },
+            tessera.Layer { shape:"rect",size:46.0,z:2.0,color:"#0000ff",shared_depth:true },
+            tessera.Layer { shape:"rect",size:8.0,z:-2.0,color:"#00ff00",screen:true,shared_depth:true,start:1.0 }
+        ]
+    }
+    let r = init(move project,Options {})?
+    seek(mut r,0.0)
+    assert depth_pixel(r,32,32)==0xff0000 && depth_pixel(r,12,12)==0x0000ff
+    seek(mut r,1.0)
+    assert depth_pixel(r,32,32)==0x00ff00 && depth_pixel(r,12,12)==0x0000ff
+}

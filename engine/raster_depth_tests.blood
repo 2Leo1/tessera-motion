@@ -1,0 +1,134 @@
+namespace tessera.raster
+
+priv fn depth_card(z: f32, red: f32, blue: f32) -> Vec<f32> {
+    [12.0,0.0,0.0,0.0, 0.0,12.0,0.0,0.0, 0.0,0.0,12.0,z, red,0.0,blue,1.0]
+}
+
+test "shared color surfaces retain ordered planes, replace equal Z and restart without clearing color" {
+    let v = tessera.initial(tessera.Layer { shape:"rect",size:12.0 })
+    let front = depth_card(6.0,1.0,0.0)
+    let back = depth_card(-5.0,0.0,1.0)
+    let at = 8*16+8u64
+    for mode in [4u32,7u32] {
+        let color = Vec.filled<u8>(16*16*4,11)
+        let z = Vec.filled<f32>(16*16,1000.0)
+        assert surface_api(16,16,16,16,1,v,front,[],1.0,[],mut color,mut z,[],0,0,mode)==1
+        assert z[at]==6.0 && z[0]==std.f32.NEG_INFINITY
+        assert color[at*4]==255 && color[0]==11
+        if mode==4 { assert color[at*4+3]==11 }
+        else { assert color[at*4+3]==255 }
+        assert surface_api(16,16,16,16,1,v,back,[],1.0,[],mut color,mut z,[],0,0,mode+4)==1
+        assert color[at*4]==255 && color[at*4+2]==0 && z[at]==6.0
+        back[11] = 6.0
+        assert surface_api(16,16,16,16,1,v,back,[],1.0,[],mut color,mut z,[],0,0,mode+4)==1
+        assert color[at*4]==0 && color[at*4+2]==255 && z[at]==6.0
+        back[11] = -5.0
+        assert surface_api(16,16,16,16,1,v,front,[],1.0,[],mut color,mut z,[],0,0,mode)==1
+        assert surface_api(16,16,16,16,1,v,back,[],1.0,[],mut color,mut z,[],0,0,mode-4)==1
+        assert color[at*4]==0 && color[at*4+2]==255
+    }
+}
+
+test "shared depth begins on empty batches and skipped geometry, while continuation keeps Z" {
+    let v = tessera.initial(tessera.Layer { shape:"cube",size:12.0 })
+    let inst = depth_card(2.0,1.0,0.0)
+    let color = Vec.filled<u8>(16*16*4,11)
+    let z = Vec.filled<f32>(16*16,1000.0)
+    assert surface_api(16,16,16,16,1,v,[],[],1.0,[],mut color,mut z,[],0,0,4)==1
+    for d in z { assert d==std.f32.NEG_INFINITY }
+    z[17] = 30.0
+    assert surface_api(16,16,16,16,1,v,inst,[],0.0,[],mut color,mut z,[],0,0,8)==1
+    assert z[17]==30.0
+    assert surface_api(16,16,16,16,1,v,inst,[],0.0,[],mut color,mut z,[],0,0,7)==1
+    for d in z { assert d==std.f32.NEG_INFINITY }
+    v[tessera.P_SIZE] = 0.0
+    z[200] = 1.0
+    assert surface_api(16,16,16,16,1,v,inst,[],1.0,[],mut color,mut z,[],0,0,4)==1
+    for d in z { assert d==std.f32.NEG_INFINITY }
+    for value in color { assert value==11 }
+}
+
+test "shared depth rejects matte flags, bad geometry and short buffers before clearing" {
+    let v = tessera.initial(tessera.Layer { shape:"cube",size:12.0 })
+    let inst = depth_card(2.0,1.0,0.0)
+    let color = Vec.filled<u8>(16*16*4,11)
+    let z = Vec.filled<f32>(16*16,1000.0)
+    for mode in [5u32,6,9,10,12,15,std.u32.MAX] {
+        assert surface_api(16,16,16,16,1,v,[],[],1.0,[],mut color[0..256],mut z,[],0,0,mode)==0
+        assert surface_api(16,16,16,16,1,v,[],[],1.0,[],mut color,mut z,[],0,0,mode)==0
+    }
+    assert surface_api(16,16,16,16,1,v,inst,[],1.0,[],mut color,mut z,[],0,0,7)==0
+    assert surface_api(16,16,16,16,1,v,[],[],1.0,[],mut color,mut z[0..255],[],0,0,4)==0
+    assert surface_api(16,16,16,16,1,v,inst[0..15],[],1.0,[],mut color,mut z,[],0,0,4)==0
+    v[tessera.P_SHAPE] = 19.0
+    assert surface_api(16,16,16,16,1,v,inst,[],1.0,[],mut color,mut z,[0,0,0],1,1,7)==0
+    for value in color { assert value==11 }
+    for d in z { assert d==1000.0 }
+}
+
+test "shared planes intersect per sample in both projections" {
+    let v = tessera.initial(tessera.Layer { shape:"rect",size:12.0 })
+    let slope = depth_card(0.0,1.0,0.0)
+    slope[8] = 8.0
+    let flat = depth_card(0.0,0.0,1.0)
+    let left = 8*16+5u64
+    let right = 8*16+10u64
+    for ortho in 0..2u32 {
+        let color = Vec.filled<u8>(16*16*4,0)
+        let z = Vec.filled<f32>(16*16,0.0)
+        assert surface_api(16,16,16,16,ortho,v,slope,[],1.0,[],mut color,mut z,[],0,0,7)==1
+        assert z[left]<0.0 && z[right]>0.0
+        assert surface_api(16,16,16,16,ortho,v,flat,[],1.0,[],mut color,mut z,[],0,0,11)==1
+        assert color[4*left+2]==255 && color[4*right]==255
+        assert z[left]==0.0 && z[right]>0.0
+    }
+}
+
+test "shared sprite writes only visible texels and links keep painter order" {
+    let v = tessera.initial(tessera.Layer { shape:"image",size:12.0 })
+    let front = depth_card(6.0,1.0,0.0)
+    let back = depth_card(-5.0,0.0,1.0)
+    let tex: Vec<u8> = [255,255,255,0,255,255,255,255]
+    let color = Vec.filled<u8>(16*16*4,0)
+    let z = Vec.filled<f32>(16*16,0.0)
+    let left = 8*16+4u64
+    let right = 8*16+11u64
+    assert surface_api(16,16,16,16,1,v,front,[],1.0,[],mut color,mut z,tex,2,1,7)==1
+    assert z[left]==std.f32.NEG_INFINITY && z[right]==6.0
+    v[tessera.P_SHAPE] = 1.0
+    assert surface_api(16,16,16,16,1,v,back,[],1.0,[],mut color,mut z,[],0,0,11)==1
+    assert color[4*left+2]==255 && color[4*right]==255
+    assert z[left]==-5.0 && z[right]==6.0
+    let links: Vec<f32> = [-6.0,0.0,-20.0,4.0,6.0,0.0,-20.0,4.0,0.0,1.0,0.0,1.0,0.0,1.0,0.0,1.0]
+    assert surface_api(16,16,16,16,1,v,[],links,1.0,[],mut color,mut z,[],0,0,11)==1
+    assert color[4*left+1]==255 && color[4*right+1]==255
+    assert z[left]==-5.0 && z[right]==6.0
+}
+
+test "mesh prepass and flat batches share the same camera-space depth" {
+    let v = tessera.initial(tessera.Layer { shape:"cube",size:12.0 })
+    let kind = v[tessera.P_SHAPE].to_u32_sat()
+    let empty: Vec<f32> = []
+    let n = tessera.mesh.emit(kind,0,mut empty)
+    let mesh = Vec.filled<f32>(n.to_u64()*8,0.0)
+    assert tessera.mesh.emit(kind,0,mut mesh)==n && n>0
+    let box = depth_card(0.0,1.0,0.0)
+    let plane = depth_card(4.0,0.0,1.0)
+    let at = 8*16+8u64
+    for ortho in 0..2u32 {
+        let color = Vec.filled<u8>(16*16*4,0)
+        let z = Vec.filled<f32>(16*16,0.0)
+        v[tessera.P_SHAPE] = kind.to_f32()
+        assert surface_api(16,16,16,16,ortho,v,box,[],0.5,mesh,mut color,mut z,[],0,0,7)==1
+        assert (z[at]-6.0).abs()<0.0001 && color[at*4+3]==128
+        v[tessera.P_SHAPE] = 0.0
+        assert surface_api(16,16,16,16,ortho,v,plane,[],1.0,[],mut color,mut z,[],0,0,11)==1
+        assert color[at*4]==255 && color[at*4+2]==0
+        plane[11] = 9.0
+        assert surface_api(16,16,16,16,ortho,v,plane,[],1.0,[],mut color,mut z,[],0,0,7)==1
+        v[tessera.P_SHAPE] = kind.to_f32()
+        assert surface_api(16,16,16,16,ortho,v,box,[],0.5,mesh,mut color,mut z,[],0,0,11)==1
+        assert z[at]==9.0 && color[at*4]==0 && color[at*4+2]==255
+        plane[11] = 4.0
+    }
+}

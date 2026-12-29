@@ -18,6 +18,7 @@ priv struct View {
     height: u64 = 0
     stride: u64 = 3
     disposable_depth: bool = false
+    shared_depth: bool = false
     scale: f32 = 1.0
     distance: f32 = 1.0
     inv: f32 = 0.0
@@ -99,6 +100,7 @@ priv fn resize(mut image: Image, w: u32, h: u32, width: u32, height: u32, ortho:
 
 /// Fill an RGB surface with 0xRRGGBB. RGBA surfaces clear to transparent.
 pub fn clear(mut image: Image, background: u32) {
+    image.camera.shared_depth = false
     if image.camera.stride == 4 {
         for v in mut image.pixels { v = 0 }
         return
@@ -210,6 +212,17 @@ priv fn reset_depth(mut depth: [f32]) {
     for z in mut depth { z = std.f32.NEG_INFINITY }
 }
 
+/// Start a fresh depth group without clearing color, or return to isolated
+/// layers. Call once per group, before drawing any exposure. Clearing or
+/// reframing the image also ends the group. Links use painter order.
+pub fn share_depth(mut image: Image, enabled: bool) {
+    image.camera.shared_depth = enabled
+    if enabled {
+        let n = image.camera.width*image.camera.height
+        reset_depth(mut image.depth.slice_mut(0,n))
+    }
+}
+
 priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], texture: [u8], mut pixels: [u8], mut depth: [f32]) {
     if s.opacity <= 0.0 || cam.width == 0 || cam.height == 0 { return }
     if pixels.len() != cam.width * cam.height * cam.stride || depth.len() < cam.width * cam.height { return }
@@ -217,8 +230,11 @@ priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], t
     if instances.len() < 16 || !s.has_geometry { return }
     let pinned = s.shape == 19 && mesh.len() > 6*8
     let flat = s.shape <= 2 || (s.texture_width != 0 && !s.animated_text && !pinned && s.shape >= 18 && s.shape <= 20)
-    let size = if flat && cam.disposable_depth && in_order(instances) { 0u64 } else { cam.width*cam.height }
-    if size != 0 { reset_depth(mut depth[0..size]) }
+    // A following layer can overlap even a single ordered sprite. Preserve
+    // every covered sample for the group, with no reset between exposures.
+    let shared = cam.shared_depth && cam.stride!=1
+    let size = if !shared && flat && cam.disposable_depth && in_order(instances) { 0u64 } else { cam.width*cam.height }
+    if !shared && size != 0 { reset_depth(mut depth[0..size]) }
     // A depth-only pass keeps translucent meshes independent of face order.
     // Avoids the back of a glass surface bleeding through just part of its front.
     if s.shape >= 8 && s.texture_width == 0 && s.material != 4 && (s.material == 3 || s.translucent) {
@@ -303,36 +319,59 @@ pub fn render_api(width: u32, height: u32, project_width: u32, project_height: u
              mut rgba,mut depth,texture,texture_width,texture_height,0,false)
 }
 
-/// Render only color or coverage. The host still supplies one depth float
-/// per pixel for unordered or 3D geometry. Its contents are disposable.
+@derive(Copy)
+priv struct SurfaceMode {
+    plane: u32
+    disposable: bool = false
+    shared: bool = false
+    begin: bool = false
+}
+
 /// Modes 0, 1, 2 and 3 select opaque RGBA, alpha matte, luminance matte
-/// and straight RGBA with composited alpha.
+/// and straight RGBA with composited alpha. These isolate each exposure.
+/// Add 4 to a color mode for the first batch of a depth group, even when
+/// empty. Add 8 to continue using the same depth plane. Keep dimensions
+/// and projection fixed and use one depth float per pixel throughout.
 @export("tm_surface")
 pub fn surface_api(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
     p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
     mut pixels: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32,
     mode: u32) -> u32 {
     let plane = match mode {
-        0 => 0u32,
+        0 | 4 | 8 => 0u32,
         1 => WRITE_ALPHA,
         2 => WRITE_LUMA,
-        3 => WRITE_RGBA,
+        3 | 7 | 11 => WRITE_RGBA,
         _ => { return 0 },
     }
-    portable(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
-             mut pixels,mut depth,texture,texture_width,texture_height,plane,true)
+    let target = SurfaceMode { plane,disposable:mode<4,shared:mode>=4,begin:mode==4 || mode==7 }
+    render_target(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
+                  mut pixels,mut depth,texture,texture_width,texture_height,target)
 }
 
 priv fn portable(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
     p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
     mut pixels: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32,
     plane: u32, disposable_depth: bool) -> u32 {
+    render_target(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
+                  mut pixels,mut depth,texture,texture_width,texture_height,
+                  SurfaceMode { plane,disposable:disposable_depth })
+}
+
+priv fn render_target(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
+    p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
+    mut pixels: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32,
+    target: SurfaceMode) -> u32 {
+    let plane = target.plane
     let count = width.to_u64()*height.to_u64()
     if project_width == 0 || project_height == 0 || count == 0 || count > 134217728 { return 0 }
     let stride = if plane == 0 || plane == WRITE_RGBA { 4u64 } else { 1u64 }
     if pixels.len() != stride*count || depth.len() != count || p.len() < tessera.WIDTH { return 0 }
     if instances.len() % 16 != 0 || links.len() % 16 != 0 || mesh.len() % 24 != 0 { return 0 }
     let s = style(p,opacity)
+    // An empty first exposure still starts a fresh group. Its geometry
+    // and texture can be absent, just as for a links-only batch.
+    if target.shared && (instances.is_empty() || s.opacity<=0.0) { s.has_geometry = false }
     if s.has_geometry && ((s.shape >= 18 && s.shape <= 20) || texture_width > 0) {
         if texture_width > 4096 || texture_height > 4096 || texture_width == 0 || texture_height == 0 { return 0 }
         if texture.len() != 4 * texture_width.to_u64() * texture_height.to_u64() { return 0 }
@@ -342,7 +381,9 @@ priv fn portable(width: u32, height: u32, project_width: u32, project_height: u3
         return 0
     }
     let cam = camera(width, height, project_width, project_height, ortho != 0, stride)
-    cam.disposable_depth = disposable_depth
+    cam.disposable_depth = target.disposable
+    cam.shared_depth = target.shared
+    if target.begin { reset_depth(mut depth) }
     if plane == WRITE_RGBA { s.blend += WRITE_RGBA } else if plane != 0 { s.blend = plane }
     draw(cam, s, instances, links, mesh, texture, mut pixels, mut depth)
     1

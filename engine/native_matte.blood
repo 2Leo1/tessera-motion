@@ -75,8 +75,16 @@ priv fn layers(scene: Scene, time: f64, detail: u32, mut b: Batch,
     let size = image.width.to_u64()*image.height.to_u64()
     let cached = n
     let brightness = false
+    let group = 0u64
     for plan in scene.plans {
         if plan.camera || !plan.enabled || time < plan.visible_from || time >= plan.end { continue }
+        // Open a shared Z plane before the whole exposure stack. Switching
+        // to an isolated recipient also isolates its mask source, regardless
+        // of the source's group in the ordinary color pass.
+        if plan.depth_run!=group {
+            group = plan.depth_run
+            tessera.raster.share_depth(mut image,group!=0)
+        }
         if !evaluate(scene,plan,time,mut b) { return false }
         let strength = b.values[tessera.P_MASK_MIX]
         let mode = b.values[tessera.P_MASK_MODE].to_u32_sat()
@@ -101,5 +109,6 @@ priv fn layers(scene: Scene, time: f64, detail: u32, mut b: Batch,
             } else if !tessera.matte.rgb(mut image.pixels,before,mask,strength,mode >= 2) { return false }
         }
     }
+    if group!=0 { tessera.raster.share_depth(mut image,false) }
     true
 }
