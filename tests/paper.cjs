@@ -101,6 +101,48 @@ async function test(browser,soft=false){
     const kept=JSON.parse(await save()).layers.at(-1);
     assert.deepEqual(kept.cels,paper.layers[1].cels.slice(1));
     assert.deepEqual(kept.keys.map(k=>k.value),[1,2,3,4,5]);
+    // A long strip must keep the actual pose in sight even while scrubbing on a phone.
+    await click('#inspector [data-go=editInk]');
+    await p.setViewportSize({width:375,height:667});
+    for(let i=0;i<9;i++)await pad('copy');
+    const onStrip=()=>q('#ipad-strip').evaluate(strip=>{
+      const active=strip.querySelector('[aria-pressed=true]');
+      const a=active.getBoundingClientRect(),b=strip.getBoundingClientRect();
+      return {pose:+active.dataset.cel,visible:a.left>=b.left-1&&a.right<=b.right+1};
+    });
+    assert((await onStrip()).visible);
+    await q('#ipad-seek').evaluate(e=>{e.value='0';e.dispatchEvent(new Event('input',{bubbles:true}));});
+    await step();
+    assert.deepEqual(await onStrip(),{pose:0,visible:true});
+    await q('#ipad-seek').evaluate(e=>{e.value='.45';e.dispatchEvent(new Event('input',{bubbles:true}));});
+    await step();
+    const current=await onStrip();
+    assert(current.visible&&current.pose>=7,JSON.stringify(current));
+    await p.setViewportSize({width:330,height:667});await step();
+    assert.deepEqual(await onStrip(),current);
+    await click('#dialog .heading [data-go=close]');
+    // Enter at t=1 s, scrub, draw, and return without changing stage time.
+    await p.setViewportSize({width:1280,height:720});
+    await p.evaluate(async doc=>{
+      doc.layers[0].keys=[{time:0,field:'y',value:-32,ease:'linear'},{time:3,field:'y',value:88}];
+      await Tessera.studio.open(doc);
+      Tessera.studio.seek(1);
+    },paper);
+    await step();
+    await click('#inspector [data-go=editInk]');
+    await pad('reference');
+    const atTime=async t=>{
+      const s=await q('#ipad-time').textContent();
+      assert.equal(Number.parseFloat(s),t,s);
+      await check(.5+40*t*.94/240,.5,false);
+    };
+    await atTime(1);
+    await q('#ipad-seek').evaluate(e=>{e.value='.60';e.dispatchEvent(new Event('input',{bubbles:true}));});
+    await step();await atTime(1.8);
+    await pad('return');await atTime(1.8);
+    await click('[data-cel="1"]');await atTime(2);
+    await click('[data-cel="2"]');await atTime(2.5);
+    await click('#dialog .heading [data-go=close]');
     assert.deepEqual(errors,[]);
     console.log('PASS',browser,soft?'CPU':'GPU','aligned underlay, landscape, recovery after shape switch, held exposure editing');
   }catch(err){

@@ -16,7 +16,7 @@ Draw a line. A pressure-sensitive pen varies the width as you press. A mouse mak
 
 Choose **Duplicate** to create the next pose with the **Pull** tool ready. Hold <kbd>Shift</kbd> to move the entire drawing. The **+** button adds an empty drawing. Give each drawing at least one mark. The eraser removes a whole stroke. Outside an input field, left and right arrows select adjacent drawings.
 
-Open [Night watch](../examples/ink/Night-watch.tessera), a three-layer scene drawn in Studio. Pause it. Double-click the whale's outline and turn on **Underlay**. You'll see the other layers at the current time. The frozen reference accounts for position, rotation and perspective of the first copy. When adding a new layer, enable **Fit entire stage** to reach the corners of a wide shot. The reference and onion skins stay out of exports.
+Open [Night watch](../examples/ink/Night-watch.tessera), a three-layer scene drawn in Studio. Pause it. Double-click the whale's outline and turn on **Underlay**. You'll see the other layers at the current time. The reference accounts for position, rotation and perspective of the first copy. Drag the time slider to see where a wave meets the whale’s tail. Click **Back to drawing** to add droplets. The underlay can update less often during playback. Scrubbing or pausing brings it to the exact time on the slider. When adding a new layer, enable **Fit entire stage** to reach the corners of a wide shot. The reference and onion skins stay out of exports.
 
 ## Timing
 

@@ -197,7 +197,7 @@ function inkPad(target=null){
     '<div class="ipad-footer"><span id="ipad-info" aria-live="polite"></span><span class="spacer"></span>'+
       '<button data-go="close" type="button" class="soft">'+tr('cancel')+'</button>'+
       button('apply',target?tr('ok'):L('Add layer','Добавить слой'),'','primary')+'</div>',true,()=>{
-      stopped=true;cancelAnimationFrame(raf);document.removeEventListener('keydown',shortcuts,true);
+      stopped=true;stripFit.disconnect();cancelAnimationFrame(raf);document.removeEventListener('keydown',shortcuts,true);
       if(view){
         const gl=view.backend.gl;
         view.dispose();gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -206,19 +206,25 @@ function inkPad(target=null){
   dialog.classList.add('ipad-dialog');
   const get=id=>el('ipad-'+id),value=id=>+get(id).value;
   const draw=get('draw'),strip=get('strip'),mode=get('mode');
+  const stripFit=new ResizeObserver(()=>{if(!stopped)reveal(shown());});
+  stripFit.observe(strip);
   const papers=()=>cels[index].strokes;
   const weight=c=>c.strokes.reduce((n,a)=>n+a.length/3,0);
   const total=()=>cels.reduce((n,c)=>n+weight(c),0);
   const complete=()=>cels.every(c=>c.strokes.length);
   const colours=$all('[data-ipad-colour]',dialog);
   const initialPose=L('Draw a line or pick a study','Нарисуй линию или выбери этюд');
-  const seconds=Math.max(1/scene.fps,(target?.end||scene.duration)-(target?.start||0));
+  const offset=target?.start||0;
+  const seconds=Math.max(1e-8,(target?.end||scene.duration)-offset);
+  // Local time is retained when travelling from preview to the drawing table.
+  let position=clamp((previewTime()-offset)/seconds,0,1);
+  const sceneTime=u=>offset+Math.min(seconds-1e-9,seconds*u);
   const info=(text,error=false)=>{
     get('info').textContent=text;
     get('info').classList.toggle('bad',error);
   };
   let ghost=true;
-function settings(){
+  function settings(){
     const timing=mode.value==='fit'?fitInkKeys(target,cels.length):
       inkTiming(mode.value,target,scene.duration,cels.length,value('loops'),index);
     return {shape:'sketch',cels,color:get('color').value,match_strokes:get('match').checked,
@@ -257,7 +263,12 @@ function settings(){
       '" aria-label="'+esc(tr('pose'))+' '+(i+1)+'"><canvas width="112" height="112"></canvas><span>'+(i+1)+'</span></button>').join('');
     for(const b of strip.children)miniature(b.firstElementChild,cels[+b.dataset.cel],get('color').value);
     strip.scrollLeft=scroll;
-    const q=strip.children[index].getBoundingClientRect(),r=strip.getBoundingClientRect();
+    reveal(shown());
+  }
+  function reveal(i){
+    const button=strip.children[i];
+    if(!button||strip.scrollWidth<=strip.clientWidth)return;
+    const q=button.getBoundingClientRect(),r=strip.getBoundingClientRect();
     if(q.right>r.right)strip.scrollLeft+=q.right-r.right;
     if(q.left<r.left)strip.scrollLeft-=r.left-q.left;
   }
@@ -322,20 +333,22 @@ function settings(){
   }
   const span=.94;
   const paperSize=()=>get('full')?.checked?Math.max(scene.width,scene.height):.82*Math.min(scene.width,scene.height);
-  function capturePaper(){
+  let nextCapture=0,plateTime=-1;
+  const snap=document.createElement('canvas');
+  function capturePaper(t){
     // Freeze a clean stage, excluding the current drawing. The original
     // renderer and visibility are restored before the event returns.
-    const plate=get('plate'),side=plate.width,t=previewTime();
+    const plate=get('plate'),side=plate.width;
     const m=engine.motion,only=m.only;
     const size=paperSize();
     const matrix=target?m.sample(target.id,t,false)?.instances.slice(0,12):
       [size,0,0,0, 0,size,0,0, 0,0,size,0];
     const missing=L('Choose a frame where the drawing is visible.','Выбери кадр, где виден рисунок.');
     if(matrix?.length!==12)throw new Error(missing);
-    const snap=document.createElement('canvas');
     const scale=Math.min(1,1920/Math.max(canvas.width,canvas.height));
-    const w=snap.width=Math.max(1,Math.round(canvas.width*scale));
-    const h=snap.height=Math.max(1,Math.round(canvas.height*scale));
+    const w=Math.max(1,Math.round(canvas.width*scale)),h=Math.max(1,Math.round(canvas.height*scale));
+    if(snap.width!==w)snap.width=w;
+    if(snap.height!==h)snap.height=h;
     const ctx=snap.getContext('2d',{willReadFrequently:true});
     try{
       m.only=new Set(scene.layers.filter(l=>l!==target&&(!only||only.has(l.id))).map(l=>l.id));
@@ -343,7 +356,7 @@ function settings(){
       ctx.drawImage(canvas,0,0,w,h);
     }finally{
       m.only=only;
-      previewFrame(t);
+      previewFrame(previewTime());
     }
     const source=ctx.getImageData(0,0,w,h).data;
     const vm=view.motion,before=source.length,after=side*side*4;
@@ -357,11 +370,29 @@ function settings(){
       const bytes=new Uint8ClampedArray(vm.e.memory.buffer,pixel+before,after);
       plate.getContext('2d').putImageData(new ImageData(bytes,side,side),0,0);
     });
+    plateTime=t;
+  }
+  function followPaper(t){
+    if(!reference||plateTime===t||gesture)return;
+    const now=performance.now();
+    // Bound the cost of a readback while playing. Always use the exact
+    // scene time on pause, on a seek or when going back to the brush.
+    if(preview?.run&&now<nextCapture)return;
+    try{
+      capturePaper(t);
+      nextCapture=now+Math.max(1000/18,4*(performance.now()-now));
+    }catch(err){
+      const plate=get('plate');
+      plate.getContext('2d').clearRect(0,0,plate.width,plate.height);
+      plateTime=t;
+      nextCapture=now+100;
+      if(!preview?.run)info(err.message,true);
+    }
   }
   function togglePaper(on){
     if(gesture)return;
     try{
-      if(on)capturePaper();
+      if(on)capturePaper(sceneTime(preview?.u??position));
       reference=on;
       labels();summary();dirty=true;request();
     }catch(err){
@@ -410,10 +441,10 @@ function settings(){
         preview.u=((now-preview.origin)*.001/seconds+preview.start)%1;
         if(preview.u<0)preview.u=0;
       }
-      const u=preview?.u||0;
+      const u=preview?.u??position;
       get('seek').value=u;progress(get('seek'),u);
       get('time').textContent=(seconds*u).toFixed(2)+(lang==='ru'?' с':' s');
-      const t=preview?(target?.start||0)+Math.min(seconds-1e-8,seconds*u):0;
+      const t=preview?sceneTime(u):0;
       view.render(Math.max(0,t),{aa:true});
       if(preview){
         const l=view.scene.layers[0],p=view.motion.at('ink',t,true)?.[P.pose]??l.pose;
@@ -422,13 +453,15 @@ function settings(){
         preview.here=here;preview.position=p;preview.loop=l.loop_cels;preview.held=l.hold_cels;
         if(preview.marked!==here||!strip.children[here]?.classList.contains('here')){
           preview.marked=here;
+          reveal(here);
           for(let j=0;j<strip.children.length;j++){
             strip.children[j].classList.toggle('here',j===here);
             strip.children[j].setAttribute('aria-pressed',String(j===here));
           }
+          get('info').textContent=L('Preview','Просмотр')+' · '+tr('pose')+' '+(here+1)+' / '+cels.length;
         }
-        get('info').textContent=L('Preview','Просмотр')+' · '+tr('pose')+' '+(here+1)+' / '+cels.length;
       }
+      followPaper(sceneTime(u));
       if(preview?.run)request();
     }catch(err){
       info(err.message,true);preview=null;
@@ -439,19 +472,19 @@ function settings(){
     dirty=true;preview=null;
     labels();thumbs();summary();request();
   }
-  function play(run,u=preview?.u??0){
+  function play(run,u=preview?.u??position){
     if(gesture||!complete())return;
     if(!preview)dirty=true;
     preview={...preview,run,start:u,u,origin:performance.now()};
     labels();request();
     get('touch').hidden=true;
   }
-function snapshotPad(){
-    return {cels:cels.slice(),index,mode:mode.value,action,colour:get('color').value,match:get('match').checked,
+  function snapshotPad(){
+    return {cels:cels.slice(),index,position:preview?.u??position,mode:mode.value,action,colour:get('color').value,match:get('match').checked,
       nib:value('nib'),pointed:value('pointed'),loops:value('loops')};
   }
   function applySnapshot(s){
-    cels=s.cels.slice();index=s.index;mode.value=s.mode;action=s.action;
+    cels=s.cels.slice();index=s.index;position=s.position;mode.value=s.mode;action=s.action;
     get('color').value=s.colour;get('match').checked=s.match;
     get('nib').value=s.nib;get('pointed').value=s.pointed;
     get('loops').max=16;get('loops').value=s.loops;
@@ -469,9 +502,36 @@ function snapshotPad(){
     (undo?future:past).push(snapshotPad());
     applySnapshot(source.pop());
   }
+  // Prefer the closest visit when a drawing repeats. A hand-timed track
+  // with no exact key for this pose keeps the last explicit scrub point.
+  function visit(i){
+    const u=preview?.u??position;
+    const n=cels.length;
+    if(n===1)return u;
+    const a=mode.value==='keep'?original:{mode:mode.value,loops:value('loops')};
+    let best=u,d=Infinity;
+    const consider=t=>{
+      if(t>=0&&t<1&&Math.abs(t-u)<d){best=t;d=Math.abs(t-u);}
+    };
+    if(a?.mode==='swing'&&a.loops){
+      const f=Math.acos(1-2*i/(n-1))/(2*Math.PI);
+      for(let j=0;j<a.loops;j++){
+        consider((j+f)/a.loops);consider((j+1-f)/a.loops);
+      }
+    }else if(a?.mode==='cycle'||a?.mode==='hold'){
+      for(let j=0;j<a.loops;j++)consider((j+i/n)/a.loops);
+    }else if(mode.value==='keep'||mode.value==='fit'){
+      const src=mode.value==='keep'?target:fitInkKeys(target,n);
+      for(const k of src.keys){
+        if(k.field==='pose'&&(target.loop_cels?(k.value-1)%n:k.value-1)===i)consider((k.time-offset)/seconds);
+      }
+    }
+    return best;
+  }
   function pickPose(i){
     if(gesture||!cels[i])return;
     if(preview||index!==i){
+      position=preview&&shown()===i?preview.u:visit(i);
       index=i;refreshBook();
     }
   }
@@ -505,6 +565,7 @@ function snapshotPad(){
     cels.splice(index,0,cel);
     action=pull?'pull':'pen';
     countChanged();
+    position=visit(index);
     refreshBook();
   }
   function middle(){
@@ -608,6 +669,7 @@ function snapshotPad(){
   draw.onpointerleave=()=>{get('touch').hidden=true;};
   for(const name of ['pen','pull','erase','ghost'])get(name).onclick=()=>{
     if(gesture)return;
+    position=preview?.u??position;
     index=shown();
     if(name==='ghost')ghost=!ghost;
     else action=name;
@@ -621,12 +683,12 @@ function snapshotPad(){
     if(gesture||cels.length<=1)return;
     save();index=shown();cels.splice(index,1);
     index=Math.min(index,cels.length-1);
-    countChanged();
+    countChanged();position=visit(index);
     refreshBook();
   };
   get('clear').onclick=()=>{
     if(gesture||!papers().length)return;
-    save();index=shown();cels[index]={strokes:[]};action='pen';refreshBook();
+    save();position=preview?.u??position;index=shown();cels[index]={strokes:[]};action='pen';refreshBook();
   };
   get('undo').onclick=()=>back();get('redo').onclick=()=>back(false);
   strip.onclick=e=>{
@@ -636,7 +698,7 @@ function snapshotPad(){
   get('return').onclick=()=>pickPose(shown());
   get('play').onclick=()=>play(!preview?.run);
   get('seek').oninput=()=>play(false,value('seek'));
-for(const name of ['smooth','radius','nib','pointed','color','match','loops','mode']){
+  for(const name of ['smooth','radius','nib','pointed','color','match','loops','mode']){
     const a=get(name);
     let from=null;
     a.onfocus=a.onpointerdown=()=>{from=snapshotPad();};
