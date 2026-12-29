@@ -215,7 +215,8 @@ priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], t
     if pixels.len() != cam.width * cam.height * cam.stride || depth.len() < cam.width * cam.height { return }
     for i in 0..links.len()/16 { line(cam, s, links, i * 16, mut pixels) }
     if instances.len() < 16 || !s.has_geometry { return }
-    let flat = s.shape <= 2 || (s.texture_width != 0 && !s.animated_text && s.shape >= 18 && s.shape <= 20)
+    let pinned = s.shape == 19 && mesh.len() > 6*8
+    let flat = s.shape <= 2 || (s.texture_width != 0 && !s.animated_text && !pinned && s.shape >= 18 && s.shape <= 20)
     let size = if flat && cam.disposable_depth && in_order(instances) { 0u64 } else { cam.width*cam.height }
     if size != 0 { reset_depth(mut depth[0..size]) }
     // A depth-only pass keeps translucent meshes independent of face order.

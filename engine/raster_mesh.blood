@@ -84,7 +84,7 @@ priv fn triangle(cam: View, s: Style, color: Color, a: Screen, b: Screen, c: Scr
     let min_x = high(a.x.min(b.x).min(c.x)-0.5,cam.width)
     let max_x = low(a.x.max(b.x).max(c.x)+0.5,cam.width)
     if max_x <= min_x || max_y <= min_y { return }
-    let wire = s.material == 4 && s.shape != 18
+    let wire = s.material == 4 && s.shape != 18 && s.shape != 19
     let stroke = 0.5*s.stroke*cam.scale
     let z_limit = if cam.inv == 0.0 { cam.distance*128.0 } else { std.f32.MAX }
     let e = edge(a,b,wire)
@@ -176,8 +176,8 @@ priv fn model(cam: View, s: Style, inst: [f32], i: u64, color: Color, mesh: [f32
     let origin = point(inst[i+3],inst[i+7],inst[i+11])
     let clip = near_clip(cam)
     let half_depth = 0.5*(x.z.abs()+y.z.abs()+z.z.abs())
-    // Letter blocks can extend beyond the unit cube in all three axes.
-    let bounded = s.shape != 23 && s.shape != 18
+    // Letter blocks and free-edge image pins can leave the unit cube.
+    let bounded = s.shape != 23 && s.shape != 18 && s.shape != 19
     if bounded && origin.z-half_depth > clip { return }
     let w = 1.0-(origin.z-half_depth)*cam.inv
     let half_width = 0.5*(x.x.abs()+y.x.abs()+z.x.abs())
