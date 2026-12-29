@@ -1,0 +1,105 @@
+namespace tessera.finish
+
+/// Effects on the resolved image, in the same units as a Tessera project.
+/// Density is output width divided by project width. A 24-bit background
+/// excludes that exact color from glow extraction. The default has no key.
+@derive(Copy)
+pub struct Options {
+    pub density: f32 = 1.0
+    pub bloom: f32 = 0.0
+    pub fringe: f32 = 0.0
+    pub grain: f32 = 0.0
+    pub vignette: f32 = 0.0
+    pub mirror: u32 = 0
+    pub background: u32 = 0x1000000
+}
+
+@derive(Copy)
+priv struct Film {
+    w: u64
+    h: u64
+    step: u64
+    cx: f32
+    cy: f32
+    inv_w: f32
+    inv_h: f32
+    small_w: u64
+    small_h: u64
+    snapshot: u64
+    lit: bool
+    split: f32
+    vignette: f32
+    grain: f32
+    seed: u32
+    mirror: u32
+}
+
+priv fn valid(w: u32, h: u32, channels: u32, fx: Options) -> bool {
+    w > 0 && h > 0 && w <= 8192 && h <= 8192 && w*h <= 33554432 &&
+    (channels == 3 || channels == 4) && fx.mirror <= 16 &&
+    fx.density > 0.0 && fx.density.is_finite() &&
+    fx.bloom >= 0.0 && fx.bloom <= 3.0 && fx.fringe >= 0.0 && fx.fringe <= 40.0 &&
+    fx.grain >= 0.0 && fx.grain <= 1.0 && fx.vignette >= 0.0 && fx.vignette <= 2.0
+}
+
+/// Required reusable workspace in bytes. Zero for grading and simple mirrors.
+/// Glow uses two quarter-resolution RGB images. Arbitrary coordinate changes
+/// also require a snapshot of the source frame. No per-frame heap allocation.
+pub fn required(w: u32, h: u32, channels: u32, fx: Options) -> u32 {
+    if !valid(w, h, channels, fx) { return 0 }
+    let bytes = 0u32
+    if fx.bloom > 0.0 { bytes = 6 * ((w+3)/4) * ((h+3)/4) }
+    if fx.fringe > 0.0 || fx.mirror > 2 { bytes += w*h*channels }
+    bytes
+}
+
+/// Finish an opaque RGB24 or straight-alpha RGBA8 frame in place, top row
+/// first. Use separate buffers. Bad inputs leave pixels and scratch untouched.
+pub fn apply(w: u32, h: u32, channels: u32, time: f64, fx: Options,
+             mut pixels: [u8], mut scratch: [u8]) -> bool {
+    if !valid(w,h,channels,fx) || !time.is_finite() { return false }
+    if pixels.len() < (w*h*channels).to_u64() || scratch.len() < required(w,h,channels,fx).to_u64() {
+        return false
+    }
+    let warp = fx.fringe > 0.0 || fx.mirror > 2
+    let halo = fx.bloom > 0.0
+    let grade = fx.vignette > 0.0 || fx.grain > 0.0
+    if !warp && !halo && !grade && fx.mirror == 0 { return true }
+    let small_w = ((w + 3) / 4).to_u64()
+    let small_h = ((h + 3) / 4).to_u64()
+    let density = fx.density.min(8192.0)
+    let tick = time / 65536.0
+    let f = Film {
+        w: w.to_u64(), h: h.to_u64(), step: channels.to_u64(),
+        cx: (w.to_f32()-1.0)*0.5, cy: (h.to_f32()-1.0)*0.5,
+        inv_w: 1.0/w.to_f32(), inv_h: 1.0/h.to_f32(), small_w, small_h,
+        snapshot: if halo { 6*small_w*small_h } else { 0 },
+        lit: halo, split: density*fx.fringe, vignette: fx.vignette,
+        grain: fx.grain*0.24, seed: ((tick-tick.floor())*4294967296.0).to_u32_sat(),
+        mirror: fx.mirror
+    }
+    if halo {
+        f.lit = glow(pixels, f, fx.bloom, fx.background, density, mut scratch)
+    }
+    if warp {
+        capture(pixels, f, mut scratch)
+        remap(scratch, f, mut pixels)
+    } else {
+        if fx.mirror != 0 { reflect(f, mut pixels) }
+        if f.lit || grade { develop(scratch, f, mut pixels) }
+    }
+    true
+}
+
+@export("tm_finish_bytes")
+pub fn required_api(w: u32, h: u32, channels: u32, bloom: f32, fringe: f32, mirror: u32) -> u32 {
+    required(w,h,channels,Options { bloom, fringe, mirror })
+}
+
+@export("tm_finish")
+pub fn apply_api(w: u32, h: u32, channels: u32, time: f64, density: f32, bloom: f32,
+                 fringe: f32, grain: f32, vignette: f32, mirror: u32, background: u32,
+                 mut pixels: [u8], mut scratch: [u8]) -> u32 {
+    let fx = Options { density, bloom, fringe, grain, vignette, mirror, background }
+    if apply(w,h,channels,time,fx,mut pixels,mut scratch) { 1 } else { 0 }
+}

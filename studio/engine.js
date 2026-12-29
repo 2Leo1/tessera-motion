@@ -22,9 +22,11 @@
           scratch=Math.max(scratch,assets.vertices(layer.asset)?.byteLength || 0);
         }
       }
-      if (motion.extra < pixels*8+scratch) motion.set(scene,pixels*8+scratch);
-      if (scene.mirror || scene.bloom || scene.fringe || scene.vignette || scene.grain ||
-          scene.transparent) warnings.add('gpuFX');
+      const finish=motion.e.tm_finish_bytes(w,h,4,scene.bloom,scene.fringe,scene.mirror);
+      // The completed depth buffer is available as post-processing scratch.
+      const total=pixels*4+Math.max(pixels*4+scratch,finish);
+      if (motion.extra < total) motion.set(scene,total);
+      if (scene.transparent) warnings.add('gpuAlpha');
       const b=motion.ptr, ptr=b+motion.scratch, buf=motion.e.memory.buffer;
       const bytes=new Uint8ClampedArray(buf,ptr,pixels*4);
       const bg=parseInt(scene.background.slice(1),16);
@@ -55,6 +57,8 @@
           throw new Error('Raster · '+s.layer.name);
         }
       },{trails});
+      if (!motion.e.tm_finish(w,h,4,time,w/scene.width,scene.bloom,scene.fringe,scene.grain,scene.vignette,scene.mirror,bg,
+          ptr,pixels*4,ptr+pixels*4,finish)) throw new Error('Post effects');
       this.ctx.putImageData(new ImageData(bytes,w,h),0,0);
       return {...stats,warnings:[...warnings]};
     }

@@ -1,0 +1,108 @@
+namespace tessera.finish
+
+// Threshold in straight sRGB, emit premultiplied light. Four by four blocks
+// match the four bilinear taps of the GPU downsample for dimensions divisible
+// by four. Partial edge blocks divide by their actual pixel count.
+priv fn extract(pixels: [u8], f: Film, bloom: f32, background: u32, mut buf: [u8]) -> bool {
+    let active = false
+    for y in 0..f.small_h {
+        let y0 = y*4
+        let y1 = std.num.min(y0+4, f.h)
+        for x in 0..f.small_w {
+            let x0 = x*4
+            let x1 = std.num.min(x0+4, f.w)
+            let red = 0.0f32
+            let green = 0.0f32
+            let blue = 0.0f32
+            for v in y0..y1 {
+                let k = (v*f.w+x0)*f.step
+                for _ in x0..x1 {
+                    let r = pixels[k].to_u32()
+                    let g = pixels[k+1].to_u32()
+                    let b = pixels[k+2].to_u32()
+                    let peak = std.num.max(r, std.num.max(g, b))
+                    if peak > 89 && ((r<<16) | (g<<8) | b) != background {
+                        let t = (peak.to_f32()-89.25) * (1.0/165.75)
+                        let gain = bloom * t*t*(3.0 - 2.0*t)
+                        if f.step == 4 { gain *= pixels[k+3].to_f32() * (1.0/255.0) }
+                        red += (r.to_f32()*gain).min(255.0)
+                        green += (g.to_f32()*gain).min(255.0)
+                        blue += (b.to_f32()*gain).min(255.0)
+                    }
+                    k += f.step
+                }
+            }
+            let scale = 1.0 / ((x1-x0)*(y1-y0)).to_f32()
+            let dst = 3*(y*f.small_w+x)
+            buf[dst] = rounded(red*scale)
+            buf[dst+1] = rounded(green*scale)
+            buf[dst+2] = rounded(blue*scale)
+            if red + green + blue > 0.0 { active = true }
+        }
+    }
+    active
+}
+
+@derive(Copy)
+priv struct Kernel {
+    a: u64
+    b: u64
+    wa: u32
+    wb: u32
+    wc: u32
+    wd: u32
+    center: u32
+}
+
+// Expand two pairs of bilinear taps into integer weights with exactly unit
+// gain. Equal-color surfaces stay equal after either pass, including the rim.
+priv fn kernel(density: f32) -> Kernel {
+    let r = (1.6*density).max(0.65)
+    let x = 1.3846154*r
+    let y = 3.2307692*r
+    let a = x.floor()
+    let b = y.floor()
+    let wb = ((x-a)*1295.0+0.5).to_u32()
+    let wd = ((y-b)*288.0+0.5).to_u32()
+    Kernel { a: a.to_u64(), b: b.to_u64(),
+        wa: 1295-wb, wb, wc: 288-wd, wd, center: 930 }
+}
+
+// Each row writes a transposed column. Running this same pass twice gives a
+// separable 2D filter and returns the image to its original orientation.
+priv fn blur(w: u64, h: u64, from: u64, to: u64, k: Kernel, mut buf: [u8]) {
+    for y in 0..h {
+        for x in 0..w {
+            let lo = x
+            let hi = w-x-1
+            let center = from + 3*(y*w+x)
+            let al = center-3*std.num.min(k.a, lo)
+            let ar = center+3*std.num.min(k.a, hi)
+            let bl = center-3*std.num.min(k.a+1, lo)
+            let br = center+3*std.num.min(k.a+1, hi)
+            let cl = center-3*std.num.min(k.b, lo)
+            let cr = center+3*std.num.min(k.b, hi)
+            let dl = center-3*std.num.min(k.b+1, lo)
+            let dr = center+3*std.num.min(k.b+1, hi)
+            let dst = to + 3*(x*h+y)
+            for i in 0..3u64 {
+                let sum = k.center*buf[center+i].to_u32() +
+                    k.wa*(buf[al+i].to_u32() + buf[ar+i].to_u32()) +
+                    k.wb*(buf[bl+i].to_u32() + buf[br+i].to_u32()) +
+                    k.wc*(buf[cl+i].to_u32() + buf[cr+i].to_u32()) +
+                    k.wd*(buf[dl+i].to_u32() + buf[dr+i].to_u32())
+                buf[dst+i] = ((sum+2048)>>12).to_u8()
+            }
+        }
+    }
+}
+
+priv fn glow(pixels: [u8], f: Film, bloom: f32, background: u32,
+             density: f32, mut buf: [u8]) -> bool {
+    if !extract(pixels, f, bloom, background, mut buf) { return false }
+    let bytes = 3*f.small_w*f.small_h
+    let k = kernel(density)
+    blur(f.small_w, f.small_h, 0, bytes, k, mut buf)
+    blur(f.small_h, f.small_w, bytes, 0, k, mut buf)
+    true
+}

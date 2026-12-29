@@ -71,6 +71,8 @@ pub struct Renderer {
     image: tessera.raster.Image
     batch: Batch
     resolved: Vec<u8>
+    grading: tessera.finish.Options
+    scratch: Vec<u8>
 }
 
 pub fn Renderer.width(r: Renderer) -> u32 { r.width }
@@ -208,6 +210,11 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     }
     let (width, height) = dimensions(project, options)?
     let background = tessera.rgb(project.background) ?? 0
+    let grading = tessera.finish.Options {
+        density: width.to_f32()/project.width.to_f32(), background,
+        bloom: project.bloom, grain: project.grain, fringe: project.fringe,
+        vignette: project.vignette, mirror: project.mirror,
+    }
     let size = project.layers.len()
     let models = load_models(project.assets)?
     let parents = parents_of(project.layers)
@@ -217,7 +224,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let i: u64 = 0
     for layer in move project.layers {
         if layer.enabled && layer.shape != "camera" {
-            if tessera.shapes_id(layer.shape) >= 18 && layer.shape != "mesh" {
+            if needs_studio(layer.shape) {
                 fail Invalid {
                     message: "layers[$i] uses ${layer.shape}. Render it in Tessera Studio",
                     unsupported: true,
@@ -259,7 +266,8 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         Vec.filled<u8>(3 * width.to_u64() * height.to_u64(), 0)
     }
     Renderer {
-        options, width, height,
+        options, width, height, grading,
+        scratch: Vec.filled<u8>(tessera.finish.required(width,height,3,grading).to_u64(),0),
         scene: Scene {
             background, fps: project.fps, duration: project.duration, bpm: project.bpm,
             analyzer: move project.analyzer, cues: move project.cues, plans: move plans, models: move models,
@@ -390,8 +398,11 @@ pub fn draw(mut r: Renderer, time: f64) -> bool {
     for plan in r.scene.plans {
         if !composite(r.scene, plan, time, r.options.detail, mut r.batch, mut r.image) { return false }
     }
-    if r.options.samples == 1 { return true }
-    tessera.raster.resolve(r.image, r.options.samples, mut r.resolved)
+    if r.options.samples == 1 {
+        return tessera.finish.apply(r.width, r.height, 3, time, r.grading, mut r.image.pixels, mut r.scratch)
+    }
+    if !tessera.raster.resolve(r.image, r.options.samples, mut r.resolved) { return false }
+    tessera.finish.apply(r.width, r.height, 3, time, r.grading, mut r.resolved, mut r.scratch)
 }
 
 /// The most recent frame as top-down packed RGB24. Valid until the next draw.

@@ -40,14 +40,20 @@ priv fn check_destination(input: str, output: str, force: bool) needs { std.sys.
 }
 
 priv fn warn(project: tessera.Project) needs { std.sys.Stdio } {
-    let effects = project.bloom > 0.0 || project.fringe > 0.0 || project.grain > 0.0 ||
-                  project.vignette > 0.0 || project.mirror > 0
     for layer in project.layers {
-        if layer.enabled && layer.glow > 0.0 { effects = true }
+        if !layer.enabled { continue }
+        let glow = layer.glow > 0.0
+        for key in layer.keys { if key.field == "glow" { glow = true } }
+        for link in layer.bindings { if link.field == "glow" { glow = true } }
+        if glow {
+            std.sys.Stdio.eprintln("CPU bloom uses frame brightness. Per-layer glow needs Studio with WebGL 2.")
+            return
+        }
     }
-    if effects {
-        std.sys.Stdio.eprintln("Note: GPU post effects are omitted in the CPU renderer. Export in Studio for the full look.")
-    }
+}
+
+priv fn needs_studio(shape: str) -> bool {
+    shape == "text" || shape == "image" || shape == "shader"
 }
 
 priv fn inspect(project: tessera.Project) needs { std.sys.Stdio } fails { Invalid, std.sys.IoError } {
@@ -60,7 +66,7 @@ priv fn inspect(project: tessera.Project) needs { std.sys.Stdio } fails { Invali
     warn(project)
     if project.transparent { std.sys.Stdio.eprintln("Studio required for transparent output.") }
     for i in 0..count {
-        if project.layers[i].enabled && project.layers[i].shape != "mesh" && tessera.shapes_id(project.layers[i].shape) >= 18 {
+        if project.layers[i].enabled && needs_studio(project.layers[i].shape) {
             std.sys.Stdio.eprintln("Studio required for layers[$i] (${project.layers[i].shape}).")
         }
     }

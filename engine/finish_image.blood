@@ -1,0 +1,233 @@
+namespace tessera.finish
+
+@derive(Copy)
+priv struct Pixel {
+    r: f32
+    g: f32
+    b: f32
+    a: f32
+}
+
+@inline(always)
+priv fn rounded(value: f32) -> u8 {
+    (value + 0.5).clamp(0.0, 255.0).to_u32().to_u8()
+}
+
+@inline(always)
+priv fn coverage(src: [u8], i: u64, step: u64) -> f32 {
+    if step == 4 { src[i+3].to_f32() } else { 255.0 }
+}
+
+@derive(Copy)
+priv struct Tap {
+    x0: u64
+    x1: u64
+    row: u64
+    u: f32
+    v: f32
+}
+
+// Bilinear sampling uses pixel-center coordinates. At either border clamp
+// both taps to the edge, including on one-pixel-wide or one-pixel-high inputs.
+@inline(always)
+priv fn sample_at(w: u64, h: u64, step: u64, base: u64, x: f32, y: f32) -> Tap {
+    let px = x.clamp(0.0, (w-1).to_f32())
+    let py = y.clamp(0.0, (h-1).to_f32())
+    let ix = px.to_u32().to_u64()
+    let iy = py.to_u32().to_u64()
+    let x0 = base + (iy*w + ix)*step
+    Tap { x0, x1: if ix+1 < w { x0+step } else { x0 },
+        row: if iy+1 < h { w*step } else { 0 },
+        u: px-ix.to_f32(), v: py-iy.to_f32() }
+}
+
+@inline(always)
+priv fn channel(src: [u8], p: Tap, c: u64) -> f32 {
+    let x = p.x0+c
+    let y = p.x1+c
+    let a = src[x].to_f32()
+    let b = src[x+p.row].to_f32()
+    let top = a + (src[y].to_f32()-a)*p.u
+    let bottom = b + (src[y+p.row].to_f32()-b)*p.u
+    top + (bottom-top)*p.v
+}
+
+@inline(always)
+priv fn radiance(mut c: Pixel, src: [u8], f: Film, sx: f32, sy: f32) {
+    let q = sample_at(f.small_w, f.small_h, 3, 0, sx*0.25-0.375, sy*0.25-0.375)
+    c.r += channel(src,q,0)*(1.0-c.r*(0.55/255.0))
+    c.g += channel(src,q,1)*(1.0-c.g*(0.55/255.0))
+    c.b += channel(src,q,2)*(1.0-c.b*(0.55/255.0))
+    c.a = c.a.max(c.r.max(c.g.max(c.b))).min(255.0)
+}
+
+@inline(always)
+priv fn falloff(radius2: f32, vignette: f32) -> f32 {
+    let v = ((radius2-0.04)*(1.0/0.51)).clamp(0.0,1.0)
+    (1.0-vignette*v*v*(3.0-2.0*v)).max(0.0)
+}
+
+@inline(always)
+priv fn store(c: Pixel, factor: f32, grain: f32, seed: u32, at: u64, step: u64, mut dst: [u8]) {
+    let i = at*step
+    let scale = factor
+    if step == 4 {
+        dst[i+3] = rounded(c.a)
+        if c.a < 255.0 {
+            if c.a < 0.5 {
+                dst[i] = 0
+                dst[i+1] = 0
+                dst[i+2] = 0
+                return
+            }
+            scale *= 255.0 / c.a
+        }
+    }
+    let noise = if grain > 0.0 {
+        (tessera.layout.random(at.to_u32(), seed)-0.5) * (255.0*grain)
+    } else { 0.0 }
+    dst[i] = rounded(c.r*scale + noise)
+    dst[i+1] = rounded(c.g*scale + noise)
+    dst[i+2] = rounded(c.b*scale + noise)
+}
+
+// With no off-axis lookups these two cases need no frame-sized scratch.
+priv fn reflect(f: Film, mut pixels: [u8]) {
+    if f.mirror == 1 {
+        for y in 0..f.h {
+            for x in 0..(f.w/2) {
+                let src = (y*f.w+x)*f.step
+                let dst = (y*f.w+f.w-1-x)*f.step
+                for c in 0..f.step { pixels[dst+c] = pixels[src+c] }
+            }
+        }
+    } else {
+        let span = f.w*f.step
+        for y in 0..(f.h/2) {
+            let from = span*y
+            let to = span*(f.h-1-y)
+            for x in 0..span { pixels[to+x] = pixels[from+x] }
+        }
+    }
+}
+
+priv fn develop(buf: [u8], f: Film, mut pixels: [u8]) {
+    for y in 0..f.h {
+        let dy = y.to_f32()-f.cy
+        let v = dy*f.inv_h
+        let sy = if f.mirror == 2 { f.cy-dy.abs() } else { y.to_f32() }
+        for x in 0..f.w {
+            let at = y*f.w+x
+            let i = at*f.step
+            let dx = x.to_f32()-f.cx
+            let u = dx*f.inv_w
+            let alpha = coverage(pixels, i, f.step)
+            let k = alpha * (1.0/255.0)
+            let c = Pixel { r: pixels[i].to_f32()*k, g: pixels[i+1].to_f32()*k,
+                            b: pixels[i+2].to_f32()*k, a: alpha }
+            if f.lit {
+                let sx = if f.mirror == 1 { f.cx-dx.abs() } else { x.to_f32() }
+                radiance(mut c, buf, f, sx, sy)
+            }
+            let mask = falloff(u*u+v*v, f.vignette)
+            store(c, mask, f.grain, f.seed, at, f.step, mut pixels)
+        }
+    }
+}
+
+// Capture premultiplied colors so hidden RGB under transparent pixels cannot
+// bleed across a sampled edge. Straight colors are restored in store().
+priv fn capture(pixels: [u8], f: Film, mut buf: [u8]) {
+    if f.step == 3 {
+        for i in 0..(f.w*f.h*3) { buf[f.snapshot+i] = pixels[i] }
+        return
+    }
+    for i in 0..(f.w*f.h) {
+        let src = i*4
+        let dst = f.snapshot+src
+        let alpha = pixels[src+3]
+        if alpha == 255 {
+            buf[dst] = pixels[src]
+            buf[dst+1] = pixels[src+1]
+            buf[dst+2] = pixels[src+2]
+        } else {
+            for c in 0..3u64 {
+                buf[dst+c] = ((pixels[src+c].to_u32()*alpha.to_u32()+127)/255).to_u8()
+            }
+        }
+        buf[dst+3] = alpha
+    }
+}
+
+@inline(always)
+priv fn image_tap(f: Film, sx: f32, sy: f32) -> Tap {
+    sample_at(f.w, f.h, f.step, f.snapshot, sx, sy)
+}
+
+@inline(always)
+priv fn dispersed(src: [u8], f: Film, sx: f32, sy: f32, dx: f32, dy: f32) -> Pixel {
+    let p = image_tap(f, sx, sy)
+    let g = channel(src,p,1)
+    let a = if f.step == 4 { channel(src,p,3) } else { 255.0 }
+    if f.split == 0.0 {
+        return Pixel { r: channel(src,p,0), g, b: channel(src,p,2), a }
+    }
+    let red = image_tap(f, sx+dx, sy+dy)
+    let blue = image_tap(f, sx-dx, sy-dy)
+    if f.step == 4 {
+        a = a.max(channel(src,red,3).max(channel(src,blue,3)))
+    }
+    Pixel { r: channel(src,red,0), g, b: channel(src,blue,2), a }
+}
+
+priv fn span(src: [u8], f: Film, y: u64, first: u64, end: u64,
+             sine: f32, cosine: f32, mut pixels: [u8]) {
+    let dy = y.to_f32()-f.cy
+    let v = dy*f.inv_h
+    for x in first..end {
+        let dx = x.to_f32()-f.cx
+        let u = dx*f.inv_w
+        let sx = x.to_f32()
+        let sy = y.to_f32()
+        if f.mirror > 2 {
+            sx = f.cx + cosine*dx + sine*dy.abs()
+            sy = f.cy - (cosine*dy.abs() - sine*dx).abs()
+        } else if f.mirror == 1 {
+            sx = f.cx-dx.abs()
+        } else if f.mirror == 2 {
+            sy = f.cy-dy.abs()
+        }
+        let r2 = u*u + v*v
+        let shift = f.split * (1.0+3.0*r2)
+        let c = dispersed(src, f, sx, sy, u*shift, v*shift)
+        if f.lit { radiance(mut c, src, f, sx, sy) }
+        store(c, falloff(r2,f.vignette), f.grain, f.seed, y*f.w+x, f.step, mut pixels)
+    }
+}
+
+// The shader folds polar angles back into a single sector. On each scanline
+// the active sector decreases monotonically from left to right. Split the row
+// at its boundaries and rotate the span, avoiding per-pixel atan2/sin/cos.
+priv fn remap(src: [u8], f: Film, mut pixels: [u8]) {
+    if f.mirror <= 2 {
+        for y in 0..f.h { span(src, f, y, 0, f.w, 0.0, 1.0, mut pixels) }
+        return
+    }
+    let wedge = std.f32.TAU / f.mirror.to_f32()
+    for y in 0..f.h {
+        let dy = (y.to_f32()-f.cy).abs()
+        let first = 0u64
+        let n = f.mirror/2
+        while n > 0 {
+            let (sin_b, cos_b) = ((n.to_f32()-0.5)*wedge).sin_cos()
+            let cut = (f.cx + dy*(cos_b/sin_b)).ceil().clamp(0.0,f.w.to_f32()).to_u64()
+            if cut > first {
+                let (s, c) = (n.to_f32()*wedge).sin_cos()
+                span(src, f, y, first, cut, s, c, mut pixels)
+                first = cut
+            }
+            n -= 1
+        }
+        if first < f.w { span(src, f, y, first, f.w, 0.0, 1.0, mut pixels) }
+    }
+}

@@ -96,4 +96,4 @@ renderer.save_png("start.png", 0.0)?
 
 Both save methods and `save_png` atomically replace files in an existing directory. Invalid scenes and invalid frame times leave earlier output in place. To load an existing file use `let film = tessera.native.open_project("input.tessera")?`. Check `tessera.validate(film)` for an empty success string or a specific field error.
 
-Use Studio for text, images, shader layers, transparent exports and GPU post effects. The native renderer rejects enabled text, image and shader layers and transparent output. It skips GPU post effects. For a movie or image sequence see [export options](export-api.md).
+Use Studio for text, images, shader layers, transparent exports and per-layer glow. The native renderer rejects enabled text, image and shader layers and transparent output. Bloom, chromatic fringe, film grain, vignette and mirrors also work on the CPU. For a movie or image sequence see [export options](export-api.md).
