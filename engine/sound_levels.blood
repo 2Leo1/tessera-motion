@@ -1,0 +1,137 @@
+namespace tessera.sound
+
+// RMS in a centered 16.7 ms window. Adjacent animation frames touch without
+// a gap. Fold the final half window into the last frame for very short clips.
+priv fn levels(bins: [f32], channels: u32, mut analyzer: [f32], mut hist: [f32]) -> f32 {
+    let count = bins.len()/6
+    let frames = analyzer.len()/4
+    let peak: f32 = 0.0
+    for i in 0..frames {
+        let start = if i==0 { 0u64 } else { i*4-2 }
+        let end = if i+1==frames { count } else { i*4+2 }
+        let inv = 1.0 / ((end-start).to_f32()*channels.to_f32())
+        for channel in 0..4u64 {
+            let sum: f32 = 0.0
+            for j in start..end { sum += bins[j*6+channel] }
+            analyzer[i*4+channel] = (sum*inv).sqrt()
+        }
+        peak = peak.max(analyzer[i*4+3])
+    }
+    // A single clipped sample should not flatten a whole animation.
+    // Use the 98th percentile of active frames, capped at 5x peak gain.
+    if peak < 0.00001 { return 0.0 }
+    for i in 0..256u64 { hist[i] = 0.0 }
+    let live: f32 = 0.0
+    for i in 0..frames {
+        let v = analyzer[i*4+3]/peak
+        if v>0.001 {
+            hist[(255.0*v).to_u32_sat().to_u64()] += 1.0
+            live += 1.0
+        }
+    }
+    let target = live*0.98
+    let seen: f32 = 0.0
+    for i in 0..256u64 {
+        seen += hist[i]
+        if seen >= target { return ((i+1).to_f32()/256.0).max(0.2)*peak }
+    }
+    peak
+}
+
+priv fn smooth(mut analyzer: [f32], reference: f32) {
+    for k in 0..4u64 {
+        let tail: f32 = match k {
+            0 => 0.84,
+            1 => 0.78,
+            2 => 0.71,
+            _ => 0.80,
+        }
+        let gain: f32 = if k == 0 { 1.1 } else { 1.0 }
+        let value: f32 = 0.0
+        for i in 0..analyzer.len()/4 {
+            let idx = i*4+k
+            let energy = (analyzer[idx]*gain/reference).clamp(0.0,1.0)
+            let attack = 0.55*energy+0.45*energy.sqrt()
+            value = (tail*value).max(attack)
+            analyzer[idx] = if value<0.0001 { 0.0 } else { value }
+        }
+    }
+}
+
+// Positive changes from an adaptive per-band background. A cymbal can
+// register over a sustained low sound. Preserve each cell's sample offset.
+priv fn novelty(mut bins: [f32], channels: u32, reference: f32, sensitivity: f32, mut work: [f32]) {
+    let threshold = 1.80-0.90*sensitivity
+    let rejection = 5.65-4.25*sensitivity
+    let gain = 1.0 / (reference*channels.to_f32().sqrt())
+    for k in 0..8u64 { work[k] = 0.0 }
+    let crest: f32 = 0.0
+    for i in 0..bins.len()/6 {
+        let at = i*6
+        let strength: f32 = 0.0
+        for k in 0..4u64 {
+            let amplitude = bins[at+k].sqrt()*gain
+            let floor = (work[k]*threshold).max(work[k]+rejection*work[k+4])
+            let delta = (amplitude-floor).max(0.0)
+            work[k+4] += ((amplitude-work[k]).abs()-work[k+4])*0.03125
+            strength += delta * (if k==3 { 0.4f32 } else { 0.2f32 })
+            work[k] += (amplitude-work[k])*0.0625
+        }
+        // A brief impulse may stand clear of the waveform even if it
+        // changes little of the cell's mean energy, especially at high rates.
+        let spike = (bins[at+4]-crest*(1.95-0.50*sensitivity))*0.25/reference
+        crest = bins[at+4].max(crest*0.98)
+        bins[at+4] = strength.max(spike)
+    }
+}
+
+priv fn events(rate: f64, bins: [f32], sensitivity: f32, mut cues: [f64]) -> u32 {
+    let count = bins.len()/6
+    let gate = 0.17-0.14*sensitivity
+    let gap = (55.0-36.0*sensitivity).round().to_u32_sat().to_u64()
+    let last: u64 = 0
+    let n: u64 = 0
+    for i in 0..count {
+        let strength = bins[i*6+4]
+        if strength<gate { continue }
+        if i>0 && bins[(i-1)*6+4] >= strength { continue }
+        if i+1<count && bins[(i+1)*6+4] > strength { continue }
+        let pos = boundary(i,rate).to_f64()+bins[i*6+5].to_f64()
+        if n>0 && i-last<gap {
+            if bins[last*6+4]*1.12 >= strength { continue }
+            n -= 1
+        }
+        cues[n] = pos/rate
+        last = i
+        n += 1
+    }
+    n.to_u32()
+}
+
+/// Convert accumulated energies into interleaved 60 Hz low/mid/high/level and
+/// ordered sample-accurate peak times. Bins are consumed as scratch space.
+/// Invalid dimensions return 0xffffffff, leaving output arrays untouched.
+pub fn finish(rate: f64, samples: u32, channels: u32, sensitivity: f32, mut bins: [f32],
+              mut analyzer: [f32], mut cues: [f64], mut scratch: [f32]) -> u32 {
+    if !valid_rate(rate) || samples==0 || samples.to_f64()>rate*3600.0 { return std.u32.MAX }
+    if channels==0 || channels>32 || !sensitivity.is_finite() { return std.u32.MAX }
+    let cells = (samples.to_f64()*240.0/rate).ceil().to_u32_sat().to_u64()
+    if bins.len()!=cells*6 || analyzer.len()!=((cells+3)/4)*4 || cues.len()<cells/16+1 || scratch.len()<256 {
+        return std.u32.MAX
+    }
+    let reference = levels(bins,channels,mut analyzer,mut scratch)
+    if reference == 0.0 {
+        for v in mut analyzer { v = 0.0 }
+        return 0
+    }
+    let amount = sensitivity.clamp(0.0,1.0)
+    smooth(mut analyzer,reference)
+    novelty(mut bins,channels,reference,amount,mut scratch)
+    events(rate,bins,amount,mut cues)
+}
+
+@export("tm_sound_finish")
+pub fn finish_api(rate: f64, samples: u32, channels: u32, sensitivity: f32, mut bins: [f32],
+                  mut analyzer: [f32], mut cues: [f64], mut scratch: [f32]) -> u32 {
+    finish(rate,samples,channels,sensitivity,mut bins,mut analyzer,mut cues,mut scratch)
+}

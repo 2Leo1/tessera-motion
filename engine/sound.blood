@@ -1,0 +1,108 @@
+namespace tessera.sound
+
+// Each analysis cell owns the half-open interval [i/240, (i+1)/240).
+// Use absolute sample positions even when a cell contains a fractional
+// number of samples (e.g. at 44.1 kHz).
+priv fn boundary(i: u64, rate: f64) -> u64 {
+    (i.to_f64()*rate/240.0).ceil().to_u32_sat().to_u64()
+}
+
+priv fn valid_rate(rate: f64) -> bool {
+    rate >= 3000.0 && rate <= 384000.0 && rate.is_finite()
+}
+
+@derive(Copy)
+priv struct Filter {
+    a: f32
+    b: f32
+    c: f32
+}
+
+// Trapezoidal state-variable low- and high-pass sections, Q = 1/sqrt(2).
+priv fn cutoff(hz: f32, rate: f32) -> Filter {
+    let g = (std.f32.PI*hz/rate).tan()
+    let a = 1.0 / (1.0 + g*(g+1.41421356))
+    Filter { a, b:a*g, c:a*g*g }
+}
+
+@inline
+priv fn clean(x: f32) -> f32 {
+    if x.abs() < 1.0e-18 { 0.0 } else { x }
+}
+
+/// Feed one channel's PCM into a run of 240 Hz cells. State holds four
+/// integrator values per channel. Sum energies, not waveforms, so equal
+/// out-of-phase channels produce a valid level. Initialize both slices to zero.
+/// Six floats per cell: low, middle, high, full energy, peak, peak offset.
+pub fn energy(rate: f64, first: u32, pcm: [f32], mut state: [f32], mut bins: [f32]) -> u32 {
+    if !valid_rate(rate) || state.len()<4 || bins.len()%6 != 0 { return 0 }
+    let count = bins.len()/6
+    let start = first.to_u64()
+    if count == 0 || count+start>864000 || pcm.is_empty() { return 0 }
+    let offset = boundary(start,rate)
+    if pcm.len() > boundary(start+count,rate)-offset ||
+       pcm.len() <= boundary(start+count-1,rate)-offset { return 0 }
+    let a = cutoff(180.0,rate.to_f32())
+    let b = cutoff((0.42*rate.to_f32()).min(2400.0),rate.to_f32())
+    let p = state[0]
+    let q = state[1]
+    let r = state[2]
+    let s = state[3]
+    let begin: u64 = 0
+    for i in 0..count {
+        let end = std.num.min(pcm.len(),boundary(start+i+1,rate)-offset)
+        let at = i*6
+        let peak = bins[at+4]
+        let index = bins[at+5]
+        let bass: f32 = 0.0
+        let body: f32 = 0.0
+        let air: f32 = 0.0
+        let whole: f32 = 0.0
+        for n in begin..end {
+            let raw = pcm[n]
+            let x = if raw.is_finite() { raw.clamp(-16.0,16.0) } else { 0.0f32 }
+            let v = x-q
+            let band1 = a.a*p+a.b*v
+            let low = q+a.b*p+a.c*v
+            p = 2.0*band1-p
+            q = 2.0*low-q
+            let top = x-low-1.41421356*band1
+            let w = top-s
+            let band2 = b.a*r+b.b*w
+            let mid = s+b.b*r+b.c*w
+            r = 2.0*band2-r
+            s = 2.0*mid-s
+            let high = top-mid-1.41421356*band2
+            bass += low*low
+            body += mid*mid
+            air += high*high
+            whole += x*x
+            if x.abs()>peak {
+                peak = x.abs()
+                index = (n-begin).to_f32()
+            }
+        }
+        let inv = 1.0/(end-begin).to_f32()
+        bins[at] += bass*inv
+        bins[at+1] += body*inv
+        bins[at+2] += air*inv
+        bins[at+3] += whole*inv
+        bins[at+4] = peak
+        bins[at+5] = index
+        p = clean(p)
+        q = clean(q)
+        r = clean(r)
+        s = clean(s)
+        begin = end
+    }
+    state[0] = p
+    state[1] = q
+    state[2] = r
+    state[3] = s
+    count.to_u32()
+}
+
+@export("tm_sound_energy")
+pub fn energy_api(rate: f64, first: u32, pcm: [f32], mut state: [f32], mut bins: [f32]) -> u32 {
+    energy(rate,first,pcm,mut state,mut bins)
+}

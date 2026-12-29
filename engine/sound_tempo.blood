@@ -1,0 +1,66 @@
+namespace tessera.sound
+
+// A short grid of interval votes is bounded regardless of song duration. A
+// simultaneous 1-, 2- and 3-beat match beats a chance pair of nearby peaks.
+priv fn vote(dt: f64, mut votes: [f32]) {
+    if dt < 0.28 || dt > 4.0 { return }
+    for i in 1..=8u32 {
+        let beats = i.to_f32()
+        let bpm = 60.0*beats/dt.to_f32()
+        if bpm > 211.0 { break }
+        if bpm < 49.0 { continue }
+        let spread = 1.15+0.026*bpm/beats
+        let strength = 1.0/beats.sqrt()
+        let lo = std.num.max(50u32,(bpm-spread).to_u32_sat())
+        let hi = std.num.min(210u32,(bpm+spread).to_u32_sat())
+        for k in lo..=hi {
+            let d = (bpm-k.to_f32())/spread
+            votes[k.to_u64()] += strength*(1.0-d*d).max(0.0)
+        }
+    }
+}
+
+/// Estimate a steady pulse in 50..210 BPM. Accept missing beats and occasional
+/// subdivisions. Return zero rather than imposing a tempo on weak evidence.
+pub fn tempo(cues: [f64], mut votes: [f32]) -> f32 {
+    if cues.len()<4 || votes.len()<211 { return 0.0 }
+    for i in 0..211u64 { votes[i] = 0.0 }
+    for i in 0..cues.len() {
+        let t = cues[i]
+        if !t.is_finite() || t < 0.0 || (i>0 && t<=cues[i-1]) { return 0.0 }
+        let bound = if i>=10 { i-10 } else { 0u64 }
+        for j in bound..i { vote(t-cues[j],mut votes) }
+    }
+    let peak: u64 = 50
+    for i in 51..=210u64 {
+        if votes[i]>votes[peak] { peak = i }
+    }
+    if votes[peak]<2.0 { return 0.0 }
+    let period = 60.0/peak.to_f64()
+    let threshold = (0.07*period).clamp(0.018,0.038)
+    let steady: u64 = 0
+    let ratio: f64 = 0.0
+    let mass: f64 = 0.0
+    for i in 1..cues.len() {
+        let step = cues[i]-cues[i-1]
+        let n = if step<0.7*period { 0.5f64 } else { (step/period).round() }
+        if n<=8.0 && (step-n*period).abs()<=threshold { steady += 1 }
+        // Refine from longer intervals to reduce sensitivity to timestamp jitter.
+        let bound = if i>=10 { i-10 } else { 0u64 }
+        for j in bound..i {
+            let dt = cues[i]-cues[j]
+            let k = (dt/period).round()
+            if k>=1.0 && k<=8.0 && (dt-k*period).abs()<=threshold {
+                ratio += k*k
+                mass += k*dt
+            }
+        }
+    }
+    if mass<=0.0 || steady*100 < (cues.len()-1)*54 { return 0.0 }
+    ((6000.0*ratio/mass).round()/100.0).clamp(50.0,210.0).to_f32()
+}
+
+@export("tm_sound_tempo")
+pub fn tempo_api(cues: [f64], mut votes: [f32]) -> f32 {
+    tempo(cues,mut votes)
+}
