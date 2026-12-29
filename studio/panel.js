@@ -26,7 +26,11 @@ function choices(group,value,array=C[group]) {
 function field(name,title=name,glyph='') {
   const l=selected(),g=C.selectors[name];
   let values=C[g];
-  if (name==='shape') values=values.filter(v=>!['image','mesh','solid','sketch','camera'].includes(v)||v===l.shape);
+  if (name==='shape'){
+    const asset=l.asset&&scene.assets.find(a=>a.id===l.asset)?.kind;
+    const available={image:asset==='image',mesh:asset==='obj',solid:!!l.contours.length,sketch:!!l.cels.length,camera:false};
+    values=values.filter(v=>v===l.shape||!Object.hasOwn(available,v)||available[v]);
+  }
   const none=name==='target' && l.morph==='manual' && !l.mix && (l.target===l.layout || !manualMorph.has(l.id)) && !l.keys.some(k=>k.field==='mix');
   const ops=(name==='target'?option('',tr('none'),none):'')+choices(g,none?'':l[name],values);
   return row(title,dropdown('data-pick="'+name+'"',ops,tr(title),glyph),'',name);
@@ -214,7 +218,7 @@ function inspect() {
   ]:[
     group('geometry',geometry+(exportableMesh(l)&&!['tube','lathe','solid'].includes(l.shape)?command('exportMesh','download'):'')+sharedControls(l)),
     l.shape==='sketch'?group('inkTitle',command('editInk','nib',tr('editInk')+' · '+l.cels.length)+
-      (l.cels.length>1?slider('pose'):'')+sliders('nib','pointed','growth')):'',
+      (l.cels.length>1?slider('pose')+(l.loop_cels?'<div id="cel-counter"></div>':''):'')+sliders('nib','pointed','growth')):'',
     ['lathe','tube','solid'].includes(l.shape)?group('drawing3d',command('editDrawing','pen')+
       (l.shape==='tube'?slider('pipe')+(l.profile.length>=9?row('profile_closed','<input type="checkbox" aria-label="'+
         tr('profile_closed')+'" data-meta="profile_closed" '+(l.profile_closed?'checked':'')+'>'):''):'')+
@@ -292,6 +296,13 @@ function updateControls() {
       const step=C.controls[name][3],ticks=(value-(+bar.min))/step;
       bar.step=Math.abs(ticks-Math.round(ticks))<1e-6 ? String(step) : 'any';
       bar.value=String(value);
+    }
+    if(name==='pose'&&l.loop_cels){
+      const counter=el('cel-counter');
+      const p=Math.max(0,(l.hold_cels?Math.floor(value+.000004):Math.round(value))-1);
+      const n=l.cels.length;
+      const label=tr('pose')+' '+(p%n+1)+' / '+n+' · '+L('Cycle ','Круг ')+(Math.floor(p/n)+1);
+      if(counter&&counter.textContent!==label)counter.textContent=label;
     }
     progress(bar,value);
     if (document.activeElement!==input) input.value=String(value);

@@ -1,0 +1,54 @@
+namespace tessera.pen
+
+// Sample the frozen stage in the local coordinates of a sheet of ink.
+// The first two columns of the instance matrix span its plane. Use the same
+// pinhole as the rasterizer, including tilt and perspective foreshortening.
+// The snapshot never enters the project or the exported movie.
+pub fn reference(source: [u8], width: u32, height: u32, canvas_x: u32, canvas_y: u32,
+                 ortho: u32, frame: [f32], side: u32, span: f32, mut dst: [u8]) -> u32 {
+    if side==0 || side>2048 || width==0 || height==0 || width>8192 || height>8192 ||
+       canvas_x==0 || canvas_y==0 || canvas_x>8192 || canvas_y>8192 || ortho>1 ||
+       !span.is_finite() || span<=0.01 || span>1.0 || frame.len()<12 { return 0 }
+    let w=width.to_u64()
+    let h=height.to_u64()
+    let n=side.to_u64()
+    if source.len()!=4*w*h || dst.len()!=4*n*n { return 0 }
+    for i in 0..12u64 { if !frame[i].is_finite() { return 0 } }
+    let inv=if ortho==1 { 0.0f32 } else { 1.0/(1.6*std.num.max(canvas_x,canvas_y).to_f32()) }
+    let unit=1.0/(side.to_f32()*span)
+    let half=0.5*side.to_f32()-0.5
+    let xnorm=1.0/canvas_x.to_f32()
+    let ynorm=1.0/canvas_y.to_f32()
+    let pixels=0u32
+    for row in 0..n {
+        let v=(row.to_f32()-half)*unit
+        let cx=frame[1]*v+frame[3]
+        let cy=frame[5]*v+frame[7]
+        let cz=frame[9]*v+frame[11]
+        for col in 0..n {
+            let at=4*(row*n+col)
+            let u=(col.to_f32()-half)*unit
+            let den=1.0-(frame[8]*u+cz)*inv
+            if den>0.001 {
+                let x=(frame[0]*u+cx)*xnorm/den+0.5
+                let y=(frame[4]*u+cy)*ynorm/den+0.5
+                if x>=0.0 && x<1.0 && y>=0.0 && y<1.0 {
+                    let ix=std.num.min((x*width.to_f32()).to_u32_sat().to_u64(),w-1)
+                    let iy=std.num.min((y*height.to_f32()).to_u32_sat().to_u64(),h-1)
+                    let a=4*(iy*w+ix)
+                    for k in 0..4u64 { dst[at+k]=source[a+k] }
+                    pixels+=1
+                    continue
+                }
+            }
+            for k in 0..4u64 { dst[at+k]=0 }
+        }
+    }
+    pixels
+}
+
+@export("tm_pen_reference")
+pub fn reference_api(source: [u8], width: u32, height: u32, canvas_x: u32, canvas_y: u32,
+                     ortho: u32, frame: [f32], side: u32, span: f32, mut dst: [u8]) -> u32 {
+    reference(source,width,height,canvas_x,canvas_y,ortho,frame,side,span,mut dst)
+}

@@ -86,3 +86,31 @@ dialog.wide.ipad-dialog{
   .ipad-footer{gap:4px;padding-block:8px}
   .ipad-footer button{font-size:12px;padding-inline:8px}
 }
+#ipad-plate{pointer-events:none;position:absolute;inset:0;width:100%;height:100%;opacity:.48}
+#ipad-draw{position:relative}
+@media(min-width:681px) and (max-width:760px){.ipad-tools button{padding-inline:7px}}
+@media(max-height:510px) and (min-width:500px){
+  dialog.wide.ipad-dialog{width:min(96vw,calc(93dvh + 360px));padding:5px 9px 0;max-height:96dvh}
+  .ipad-dialog .heading h2{font-size:14px}
+  .ipad-dialog .heading{height:27px}
+  .ipad-dialog .ipad-tools{margin:0 0 4px;gap:3px;padding:2px 0}
+  .ipad-dialog .ipad-tools button{min-width:26px;min-height:26px;padding:0 4px}
+  .ipad-dialog .ipad-tools button span,.ipad-dialog .ipad-tools .divider{display:none}
+  .ipad-dialog .ipad-work{display:grid;grid-template-columns:minmax(0,1fr) min(39%,238px);gap:10px}
+  .ipad-dialog .ipad-left{display:contents}
+  .ipad-dialog .ipad-bed{grid-column:1;grid-row:1/5;justify-self:center;align-self:start;
+    width:min(100%,calc(96dvh - 117px));position:sticky;top:3px}
+  .ipad-dialog .ipad-transport,.ipad-dialog .ipad-list,.ipad-dialog .ipad-actions,.ipad-dialog .ipad-options{grid-column:2}
+  .ipad-dialog .ipad-transport,.ipad-dialog .ipad-actions{margin:0}
+  .ipad-dialog .ipad-actions button{padding:0 3px}
+  .ipad-dialog .ipad-actions button span{display:none}
+  .ipad-dialog .ipad-colours{justify-content:space-between;gap:2px}
+  .ipad-dialog .ipad-colours button{min-width:17px;width:17px;height:17px;min-height:17px}
+  .ipad-dialog .ipad-brush{display:grid;grid-template-columns:1fr}
+  .ipad-dialog .ipad-block{padding:8px 0;gap:7px}
+  .ipad-dialog .ipad-footer{padding:5px 0}
+  .ipad-dialog .ipad-actions{border-bottom:1px solid var(--line);margin-top:-6px;padding-bottom:3px}
+  .ipad-dialog .ipad-studies button span{font-size:10px}
+  .ipad-dialog .ipad-studies canvas{width:34px}
+}
+#cel-counter{margin:0 12px 4px;color:var(--dim);font-size:11px;text-align:right;font-variant-numeric:tabular-nums}

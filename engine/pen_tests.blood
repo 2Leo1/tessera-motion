@@ -70,3 +70,26 @@ test "endpoint and buffer budgets hold for discontinuous input" {
     assert pull(a,0.0,0.0,1.0,1.0,0.5,mut out)==0
     assert distance(a,0.0,0.0)<0.0
 }
+test "the underlay maps a rotated drawing back to its source, including letterbox and near plane" {
+    let source=Vec.filled<u8>(8*4*4,255)
+    for i in 0..32u64 { source[4*i]=i.to_u8() }
+    let m: Vec<f32>=[4.0,0.0,0.0,0.0, 0.0,4.0,0.0,0.0, 0.0,0.0,4.0,0.0]
+    let out=Vec.filled<u8>(4*4*4,0)
+    assert reference(source,8,4,8,4,0,m,4,1.0,mut out)==16
+    assert out[0]==2 && out[60]==29
+    m[0]=0.0
+    m[1]=-4.0
+    m[4]=4.0
+    m[5]=0.0
+    assert reference(source,8,4,8,4,0,m,4,1.0,mut out)==16
+    assert out[0]==5 && out[60]==26
+    m[11]=6.4
+    assert reference(source,8,4,8,4,0,m,4,1.0,mut out)==8
+    assert out[3]==0 && out[63]==0 && out[23]==255
+    m[11]=12.8
+    assert reference(source,8,4,8,4,0,m,4,1.0,mut out)==0
+    for x in out { assert x==0 }
+    assert reference(source,8,4,8,4,1,m,4,1.0,mut out)==16
+    assert reference(source,8,4,8,4,1,m,4,0.0,mut out)==0
+    assert reference(source,8,5,8,4,1,m,4,1.0,mut out)==0
+}

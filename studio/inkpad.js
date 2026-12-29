@@ -126,6 +126,8 @@ function fitInkKeys(layer,n){
 function inkPad(target=null){
   if(target&&(target.locked||target.shape!=='sketch'))return;
   const old=target?.cels;
+  const hasBackdrop=scene.layers.some(l=>l!==target&&l.enabled&&l.shape!=='camera');
+  let reference=false;
   const original=target&&inkPattern(target,scene.duration);
   let cels=old?old.slice():[{strokes:[]}];
   const initial=target?Math.max(1,currentValue(target,'pose')):1;
@@ -156,10 +158,12 @@ function inkPad(target=null){
   modal(title,'<div class="ipad-tools">'+
     button('pen',L('Brush','Кисть'),'nib')+button('pull',L('Pull','Потянуть'),'pull')+
     button('erase',L('Eraser','Ластик'),'erase')+'<span class="divider"></span>'+
-    button('ghost',L('Onion skin','Калька'),'layers')+'<span class="spacer"></span>'+
+    button('ghost',L('Onion skin','Калька'),'layers')+
+    (hasBackdrop?button('reference',L('Underlay','Подложка'),'image'):'')+'<span class="spacer"></span>'+
     bit('undo','undo','undo')+bit('redo','redo','redo')+button('clear',L('Clear drawing','Очистить рисунок'),'trash','',true)+'</div>'+
     '<div class="ipad-work"><div class="ipad-left">'+
-      '<div class="ipad-bed"><canvas width="960" height="960" id="ipad-draw" aria-label="'+L('Drawing paper','Лист для рисования')+'"></canvas>'+
+      '<div class="ipad-bed"><canvas id="ipad-plate" width="800" height="800" aria-hidden="true" hidden></canvas>'+
+        '<canvas width="960" height="960" id="ipad-draw" aria-label="'+L('Drawing paper','Лист для рисования')+'"></canvas>'+
         '<div id="ipad-touch"></div><div id="ipad-prompt"></div>'+button('return',L('Back to drawing','К рисунку'),'nib')+
       '</div>'+
       '<div class="ipad-transport">'+bit('play','play','play')+
@@ -185,6 +189,7 @@ function inkPad(target=null){
         .filter(k=>target||!['keep','fit'].includes(k)).map(k=>option(k,modes[k],k===(target?'keep':'write'))).join('')+'</select></label>'+
       range('loops',L('Cycles','Повторы'),1,16,1,clamp(Math.round(scene.duration/2.5),1,16))+
       check('match',L('Match by shape','Подбирать по форме'),target?.match_strokes??true)+
+      (!target&&hasBackdrop?check('full',L('Fit entire stage','Весь кадр'),false):'')+
       '<p id="ipad-hint"></p></div>'+
       '<div class="ipad-block ipad-studies"><span>'+L('Try a study','Попробовать этюд')+'</span><div>'+
         starter('wings',L('Wings','Крылья'))+starter('tide',L('Tide','Прилив'))+starter('lace',L('Lace','Кружево'))+
@@ -299,6 +304,13 @@ function settings(){
       mode.value==='keep'?L('Keeps your animation keys. Other modes replace drawing and growth keys.','Твои ключи сохранятся. Другой режим заменит ключи рисунка и роста.'):
       L('Blue shows the previous pose, red the next. Turn off Onion skin to hide both.','Голубым показан предыдущий рисунок, красным следующий. Скрой их кнопкой «Калька».');
     get('return').hidden=!preview;
+    if(hasBackdrop){
+      get('reference').classList.toggle('on',reference);
+      get('reference').setAttribute('aria-pressed',String(reference));
+      get('plate').hidden=!reference;
+      get('full')?.closest('label').toggleAttribute('hidden',!reference&&!get('full').checked);
+    }
+    draw.parentNode.style.background=swatch();
     strip.classList.toggle('playing',!!preview);
     if(!preview)for(const b of strip.children)b.classList.remove('here');
     get('prompt').textContent=cels.length>1?L('Draw the next pose','Нарисуй следующую позу'):initialPose;
@@ -309,6 +321,56 @@ function settings(){
     get('play').setAttribute('aria-label',playTitle);
   }
   const span=.94;
+  const paperSize=()=>get('full')?.checked?Math.max(scene.width,scene.height):.82*Math.min(scene.width,scene.height);
+  function capturePaper(){
+    // Freeze a clean stage, excluding the current drawing. The original
+    // renderer and visibility are restored before the event returns.
+    const plate=get('plate'),side=plate.width,t=previewTime();
+    const m=engine.motion,only=m.only;
+    const size=paperSize();
+    const matrix=target?m.sample(target.id,t,false)?.instances.slice(0,12):
+      [size,0,0,0, 0,size,0,0, 0,0,size,0];
+    const missing=L('Choose a frame where the drawing is visible.','Выбери кадр, где виден рисунок.');
+    if(matrix?.length!==12)throw new Error(missing);
+    const snap=document.createElement('canvas');
+    const scale=Math.min(1,1920/Math.max(canvas.width,canvas.height));
+    const w=snap.width=Math.max(1,Math.round(canvas.width*scale));
+    const h=snap.height=Math.max(1,Math.round(canvas.height*scale));
+    const ctx=snap.getContext('2d',{willReadFrequently:true});
+    try{
+      m.only=new Set(scene.layers.filter(l=>l!==target&&(!only||only.has(l.id))).map(l=>l.id));
+      previewFrame(t);
+      ctx.drawImage(canvas,0,0,w,h);
+    }finally{
+      m.only=only;
+      previewFrame(t);
+    }
+    const source=ctx.getImageData(0,0,w,h).data;
+    const vm=view.motion,before=source.length,after=side*side*4;
+    T.work(vm,48+before+after,(ptr,buf)=>{
+      const pixel=ptr+48;
+      new Float32Array(buf,ptr,12).set(matrix);
+      new Uint8Array(buf,pixel,before).set(source);
+      const n=vm.e.tm_pen_reference(pixel,before,w,h,scene.width,scene.height,
+        +(scene.projection==='ortho'),ptr,12,side,span,pixel+before,after);
+      if(!n)throw new Error(missing);
+      const bytes=new Uint8ClampedArray(vm.e.memory.buffer,pixel+before,after);
+      plate.getContext('2d').putImageData(new ImageData(bytes,side,side),0,0);
+    });
+  }
+  function togglePaper(on){
+    if(gesture)return;
+    try{
+      if(on)capturePaper();
+      reference=on;
+      labels();summary();dirty=true;request();
+    }catch(err){
+      reference=false;
+      labels();info(err.message,true);dirty=true;request();
+    }
+  }
+  if(hasBackdrop)get('reference').onclick=()=>togglePaper(!reference);
+  if(get('full'))get('full').onchange=()=>togglePaper(true);
   function compile(){
     const layers=[];
     const setup=settings(),colour=setup.color;
@@ -332,7 +394,7 @@ function settings(){
       }
       paper(index,colour,1);
     }
-    const sceneForPaper=T.project({width:960,height:960,duration:scene.duration,projection:'ortho',background:swatch(),layers});
+    const sceneForPaper=T.project({width:960,height:960,duration:scene.duration,projection:'ortho',transparent:reference,background:swatch(),layers});
     view.motion.set(sceneForPaper);
     dirty=false;
   }
@@ -358,7 +420,13 @@ function settings(){
         const i=Math.max(0,(l.hold_cels?Math.floor(p+.000004):Math.round(p))-1);
         const here=l.loop_cels?i%cels.length:Math.min(cels.length-1,i);
         preview.here=here;preview.position=p;preview.loop=l.loop_cels;preview.held=l.hold_cels;
-        for(let j=0;j<strip.children.length;j++)strip.children[j].classList.toggle('here',j===here);
+        if(preview.marked!==here||!strip.children[here]?.classList.contains('here')){
+          preview.marked=here;
+          for(let j=0;j<strip.children.length;j++){
+            strip.children[j].classList.toggle('here',j===here);
+            strip.children[j].setAttribute('aria-pressed',String(j===here));
+          }
+        }
         get('info').textContent=L('Preview','Просмотр')+' · '+tr('pose')+' '+(here+1)+' / '+cels.length;
       }
       if(preview?.run)request();
@@ -540,6 +608,7 @@ function snapshotPad(){
   draw.onpointerleave=()=>{get('touch').hidden=true;};
   for(const name of ['pen','pull','erase','ghost'])get(name).onclick=()=>{
     if(gesture)return;
+    index=shown();
     if(name==='ghost')ghost=!ghost;
     else action=name;
     get('touch').hidden=true;
@@ -616,12 +685,16 @@ for(const name of ['smooth','radius','nib','pointed','color','match','loops','mo
     if(mod&&(k==='KeyZ'||k==='KeyY')){
       e.preventDefault();back(k==='KeyZ'&&!e.shiftKey);return;
     }
-    if(mod||e.target.matches('input,select,textarea'))return;
-    if(k==='Space'&&!e.repeat){
-      e.preventDefault();play(!preview?.run);return;
+    if(mod)return;
+    const field=e.target.matches('input,select,textarea');
+    if(k==='Space'&&(!field||e.target.matches('input[type=range]'))){
+      e.preventDefault();
+      if(!e.repeat)play(!preview?.run);
+      return;
     }
+    if(field)return;
     if(k==='ArrowLeft'||k==='ArrowRight'){
-      e.preventDefault();pickPose(index+(k==='ArrowLeft'?-1:1));
+      e.preventDefault();pickPose(shown()+(k==='ArrowLeft'?-1:1));
     }
   }
   get('apply').onclick=()=>{
@@ -629,7 +702,7 @@ for(const name of ['smooth','radius','nib','pointed','color','match','loops','mo
     try{
       const data=settings();
       const config=target?T.layer({...target,...data}):T.layer({...data,
-        name:L('Ink drawing','Рисунок от руки'),size:.82*Math.min(scene.width,scene.height),
+        name:L('Ink drawing','Рисунок от руки'),size:paperSize(),
         screen:!!engine.motion.cameras.length});
       if(!target&&scene.layers.length>=1024)throw new Error(L('Layer limit reached','Все 1024 слоя заняты'));
       const run=preview?.run??(target?wasPlaying:mode.value!=='fixed');
