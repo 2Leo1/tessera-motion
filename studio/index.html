@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Tessera Motion</title>
+  <!-- tessera-css -->
+</head>
+<body>
+  <header id="top">
+    <div class="cluster">
+      <button id="logo" data-go="menu">
+        <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
+          <path d="M1.5 9.5 14.8 2v9.7L10 14.4zM17.2 2l13.3 7.5-8.5 4.9-4.8-2.7z"/>
+          <path opacity=".78" d="M1.5 12.2 10 17v9.6l-8.5-4.9zM22 17l8.5-4.8v9.5L22 26.6z"/>
+          <path d="M12.4 18.3 16 16.2l3.6 2.1v9.5L16 30l-3.6-2.2z"/>
+        </svg><span>Tessera</span><i data-icon="down"></i>
+      </button>
+      <span class="divider"></span>
+      <button data-go="undo" data-icon="undo"></button><button data-go="redo" data-icon="redo"></button>
+    </div>
+    <div id="project">
+      <span id="dirty"></span>
+      <button data-go="name"><span id="filename"></span><i data-icon="down"></i></button>
+    </div>
+    <div class="cluster rightActions">
+      <button data-go="scenes"><i data-icon="scenes"></i><span data-l="scenes"></span></button>
+      <button data-go="save"><i data-icon="save"></i><span data-l="save"></span></button>
+      <button class="primary" data-go="export"><i data-icon="export"></i><span data-l="export"></span></button>
+    </div>
+  </header>
+  <main>
+    <section id="workspace">
+      <div id="tools" class="row">
+        <div class="cluster">
+          <button data-go="select" class="on" data-icon="select"></button>
+          <button data-go="hand" data-icon="hand"></button>
+          <button data-go="pen" data-icon="pen"></button>
+          <button data-go="text" data-icon="text"></button>
+          <span class="divider"></span>
+          <button data-go="size" id="size"><span id="res">1920 × 1080</span><i data-icon="down"></i></button>
+        </div>
+        <div class="cluster">
+          <button id="gpu-status" data-go="perf" hidden></button>
+          <button data-go="zoomOut" data-icon="minus"></button>
+          <button data-go="zoomReset" id="zoomRead"></button>
+          <button data-go="zoomIn" data-icon="plus"></button>
+          <span class="divider"></span>
+          <button data-go="focus" data-icon="expand"></button>
+        </div>
+      </div>
+      <div id="matte">
+        <div id="view"><canvas id="canvas" width="960" height="540"></canvas><canvas id="overlay"></canvas></div>
+        <div id="hint" hidden></div>
+      </div>
+      <footer id="timeline">
+        <div id="grab"></div>
+        <div id="transport" class="row">
+          <div class="cluster add">
+            <button data-go="layer" class="soft"><i data-icon="plus"></i><span data-l="layer"></span><i data-icon="down"></i></button>
+            <button data-go="audio" data-icon="music"></button>
+            <button data-go="cue" data-icon="diamond"></button>
+          </div>
+          <div class="cluster play">
+            <button data-go="start" data-icon="start"></button><button data-go="previous" data-icon="leftStep"></button>
+            <button data-go="play" id="play"></button>
+            <button data-go="next" data-icon="rightStep"></button><button data-go="loop" class="active" data-icon="loop"></button>
+          </div>
+          <div class="cluster read">
+            <button data-go="time" id="clock" class="num">00:00:00</button>
+            <span class="slash">/</span>
+            <span class="num duration">00:06:00</span>
+            <span class="divider"></span><span class="muted" id="fps">60 fps</span>
+          </div>
+        </div>
+        <div id="sheet">
+          <div id="lanes">
+          <div class="track head">
+            <div class="label" id="tracks"></div><div id="ruler" class="lane"></div>
+          </div>
+          <div id="bars"></div>
+          <div id="playhead"></div>
+          </div>
+        </div>
+      </footer>
+    </section>
+    <aside id="inspector"></aside>
+    <button id="showInspector" class="soft" data-go="inspector"><i data-icon="layers"></i><span data-l="props"></span></button>
+  </main>
+  <div id="popover" hidden></div>
+  <dialog id="dialog"></dialog>
+  <div id="status" role="status" aria-live="polite"></div>
+  <input type="file" id="file" hidden>
+  <div id="bootError" hidden role="alert"></div>
+  <!-- tessera-scripts -->
+</body>
+</html>

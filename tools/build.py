@@ -4,7 +4,6 @@ import argparse
 import base64
 import json
 import os
-import shutil
 import subprocess
 import sys
 
@@ -12,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build'
 ENGINE = ROOT / 'engine'
 WEB = ROOT / 'studio'
-CORE = ['scene', 'motion', 'assets', 'gpu', 'engine', 'drawing']
+CORE = ['scene', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing']
 def run(cmd, cwd=ENGINE, **kwargs):
     print('+', ' '.join(map(str,cmd)),flush=True)
     subprocess.run(cmd,cwd=cwd,check=True,**kwargs)
@@ -52,6 +51,27 @@ def bundle(modules=CORE):
         source.append(read(WEB/(name+'.js')))
     return '\n'.join(source)
 
+def studio():
+    runtime = bundle()
+    write(OUT/'tessera.js',runtime)
+    library = [json.loads(read(f)) for f in sorted((ROOT/'examples').glob('*.tessera'))]
+    ui = ['icons','labels','editor','panel','timeline','stage','dialogs','media','publish','gallery','boot']
+    editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';']
+    editor.extend(read(WEB/(module+'.js')) for module in ui)
+    editor.append('})(globalThis.Tessera);')
+    blocks = [('runtime',runtime), ('io',read(WEB/'exports.js')+'\n'+read(WEB/'sound.js')),
+              ('editor','\n'.join(editor))]
+    scripts = []
+    for name,src in blocks:
+        if '</script' in src.lower():
+            raise ValueError(f'Raw script terminator in {name}')
+        scripts.append(f'<script id="{name}">\n{src}\n</script>')
+    html = read(WEB/'index.html').replace('<!-- tessera-css -->','<style>\n'+read(WEB/'interface.css')+'\n</style>')
+    html = html.replace('<!-- tessera-scripts -->','\n'.join(scripts))
+    write(OUT/'Tessera.html',html)
+    print('Built',OUT/'Tessera.html',len(html.encode('utf-8')),'bytes')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--skip-wasm',action='store_true',help='Use an existing build/engine.wasm')
@@ -64,7 +84,6 @@ def main():
         run(['blood','build','tessera.main','-o',str(cli)])
     if not args.skip_wasm:
         build_wasm()
-    write(OUT/'tessera.js',bundle())
-    print('Built',OUT/'tessera.js')
+    studio()
 if __name__ == '__main__':
     main()

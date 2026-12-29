@@ -1,0 +1,312 @@
+// Application state is kept separate from the portable runtime. The live
+// document is a normalized scene and remains usable without the editor.
+const C=T.catalog, P=T.P, clamp=T.clamp;
+const el=id=>document.getElementById(id);
+const $all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
+const byAction=key=>document.querySelector('[data-go="'+key+'"]');
+const canvas=el('canvas'), overlay=el('overlay'), ink=overlay.getContext('2d');
+const matte=el('matte'),view=el('view'),timeline=el('timeline'),sheet=el('sheet'),panel=el('inspector'),dialog=el('dialog'),pop=el('popover');
+const hiddenMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const compact=()=>matchMedia('(max-width:840px)').matches;
+const small=()=>matchMedia('(max-width:640px)').matches;
+const finite=(x,def=0)=>Number.isFinite(+x)?+x:def;
+const uid=prefix=>prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
+const last=a=>a[a.length-1];
+const percent=t=>100*t/scene.duration+'%';
+const frames=()=>Math.max(1,Math.ceil(scene.duration*scene.fps-1e-8));
+const seconds=()=>frame/scene.fps;
+const selected=()=>scene.layers.find(l=>l.id===sel);
+const frameFor=t=>clamp(Math.round(t*scene.fps),0,frames()-1);
+const timeAtFrame=(f,fps=scene.fps)=>{
+  const n=Math.max(0,Math.floor(f)),pad=v=>String(v).padStart(2,'0');
+  return [pad(Math.floor(n/fps/60)),pad(Math.floor(n/fps)%60),String(n%fps).padStart(fps>100?3:2,'0')].join(':');
+};
+let engine,scene,sel='',frame=0,playing=false,loop=true,tool='select';
+let zoom=1,panX=0,panY=0,preview=['auto','full','half','draft'].includes(pref('preview'))?pref('preview'):'auto';
+let dirty=false,busy=false,gesture=null,track=null,soundName='',muted=false,wasPlaying=false;
+let origin=0,startSeconds=0,tickRequest=0,lastPaint=-1,renderRequest=0,lastStats=null;
+let menuTarget=null,dialogExit=null,interactive=false,autoKey=false,selectedKey=null;
+let previous=[],future=[],batch=null,saveTimer=0,rev=0,knownClean=0,revisionCount=0;
+const expanded=new Set(['geometry','motion','layout','text','shader']);
+const shadeStore=new Set();
+const storageKey='draft.v1';
+
+function status(message,ms=2550) {
+  const box=el('status');
+  clearTimeout(box._t);
+  box.textContent=message;
+  box.classList.add('visible');
+  box._t=setTimeout(()=>box.classList.remove('visible'),ms);
+}
+function report(error) {
+  const msg=error?.message || String(error);
+  if (dialog.open) {
+    let box=dialog.querySelector('.error');
+    if (!box) {
+      box=document.createElement('p');
+      box.className='error';
+      box.setAttribute('role','alert');
+      dialog.append(box);
+    }
+    box.textContent=msg;
+    box.scrollIntoView({block:'nearest'});
+  } else status(msg,6000);
+}
+function topState() {
+  document.title=scene.name+' · Tessera';
+  el('filename').textContent=scene.name || L('Untitled','Без названия');
+  el('res').textContent=scene.width+' × '+scene.height;
+  el('fps').textContent=scene.fps+' fps';
+  el('dirty').classList.toggle('changed',dirty);
+  el('dirty').title=dirty?tr('changed'):'';
+  byAction('undo').disabled=!previous.length;
+  byAction('redo').disabled=!future.length;
+  byAction('loop').classList.toggle('active',loop);
+  byAction('audio').classList.toggle('active',!!track || !!scene.analyzer.length);
+  const mark=el('gpu-status');
+  mark.hidden=engine.kind!=='software' && preview==='auto';
+  mark.textContent=engine.kind==='software'?'CPU':tr(preview);
+  mark.title=tr('perf');
+}
+function translate() {
+  document.documentElement.lang=lang;
+  for (const e of $all('[data-l]')) e.textContent=tr(e.dataset.l);
+  for (const e of $all('[data-icon]')) e.innerHTML=icon(e.dataset.icon);
+  for (const b of $all('#top button[data-go],#tools button[data-go],#transport button[data-go],#showInspector')) {
+    b.title=label(b.dataset.go==='size'?'canvasSize':b.dataset.go);
+    b.setAttribute('aria-label',tr(b.dataset.go));
+  }
+  playButton();
+}
+function updateDirty() {
+  dirty=rev!==knownClean;
+  topState();
+}
+function stash() {
+  if (!dirty) return;
+  const data=T.serialize(scene);
+  if (data.length<=3200000 && pref(storageKey,data)) return;
+  if (!el('dirty').dataset.warned) {
+    el('dirty').dataset.warned='1';
+    status(L('Save to a file to keep this project. Draft storage is full or unavailable.',
+      'Сохрани проект в файл. Для черновика мало места или хранилище недоступно.'),5000);
+  }
+}
+function queueDraft(){
+  clearTimeout(saveTimer);
+  if (dirty) saveTimer=setTimeout(stash,850);
+}
+// The large immutable payloads of assets, drawings and envelopes are shared
+// by snapshots. Dragging a slider records a single edit and no image copies.
+function snapshot() {
+  const shapes=scene.layers.map(l=>[l.path,l.path2]);
+  const flat={...scene,assets:[],analyzer:[],layers:scene.layers.map(l=>({...l,path:[],path2:[]}))};
+  return {body:T.serialize(flat),shapes,assets:scene.assets,analyzer:scene.analyzer,sel,frame,rev,
+    sound:track?.buffer || null,soundName};
+}
+function unpack(s) {
+  const raw=JSON.parse(s.body);
+  raw.assets=s.assets;
+  raw.analyzer=s.analyzer;
+  raw.layers.forEach((l,i)=>{[l.path,l.path2]=s.shapes[i];});
+  return raw;
+}
+function changed(a,b) {
+  return a.body!==b.body || a.sound!==b.sound || a.assets!==b.assets || a.analyzer!==b.analyzer ||
+    a.shapes.some((q,i)=>q[0]!==b.shapes[i]?.[0] || q[1]!==b.shapes[i]?.[1]);
+}
+function capture() { if (!batch && !busy) batch=snapshot(); }
+function commit() {
+  if (!batch) return;
+  const old=batch;
+  batch=null;
+  if (!changed(old,snapshot())) return;
+  previous.push(old);
+  if(previous.length>80) previous.shift();
+  future.length=0;
+  rev=++revisionCount;
+  updateDirty();
+  queueDraft();
+}
+function apply() {
+  try {
+    engine.compile().then(invalidate).catch(report);
+    invalidate();
+  } catch(e) { report(e); }
+}
+function edit(fn,{keep=false}={}) {
+  if (busy) return;
+  capture();
+  try {
+    fn();
+    apply();
+    commit();
+    if (!keep) refresh();
+  } catch(e) {
+    const old=batch;
+    batch=null;
+    if (old) restore(old);
+    report(e);
+  }
+}
+async function restore(s) {
+  busy=true;
+  pause();
+  try {
+    await engine.open(unpack(s));
+    scene=engine.scene;
+    sel=s.sel;frame=s.frame;rev=s.rev;
+    if ((track?.buffer || null)!==s.sound) setAudio(s.sound,s.soundName);
+    selectedKey=null;
+    updateDirty();
+    queueDraft();
+    refresh();
+  } finally { busy=false; }
+}
+async function undo(redo=false) {
+  if (busy) return;
+  commit();
+  const from=redo?future:previous, to=redo?previous:future;
+  if (!from.length) return;
+  const next=from.pop();
+  to.push(snapshot());
+  await restore(next);
+}
+async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
+  if (busy) return;
+  commit();
+  const old=snapshot();
+  const resume=playing;
+  busy=true;
+  pause();
+  try {
+    await engine.open(raw);
+    scene=engine.scene;
+    setAudio(null);
+    if (remember) { previous.push(old); if(previous.length>80)previous.shift(); }
+    else previous=[];
+    future=[]; batch=null;
+    rev=++revisionCount;
+    if (clean) knownClean=rev;
+    sel=last(scene.layers)?.id||'';
+    frame=0;selectedKey=null;
+    zoom=1;panX=0;panY=0;timelineZoom=1;
+    sheet.scrollTop=sheet.scrollLeft=0;
+    el('dirty').removeAttribute('data-warned');
+    changeMode('select');
+    updateDirty();
+    refresh();
+    queueDraft();
+    if (play && !hiddenMotion) start();
+  } catch(e) {
+    if (resume) start();
+    throw e;
+  } finally { busy=false; }
+}
+function select(id,show=false) {
+  if (sel!==id) { commit(); sel=id; selectedKey=null; }
+  if(show && compact()) document.body.classList.add('props');
+  inspect();
+  for (const t of $all('.track[data-id]')) t.classList.toggle('active',t.dataset.id===sel);
+  invalidate();
+}
+function addLayer(config) {
+  if (scene.layers.length>=1024) throw new RangeError(L('Layer limit reached','Все 1024 слоя заняты'));
+  const layer=T.layer({...config,id:uid('l')});
+  scene.layers.push(layer); sel=layer.id; selectedKey=null;
+  sheet.scrollTop=0;
+  if (compact()) document.body.classList.add('props');
+  return layer;
+}
+function refresh() {
+  interactive=scene.layers.some(l=>l.enabled&&(l.source||l.bindings.some(b=>['pointerX','pointerY','press'].includes(b.source))));
+  if (!selected()) sel=last(scene.layers)?.id || '';
+  frame=clamp(frame,0,frames()-1);
+  topState();
+  inspect();
+  arrange();
+  playButton();
+  place();
+}
+function playButton() {
+  const b=el('play'),state=playing?'pause':'play';
+  b.innerHTML=icon(state,17,true);
+  b.title=label(state);
+  b.setAttribute('aria-label',tr(state));
+}
+function pause() {
+  if (playing) {
+    playing=false;
+    cancelAnimationFrame(tickRequest);
+    track?.pause();
+    playButton();
+    invalidate();
+    updateControls();
+  }
+}
+function start() {
+  if (playing || document.hidden) return;
+  if (frame>=frames()-1) frame=0;
+  playing=true;
+  startSeconds=seconds();
+  origin=performance.now();
+  playAudio(startSeconds);
+  playButton();
+  tickRequest=requestAnimationFrame(tick);
+}
+function jump(target,stop=true) {
+  if(stop) pause();
+  frame=clamp(Math.round(target),0,frames()-1);
+  position();
+  updateControls();
+  invalidate();
+}
+function tick(now) {
+  if (!playing) return;
+  let t=track&&!muted ? track.time() : startSeconds+(now-origin)/1000;
+  if (t>=scene.duration) {
+    if (!loop) { jump(frames()-1); return; }
+    t%=scene.duration;
+    origin=now;
+    startSeconds=t;
+    playAudio(t);
+  }
+  const f=clamp(Math.floor(t*scene.fps),0,frames()-1);
+  if (f!==frame || lastPaint<0) {
+    frame=f;
+    position();
+    draw();
+    if (now-lastPanel>65) { updateControls(); lastPanel=now; }
+  }
+  if(playing) tickRequest=requestAnimationFrame(tick);
+}
+let lastPanel=-100;
+function invalidate() {
+  if (renderRequest) return;
+  renderRequest=requestAnimationFrame(()=>{renderRequest=0;draw();});
+}
+function changeMode(mode) {
+  tool=mode;
+  for (const id of ['select','hand','pen']) {
+    byAction(id).classList.toggle('on',id===mode);
+    byAction(id).setAttribute('aria-pressed',String(id===mode));
+  }
+  matte.style.cursor=mode==='pen'?'crosshair':mode==='hand'?'grab':'default';
+  el('hint').hidden=mode!=='pen';
+  el('hint').textContent=tr('pathHint');
+}
+function download(name,data,type='application/octet-stream') {
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));
+  a.download=name.replace(/[\x00-\x1f<>:"/\\|?*]/g,'-');
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+function save() {
+  commit();
+  download((scene.name||'Untitled')+'.tessera',T.serialize(scene,true),'application/json');
+  knownClean=rev;
+  updateDirty();
+  clearTimeout(saveTimer);
+  status(tr('saved'));
+}
