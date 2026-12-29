@@ -49,7 +49,8 @@ def main():
         run(name, py, TESTS / f"{name}.py", cli, *extra)
     for name in PURE:
         extra = ["--stress"] if name in ("obj", "profiles") and args.long else []
-        run(name, "node", TESTS / f"{name}.cjs", *extra)
+        options = {"BROWSER": "webkit" if "webkit" in browsers else browsers[0]} if name == "loops" else {}
+        run(name, "node", TESTS / f"{name}.cjs", *extra, **options)
     for path in sorted(TESTS.glob("*.cjs")):
         if path.stem not in SPECIAL:
             run(path.stem, "node", path, *browsers, REQUIRE_GL="1")

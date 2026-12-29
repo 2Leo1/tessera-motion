@@ -42,6 +42,7 @@ def write_studio(root):
     put(root / "examples/obj/iris.obj", mesh)
     put(root / "examples/obj/Iris.tessera", json.dumps({"assets": [{"kind": "obj", "data": mesh}]}))
     put(root / "examples/svg/flight.svg", "<svg/>")
+    put(root / "examples/ink/Night-watch.tessera", '{"layers":[{"shape":"sketch"}]}')
     put(root / "catalog.json", "{}")
     put(root / "shaders/body.frag", "void main(){}")
     runtime = {"catalog": {}, "glsl": {"body.frag": "void main(){}"},
@@ -142,7 +143,7 @@ def inspect(test, destination, source, artifacts, commit):
             test.assertEqual(f["bytes"], len(data))
             test.assertEqual(f["sha256"], digest(data))
             test.assertNotIn(b"never include", data)
-        for asset in ["examples/svg/flight.svg", "examples/obj/Iris.tessera", "examples/obj/iris.obj"]:
+        for asset in ["examples/ink/Night-watch.tessera", "examples/svg/flight.svg", "examples/obj/Iris.tessera", "examples/obj/iris.obj"]:
             test.assertEqual(files["Tessera/" + asset], (source / asset).read_bytes())
         intro = files["Tessera/START-HERE.txt"].decode("utf-8-sig")
         test.assertIn("double-click Tessera.html", intro)

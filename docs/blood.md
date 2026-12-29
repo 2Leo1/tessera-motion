@@ -100,7 +100,7 @@ renderer.save_png("cover.png", 1.25)?
 renderer.save_png("start.png", 0.0)?
 ```
 
-`samples: 2` samples a 2 × 2 grid per output pixel. Use `scale: 0.5` for half-size previews. For a live host call `tessera.native.draw(mut renderer, seconds)`. When it returns `true`, `tessera.native.pixels(renderer)` exposes a borrowed RGB8 frame until the next draw. Use `tessera.native.png(renderer)` for owned, encoded bytes.
+`samples: 2` samples a 2 × 2 grid per output pixel. Use `scale: 0.5` for half-size previews. For a live host call `tessera.native.draw(mut renderer, seconds)`. When it returns `true`, `tessera.native.pixels(renderer)` exposes a borrowed frame until the next draw. Check `renderer.channels()` for the pixel format. Opaque frames use RGB8. Transparent projects and montages that need alpha use straight RGBA8. Use `tessera.native.png(renderer)` for owned, encoded bytes.
 
 Both save methods and `save_png` atomically replace files in an existing directory. Invalid scenes and invalid frame times leave earlier output in place. To load an existing file use `let film = tessera.native.open_project("input.tessera")?`. Check `tessera.validate(film)` for an empty success string or a specific field error.
 

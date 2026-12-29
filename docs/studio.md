@@ -8,6 +8,8 @@ You can also start with your own picture. Choose **Layer → Animate a new image
 
 Press <kbd>W</kbd> to [paint the timing](time-brush.md) of an entire layer or a group. On a blank canvas, applying a stroke creates a new field of shapes.
 
+Press <kbd>K</kbd> to [animate a drawing](sketch.md). Draw a pose, duplicate it and pull one detail into a new position. Double-click a visible stroke to edit it again.
+
 Press <kbd>D</kbd> to [draw in 3D](drawing.md). Make a tube from a stroke, spin a vase, or cut holes in a solid shape. Double-click a visible title to type over it.
 
 Changing the canvas from landscape to portrait with **Fit content when resizing** enabled remembers the original aspect ratio, even after saving. Resize it back to restore the scale. Disable fitting for a resize to keep pixel sizes and set a new composition frame.
