@@ -1,0 +1,187 @@
+namespace tessera.trace
+
+priv fn mark() -> Vec<f32> {
+    [1.0,0.0,0.0,5.0, 0.0,2.0,0.0,7.0, 0.0,0.0,3.0,11.0, 0.25,0.5,0.75,0.8]
+}
+
+priv fn params(mode: str) -> Vec<f32> {
+    tessera.initial(tessera.Layer { trace_mode:mode.clone(),trace_lift:40.0,
+        trace_start:0.5,trace_span:1.0,trace_length:1.0 })
+}
+
+priv fn close_enough(a: f32, b: f32) -> bool { (a-b).abs()<0.00005 }
+
+priv fn dot_columns(v: [f32], i: u64, j: u64) -> f32 {
+    v[i]*v[j]+v[i+4]*v[j+4]+v[i+8]*v[j+8]
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn trace_inline(p: [f32], path: [f32], mut dst: [f32]) -> u32 {
+    apply(0.68,3.0,0,p,path,mut dst)
+}
+
+test "time brush maps only addressed copies and preserves path and original alpha" {
+    let path: Vec<f32> = [0.0,0.0,-0.5, -1.0,1.0,0.0, 0.75,1.0,0.0]
+    let saved = path.clone()
+    let p = params("spring")
+    let batch = Vec.filled<f32>(64,0.0)
+    let original = mark()
+    for i in 0..64u64 { batch[i] = original[i%16] }
+    assert trace_inline(p,path,mut batch) == 4
+    assert close_enough(batch[7],-33.0) && batch[3] == 5.0
+    assert batch[11] > 11.0 && batch[15] == 0.8
+    for i in 16..64u64 { assert batch[i] == original[i%16] }
+    assert saved == path
+    let a = mark()
+    assert apply(1.43,3.0,0,p,[0.75,0.0,0.0],mut a) == 1
+    assert close_enough(a[7],-33.0)
+    p[tessera.P_TRACE_LIFT] = -40.0
+    let b = mark()
+    assert trace_inline(p,[0.0,0.0,-1.0],mut b) == 1
+    assert close_enough(b[7],47.0)
+}
+
+test "arrive and leave have opposite timing with hard endpoint visibility even in loop mode" {
+    let a = params("arrive")
+    let b = params("leave")
+    let path: Vec<f32> = [0.5,1.0,0.0]
+    for i in 0..=40u64 {
+        let t = i.to_f64()/10.0
+        let arrival = mark()
+        let departure = mark()
+        assert apply(t,1.0,1,a,path,mut arrival) == 1
+        assert apply(3.0-t,1.0,1,b,path,mut departure) == 1
+        assert close_enough(arrival[15],departure[15])
+        assert close_enough(arrival[3]-5.0,5.0-departure[3])
+        if t <= 1.0 { assert arrival[15] == 0.0 }
+        if t >= 2.0 { assert arrival == mark() && departure == mark() }
+    }
+    a[tessera.P_TRACE_MIX] = 0.5
+    let half = mark()
+    assert apply(0.0,4.0,0,a,path,mut half) == 1
+    assert half[15] == 0.4 && half[3] == -15.0
+}
+
+test "periodic gestures agree across the project seam, return to rest and handle very short loops" {
+    for mode in ["spring","turn","scatter","glint"] {
+        let p = params(mode)
+        let path: Vec<f32> = [0.25,0.6,0.8]
+        let current = mark()
+        let wrapped = mark()
+        assert apply(0.0,1.0,1,p,path,mut current) == 1
+        assert apply(1.0,1.0,1,p,path,mut wrapped) == 1
+        assert current == wrapped && current != mark()
+        for t in [0.0f64,0.75,1.75,3.0] {
+            let item = mark()
+            assert apply(t,3.0,0,p,path,mut item) == 1
+            assert item == mark()
+        }
+        let tiny = mark()
+        assert apply(0.75,0.125,1,p,path,mut tiny) == 1
+        assert tiny == mark()
+        let left = mark()
+        let right = mark()
+        assert apply(0.74999999,0.125,1,p,path,mut left) == 1
+        assert apply(0.75000001,0.125,1,p,path,mut right) == 1
+        for j in 0..16u64 { assert close_enough(left[j],right[j]) }
+    }
+}
+
+test "turn uses a rigid hinge and glint can light a transparent copy without changing coverage" {
+    let p = params("turn")
+    for step in 0..=64u64 {
+        let item = mark()
+        assert apply(0.5+step.to_f64()/64.0,3.0,0,p,[0.0,0.6,0.8],mut item) == 1
+        for j in 0..3u64 {
+            for k in 0..3u64 {
+                let v = if j == k { ((j+1)*(j+1)).to_f32() } else { 0.0 }
+                assert close_enough(dot_columns(item,j,k),v)
+            }
+        }
+        assert item[15] == 0.8
+    }
+    let flipped = mark()
+    assert apply(1.0,3.0,0,p,[0.0,1.0,0.0],mut flipped) == 1
+    assert close_enough(flipped[0],-1.0) && close_enough(flipped[10],-3.0)
+    let flared = mark()
+    flared[15] = 0.0
+    assert apply(0.72,3.0,0,params("glint"),[0.0,1.0,0.0],mut flared) == 1
+    assert flared[12] == 1.0 && flared[13] == 1.0 && flared[14] == 1.0
+    assert flared[15] == 0.0 && flared[0] > 1.0 && flared[5] < 2.0
+}
+
+test "scatter stays addressable across maximum-size batches, seed changes and truncation" {
+    let p = params("scatter")
+    let indexed = Vec.filled<f32>(16*65536,0.0)
+    let path = Vec.filled<f32>(3*65536,0.0)
+    assert trace_inline(p,path,mut indexed) == 65536
+    let small = Vec.filled<f32>(32,0.0)
+    assert trace_inline(p,path,mut small) == 2
+    for j in 0..32u64 { assert small[j] == indexed[j] }
+    assert small[3] != small[19] && indexed[65535*16+3] != small[3]
+    p[tessera.P_SEED] += 1.0
+    let other = Vec.filled<f32>(32,0.0)
+    assert trace_inline(p,path,mut other) == 2 && small != other
+    indexed.push(0.0)
+    assert trace_inline(p,path,mut indexed) == 0
+}
+
+test "malformed brushes fail before writing and empty or muted brushes are exact no-ops" {
+    let p = params("turn")
+    let item = mark()
+    let path: Vec<f32> = [0.0,1.0,0.0]
+    assert apply(1.0,3.0,0,p,[],mut item) == 1
+    assert apply(1.0,3.0,0,[],path,mut item) == 0
+    assert apply(1.0,0.0,1,p,path,mut item) == 0
+    assert apply(std.f64.NAN,2.0,1,p,path,mut item) == 0
+    assert apply(1.0,3.0,0,p,[0.0,1.0],mut item) == 0
+    assert apply(1.0,3.0,0,p,[0.0,1.0,0.0,0.0,std.f32.NAN,0.0],mut item) == 0
+    assert apply(1.0,3.0,0,p,[-0.1,1.0,0.0],mut item) == 0
+    assert apply(1.0,3.0,0,p,[0.0,1.0,2.0],mut item) == 0
+    for k in tessera.P_TRACE_START..=tessera.P_TRACE_MIX {
+        let old = p[k]
+        p[k] = std.f32.NAN
+        assert apply(1.0,3.0,0,p,path,mut item) == 0
+        p[k] = old
+    }
+    p[tessera.P_TRACE_MODE] = 1.5
+    assert apply(1.0,3.0,0,p,path,mut item) == 0
+    p[tessera.P_TRACE_MODE] = 1.0
+    p[tessera.P_TRACE_MIX] = 0.0
+    assert apply(1.0,3.0,0,p,path,mut item) == 1 && item == mark()
+}
+
+namespace tessera.native
+
+test "time brush follows the camera, precedes links and accounts for its retained bytes once" {
+    let project = tessera.Project {
+        width:96,height:96,duration:3.0,
+        layers:[
+            tessera.Layer { shape:"camera",rz:90.0 },
+            tessera.Layer { layout:"line",links:"chain",radius:10.0,count:2.0,trace_lift:20.0,
+                            trace_start:1.0,trace_span:0.0,trace_length:1.0 },
+        ]
+    }
+    let raw = init(project.clone(),Options {})?
+    project.layers[1].trace = [0.0,1.0,0.0,-1.0,0.0,0.0]
+    let brushed = init(move project,Options {})?
+    assert brushed.graph.alloc.bytes == raw.graph.alloc.bytes+24
+    assert draw(mut raw,1.18) && draw(mut brushed,1.18)
+    let origin = raw.surface.batch.instances[3]
+    assert (brushed.surface.batch.instances[3]-origin-20.0).abs()<0.0001
+    assert brushed.surface.batch.instances[7] == raw.surface.batch.instances[7]
+    assert brushed.surface.batch.links[0] == brushed.surface.batch.instances[3]
+    assert brushed.surface.batch.links[4] == raw.surface.batch.instances[19]
+    seek_grid(mut brushed,120,60)
+    assert draw_frame(mut raw,120,60)
+    assert pixels(raw) == pixels(brushed)
+}
+
+test "a time brush on an anchor never moves the pinned child's frame" {
+    let anchor = tessera.Layer { id:"a",shape:"disc",x:6.0,trace_length:1.0,
+                                 trace:[0.0,1.0,0.0],trace_lift:23.0 }
+    let child = tessera.Layer { id:"b",parent:"a",shape:"rect",size:5.0,x:2.0 }
+    let r = init(tessera.Project { width:80,height:64,layers:[move anchor,move child] },Options {})?
+    assert draw(mut r,0.18)
+    assert r.surface.batch.instances[3] == 8.0
+}

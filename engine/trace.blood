@@ -1,0 +1,207 @@
+namespace tessera.trace
+
+// Unit tangent on the camera plane. Standalone taps lift upwards.
+// The normalization also handles rounded or hand-edited stroke data.
+@derive(Copy)
+priv struct Axis { x: f32, y: f32 }
+
+priv fn direction(x: f32, y: f32) -> Axis {
+    let rr = x*x+y*y
+    if rr <= 1e-12 { return Axis {x:0.0,y:-1.0} }
+    let inv = 1.0/rr.sqrt()
+    Axis {x:x*inv,y:y*inv}
+}
+
+priv fn shift(mut dst: [f32], axis: Axis, along: f32, across: f32, depth: f32) {
+    dst[3] += axis.x*along-axis.y*across
+    dst[7] += axis.y*along+axis.x*across
+    dst[11] += depth
+}
+
+priv fn resize(mut dst: [f32], size: f32) {
+    for j in 0..3u64 {
+        dst[j] *= size
+        dst[j+4] *= size
+        dst[j+8] *= size
+    }
+}
+
+// Screen-space squash and stretch with area compensation. Act on all
+// three basis vectors so local rotation and non-uniform scale survive.
+priv fn stretch(mut dst: [f32], axis: Axis, factor: f32) {
+    let across = 1.0/factor
+    for j in 0..3u64 {
+        let x = dst[j]
+        let y = dst[j+4]
+        let amount = (factor-across)*(axis.x*x+axis.y*y)
+        dst[j] = across*x+axis.x*amount
+        dst[j+4] = across*y+axis.y*amount
+    }
+}
+
+priv fn shine(mut dst: [f32], value: f32) {
+    for j in 12..15u64 { dst[j] += (1.0-dst[j])*value }
+}
+
+// Displacement after releasing an underdamped spring from rest.
+// The final smooth envelope brings its velocity exactly back to zero.
+priv fn settle(q: f32) -> f32 {
+    if q <= 0.0 { return 1.0 }
+    if q >= 1.0 { return 0.0 }
+    let (s,c) = std.f32.sin_cos(12.0*q)
+    let v = 1.0-q
+    v*v*(1.0+2.0*q)*(-4.5*q).exp()*(c+0.375*s)
+}
+
+priv fn spring(mut dst: [f32], axis: Axis, q: f32, lift: f32, mix: f32) {
+    let jump = if q < 0.18 { tessera.ease(1,q/0.18) } else { settle((q-0.18)/0.82) }
+    let w = mix*jump
+    shift(mut dst,axis,lift*w,0.0,lift.abs()*0.11*w*jump)
+    stretch(mut dst,axis,1.0+0.21*w)
+}
+
+// The two gates share the same flight in opposite time directions. A hard
+// zero at full mix also removes link endpoints before the first exposure.
+priv fn gate(mut dst: [f32], axis: Axis, q: f32, distance: f32, mix: f32) {
+    let visibility = tessera.ease(1,q/0.38)
+    dst[15] *= (1.0-mix)+mix*visibility
+    let orbit = settle(q)
+    let w = mix*orbit
+    shift(mut dst,axis,distance*w,0.0,-distance.abs()*0.32*w*orbit)
+    resize(mut dst,1.0-0.72*w)
+}
+
+priv fn arch(q: f32) -> f32 {
+    let u = 4.0*q*(1.0-q)
+    u*u
+}
+
+// Hinge perpendicular to the recorded tangent. Rotate in the tangent/Z
+// plane around each copy's own center. Preserve the length of every axis.
+priv fn turn(mut dst: [f32], axis: Axis, q: f32, lift: f32, mix: f32) {
+    let amount = mix*arch(q)
+    let sign: f32 = if lift < 0.0 { -1.0 } else { 1.0 }
+    let (s,c) = std.f32.sin_cos(sign*std.f32.PI*amount)
+    for j in 0..3u64 {
+        let u = dst[j]*axis.x+dst[j+4]*axis.y
+        let z = dst[j+8]
+        let delta = (c-1.0)*u+s*z
+        dst[j] += axis.x*delta
+        dst[j+4] += axis.y*delta
+        dst[j+8] = c*z-s*u
+    }
+    shift(mut dst,axis,0.0,0.0,0.36*lift*amount)
+    shine(mut dst,0.44*s.abs()*mix)
+}
+
+// The copy index and authored seed determine its flight. No particle
+// depends on an earlier frame, the active count or a particular worker.
+priv fn scatter(mut dst: [f32], axis: Axis, q: f32, lift: f32, mix: f32, i: u32, seed: u32) {
+    let azimuth = tessera.layout.random(i,seed)
+    let depth = 2.0*tessera.layout.random(i,seed ^ 0x7f4a7c15)-1.0
+    let radius = 0.46+0.54*tessera.layout.random(i,seed ^ 0x3267598d)
+    let phase = q*(2.0-q)
+    let strength = mix*arch(phase)
+    let reach = lift*strength*radius
+    let (s,c) = std.f32.sin_cos(std.f32.TAU*azimuth)
+    shift(mut dst,axis,reach*(0.25+0.84*c),reach*0.9*s,0.48*depth*reach)
+    let (spin,cs) = std.f32.sin_cos(4.6*depth*strength)
+    let size = 1.0-0.32*strength
+    for j in 0..3u64 {
+        let x = dst[j]
+        let y = dst[j+4]
+        dst[j] = (cs*x-spin*y)*size
+        dst[j+4] = (cs*y+spin*x)*size
+        dst[j+8] *= size
+    }
+}
+
+// Bright leading edge and a longer reflection. A white object still
+// catches the wave through a brief change of aspect and elevation.
+priv fn glint(mut dst: [f32], axis: Axis, q: f32, lift: f32, mix: f32) {
+    let ridge = if q < 0.22 { tessera.ease(1,q/0.22) } else { tessera.ease(1,(1.0-q)/0.78) }
+    let flash = ridge*ridge*mix
+    shine(mut dst,flash)
+    stretch(mut dst,axis,1.0+0.54*flash)
+    shift(mut dst,axis,0.035*lift*flash,0.0,0.08*lift*flash)
+}
+
+priv fn valid_controls(p: [f32]) -> bool {
+    let mode = p[tessera.P_TRACE_MODE]
+    if !mode.is_finite() || mode < 0.0 || mode > 5.0 || mode.floor() != mode { return false }
+    for k in tessera.P_TRACE_START..=tessera.P_TRACE_MIX {
+        if !p[k].is_finite() || p[k] != tessera.clamp_control(k,p[k]) { return false }
+    }
+    p[tessera.P_SEED].is_finite()
+}
+
+// Validate before the first write. Projects already satisfy this contract,
+// but the same kernel is also a direct WebAssembly entry point.
+priv fn valid_trace(path: [f32]) -> bool {
+    if path.len()%3 != 0 || path.len() > 3*65536u64 { return false }
+    for k in 0..path.len()/3 {
+        let pos = path[k*3]
+        let x = path[k*3+1]
+        let y = path[k*3+2]
+        if !pos.is_finite() || (pos < 0.0 && pos != -1.0) || pos > 1.0 { return false }
+        if !x.is_finite() || !y.is_finite() || x.abs() > 1.0 || y.abs() > 1.0 { return false }
+    }
+    true
+}
+
+/// Apply a recorded time brush after the camera and before link construction.
+/// Path triples are arrival fraction and screen tangent. A negative sentinel
+/// of -1 skips that copy. The result is the full instance count, or zero for
+/// malformed input. Input tracks and the recorded stroke remain unchanged.
+pub fn apply(time: f64, duration: f64, looping: u32, p: [f32], path: [f32], mut instances: [f32]) -> u32 {
+    let n = instances.len()/16
+    if n == 0 || n > 65536 || instances.len()%16 != 0 { return 0 }
+    if path.is_empty() { return n.to_u32() }
+    if p.len() < tessera.WIDTH { return 0 }
+    let mix = p[tessera.P_TRACE_MIX]
+    if mix == 0.0 { return n.to_u32() }
+    if !time.is_finite() || !duration.is_finite() || duration <= 0.0 || looping > 1 { return 0 }
+    if !valid_controls(p) || !valid_trace(path) { return 0 }
+    let mode = p[tessera.P_TRACE_MODE].to_u32()
+    let periodic = looping == 1 && mode != 1 && mode != 2
+    let start = p[tessera.P_TRACE_START].to_f64()
+    let span = p[tessera.P_TRACE_SPAN].to_f64()
+    let length = p[tessera.P_TRACE_LENGTH].to_f64()
+    if periodic {
+        // A gesture longer than the loop must finish before the next
+        // trigger. Fit the full envelope within that period.
+        length = length.min(duration)
+        if !(time/duration).is_finite() || !((start+span)/duration).is_finite() { return 0 }
+    } else {
+        if time <= start && mode != 1 { return n.to_u32() }
+        if time >= start+span+length && mode != 2 { return n.to_u32() }
+    }
+    let lift = p[tessera.P_TRACE_LIFT]
+    let seed = p[tessera.P_SEED].to_u32_sat()
+    let count = std.num.min(n,path.len()/3)
+    for i in 0..count {
+        let fraction = path[3*i]
+        if fraction == -1.0 { continue }
+        let age = time-(start+span*fraction.to_f64())
+        if periodic { age -= (age/duration).floor()*duration }
+        if age <= 0.0 && mode != 1 { continue }
+        if age >= length && mode != 2 { continue }
+        let q = (age/length).clamp(0.0,1.0).to_f32()
+        let axis = direction(path[3*i+1],path[3*i+2])
+        let j = i*16
+        match mode {
+            0 => spring(mut instances[j..j+16],axis,q,lift,mix),
+            1 => gate(mut instances[j..j+16],axis,q,-lift,mix),
+            2 => gate(mut instances[j..j+16],axis,1.0-q,lift,mix),
+            3 => turn(mut instances[j..j+16],axis,q,lift,mix),
+            4 => scatter(mut instances[j..j+16],axis,q,lift,mix,i.to_u32(),seed),
+            _ => glint(mut instances[j..j+16],axis,q,lift,mix),
+        }
+    }
+    n.to_u32()
+}
+
+@export("tm_trace")
+pub fn apply_api(time: f64, duration: f64, looping: u32, p: [f32], path: [f32], mut instances: [f32]) -> u32 {
+    apply(time,duration,looping,p,path,mut instances)
+}

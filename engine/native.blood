@@ -38,6 +38,8 @@ priv struct Plan {
     tracks: Vec<f64>
     path: Vec<f32>
     path2: Vec<f32>
+    trace: Vec<f32>
+    trace_loop: bool
     warp: Vec<f32>
     warp_free: bool
     mods: Vec<f32>
@@ -346,7 +348,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
         if run >= run_at { retain(mut a,runs[run].samples.len()*4)? }
         let tracks = compile_tracks(layer)
         let mods = tessera.compile_modifiers(layer.mods)
-        retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+layer.warp.len()+mods.len())*4)?
+        retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+layer.trace.len()+layer.warp.len()+mods.len())*4)?
         plans.push(Plan {
             matte: active.index[i], brush: brushes[i], brush_pin: layer.contact_pin,
             brush_depth: if layer.contact_depth { 1 } else { 0 },
@@ -355,6 +357,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: move tracks, mods: move mods,
             path: move layer.path, path2: move layer.path2,
+            trace: move layer.trace, trace_loop: layer.trace_loop,
             warp: move layer.warp, warp_free: layer.warp_free,
         })
         i += 1
@@ -469,6 +472,13 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
     }
     if b.has_view && !plan.screen {
         if tessera.view_batch(b.view, mut b.values, mut b.instances.slice_mut(0, used)) == 0 { return false }
+    }
+    // The time brush moves the rendered copies, leaving parent pins alone.
+    // Apply each shutter sample at its own clock, then connect the result.
+    if !plan.trace.is_empty() && b.values[tessera.P_TRACE_MIX] > 0.0 {
+        let looping = if plan.trace_loop { 1u32 } else { 0u32 }
+        if tessera.trace.apply(time,scene.duration,looping,b.values,plan.trace,
+                               mut b.instances.slice_mut(0,used)) == 0 { return false }
     }
     let mapped = plan.texture < scene.textures.len()
     if mapped && b.values[tessera.P_SHAPE] == 19.0 {
