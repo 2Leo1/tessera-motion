@@ -165,11 +165,13 @@ priv fn model(cam: View, s: Style, inst: [f32], i: u64, color: Color, mesh: [f32
     let origin = point(inst[i+3],inst[i+7],inst[i+11])
     let clip = near_clip(cam)
     let half_depth = 0.5*(x.z.abs()+y.z.abs()+z.z.abs())
-    if origin.z-half_depth > clip { return }
+    // Letter blocks can extend beyond the unit cube in all three axes.
+    let bounded = s.shape != 23
+    if bounded && origin.z-half_depth > clip { return }
     let w = 1.0-(origin.z-half_depth)*cam.inv
     let half_width = 0.5*(x.x.abs()+y.x.abs()+z.x.abs())
     let half_height = 0.5*(x.y.abs()+y.y.abs()+z.y.abs())
-    if (origin.x.abs()-half_width)*cam.scale >= cam.cx*w || (origin.y.abs()-half_height)*cam.scale >= cam.cy*w { return }
+    if bounded && ((origin.x.abs()-half_width)*cam.scale >= cam.cx*w || (origin.y.abs()-half_height)*cam.scale >= cam.cy*w) { return }
     // Orthogonal basis with independent axis stretch. The inverse transpose
     // is each column divided by its squared length, computed once per draw.
     let xx = dot(x,x)

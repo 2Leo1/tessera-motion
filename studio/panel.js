@@ -90,6 +90,15 @@ function bindingList(l) {
   return s+command('bind','plus');
 }
 function typeControls(l) {
+  if(l.shape==='letters'){
+    const params={extrusion:[.01,2],tracking:[-.06,1],leading:[1,3]};
+    return '<textarea maxlength="16384" id="text-entry" aria-label="'+tr('contents')+'" rows="2">'+esc(l.text)+'</textarea>'+
+      '<p class="muted">Signal Mono · 3D</p>'+
+      Object.entries(params).map(([field,[min,max]])=>row(field,'<input type="range" class="range" min="'+min+'" max="'+max+
+        '" step=".01" value="'+l[field]+'" data-type-setting="'+field+'" aria-label="'+esc(tr(field))+'">'+
+        '<input type="number" class="value" min="'+min+'" max="'+max+'" step=".01" value="'+l[field]+
+        '" data-type-setting="'+field+'" aria-label="'+esc(tr(field))+' · '+tr('value')+'">')).join('');
+  }
   const fonts=['sans-serif','serif','monospace','system-ui','Georgia','Impact','Arial','Verdana','Trebuchet MS','Courier New'];
   if (!fonts.includes(l.font)) fonts.push(l.font);
   return '<textarea maxlength="16384" id="text-entry" aria-label="'+tr('contents')+'" rows="2">'+esc(l.text)+'</textarea>'+
@@ -114,7 +123,7 @@ function inspect() {
   const header='<div class="title row"><div class="cluster"><span class="icon" style="color:'+l.color+'">'+icon(glyph(l),16)+'</span>'+
     '<button data-go="rename" '+attr('rename')+'><span>'+esc(l.name)+'</span></button></div><div class="cluster">'+
     (l.locked?btn('unlock','lock',14):'')+btn('more','more')+btn('collapse','close')+'</div></div>';
-  const type=l.shape==='text',shader=l.shape==='shader';
+  const type=l.shape==='text'||l.shape==='letters',shader=l.shape==='shader';
   if (type) expanded.add('text');
   if (shader) expanded.add('shader');
   const geometry=field('shape','shape',glyph(l))+slider('size')+slider('count')+colorRow('color');
@@ -177,6 +186,8 @@ function updateControls() {
   for (const row of $all('details[open] [data-row]',panel)) {
     const name=row.dataset.row;
     if (!C.controls[name]) {
+      const solid=row.querySelector('input[type=range][data-type-setting]');
+      if(solid)progress(solid,l[name]);
       const fx=row.querySelector('input[type=range][data-fx]');
       if(fx)progress(fx,scene[name]);
       continue;
@@ -259,6 +270,11 @@ function applyChoice(k,value) {
         if (!l.tilt && !l.turn) {l.tilt=-22;l.turn=31;}
       }
       if (value==='text') {l.sx=1;l.sy=1;l.size=128;}
+      if (value==='letters'){
+        l.sx=1;l.sy=1;l.size=128;
+        if(l.material==='flat')l.material='satin';
+        if(l.count>12){l.count=1;l.layout='single';}
+      }
     }
     if (k==='shader') { if(value==='custom')return; l.source=''; }
     if (k==='layout' && value!=='single' && l.count===1 && !l.keys.some(q=>q.field==='count')) {
@@ -274,6 +290,21 @@ panel.addEventListener('focusin',e=>{
 panel.addEventListener('input',e=>{
   const l=selected(),a=e.target,d=a.dataset;
   if (!l || busy || (l.locked && !d.fx))return;
+  if(l.shape==='letters'&&(d.typeSetting||a.id==='text-entry')){
+    const field=d.typeSetting||'text';
+    if(field!=='text'&&!Number.isFinite(a.valueAsNumber))return;
+    if(!['text','extrusion','tracking','leading'].includes(field))return;
+    capture();
+    const before=l[field];
+    l[field]=field==='text'?a.value:clamp(a.valueAsNumber,+a.min,+a.max);
+    try {engine.assets.prepareType(scene,engine.motion);}
+    catch(err){l[field]=before;a.value=String(before);report(err);return;}
+    if(field!=='text'){
+      for(const b of $all('[data-type-setting="'+field+'"]',panel))if(b!==a)b.value=String(l[field]);
+      updateControls();
+    }
+    invalidate();return;
+  }
   if (d.field || d.fx) {
     if (a.value==='' || !Number.isFinite(a.valueAsNumber)) return;
     capture();
@@ -320,6 +351,7 @@ panel.addEventListener('change',e=>{
     [r.min,r.max]=rangeFor(d.field,+a.value);
   }
   if (d.fx) a.value=String(scene[d.fx]);
+  if (d.typeSetting)a.value=String(l[d.typeSetting]);
   commit();
   if (d.color) arrange();
   updateControls();

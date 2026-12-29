@@ -94,6 +94,9 @@
     for (const k of selectors) pick(a[k], path + k, C[C.selectors[k]]);
     for (const k of ['name','id','font','shader','parent','asset']) word(a[k], path+k);
     word(a.text,path+'text',16384);
+    number(a.extrusion,path+'extrusion',.01,2);
+    number(a.tracking,path+'tracking',-.06,1);
+    number(a.leading,path+'leading',1,3);
     word(a.source,path+'source',262144);
     for (const k of ['color','end_color']) a[k] = color(a[k],path+k);
     number(a.seed,path+'seed',0,4294967295,true);

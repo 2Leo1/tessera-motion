@@ -33,6 +33,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
       try{
         if(current!==i){
           renderer.motion.set(model);
+          if(tag==='example')renderer.assets.prepareType(model,renderer.motion);
           const f=Math.min(out.width/model.width,out.height/model.height);
           renderer.resize(Math.max(1,Math.round(model.width*f)),Math.max(1,Math.round(model.height*f)));
           current=i;
@@ -133,7 +134,7 @@ function colorIdeas() {
   ];
   return looks.map(([name,background,a,b,c])=>{
     const layers=scene.layers.map((l,i)=>l.locked||l.shape==='camera'||l.shape==='image'?l:
-      {...l,color:l.shape==='text'?c:i%3===0?a:i%3===1?b:c,end_color:i%3===0?b:i%3===1?c:a,
+      {...l,color:['text','letters'].includes(l.shape)?c:i%3===0?a:i%3===1?b:c,end_color:i%3===0?b:i%3===1?c:a,
         blend:background==='#e5e3d9'||background==='#e7ff31'?'normal':l.blend});
     return {name,model:{...scene,background,layers}};
   });

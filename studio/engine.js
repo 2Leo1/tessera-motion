@@ -18,6 +18,10 @@
         if (layer.shape==='image' || layer.shape==='text') {
           const image=assets.sprite(layer);
           if (image) scratch=Math.max(scratch,image.width*image.height*4);
+        } else if (layer.shape==='letters') {
+          const label=assets.title(layer);
+          scratch=Math.max(scratch,label?.vertices.byteLength || 0);
+          if(label?.fallbacks)warnings.add('letterFallback');
         } else if (layer.shape==='mesh') {
           scratch=Math.max(scratch,assets.vertices(layer.asset)?.byteLength || 0);
         }
@@ -48,7 +52,7 @@
           }
           new Uint8Array(buf,extra,data.length).set(data);
         }
-        const geomPtr = s.layer.shape==='mesh' ? extra : b+motion.meshAt;
+        const geomPtr = (s.layer.shape==='mesh'||s.layer.shape==='letters') ? extra : b+motion.meshAt;
         new Float32Array(buf,geomPtr,geo.length).set(geo);
         if (!motion.e.tm_raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
             b+motion.valuesAt,T.WIDTH,b+motion.dstAt,16*s.count,b+motion.linksAt,16*s.segments,s.opacity,

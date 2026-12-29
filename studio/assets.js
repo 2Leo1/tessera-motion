@@ -54,6 +54,7 @@
       this.files = new Map();
       this.labels = new Map();
       this.labelPixels=0;
+      this.titles=new Map();
     }
     load(scene,motion) {
       const current = new Map(), pending=[];
@@ -77,8 +78,25 @@
           current.set(asset.id,row);
         }
       }
+      this.prepareType(scene,motion);
       this.files = current;
       return pending.length ? Promise.all(pending) : Promise.resolve();
+    }
+    prepareType(scene,motion) {
+      const current=new Map();
+      let bytes=0;
+      for(const l of scene.layers)if(l.shape==='letters'){
+        const key=T.typeKey(l);
+        if(current.has(key))continue;
+        const mesh=this.titles.has(key)?this.titles.get(key):T.typeMesh(motion,l);
+        bytes+=mesh?.vertices.byteLength||0;
+        if(bytes>192*1024*1024)throw new RangeError('Signal Mono · 192 MiB');
+        current.set(key,mesh);
+      }
+      this.titles=current;
+    }
+    title(layer) {
+      return this.titles.get(T.typeKey(layer));
     }
     sprite(layer) {
       if (layer.shape === 'text') {
@@ -118,6 +136,7 @@
       if (canvas) motion.e.tm_aspect(canvas.width/canvas.height, motion.ptr+motion.dstAt,16*count);
     }
     if (shape === 21) return assets.vertices(layer.asset);
+    if (shape === 23) return assets.title(layer)?.vertices;
     if (shape <= 2 || shape >= 18) return motion.mesh(0);
     return motion.mesh(shape, detail(count,quality));
   }

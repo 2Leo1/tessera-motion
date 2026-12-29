@@ -102,6 +102,9 @@ priv fn layer_issue(layer: Layer) -> str {
     if !fits(layer.asset, 512) { return "asset exceeds 512 characters" }
     if !fits(layer.shader, 512) { return "shader exceeds 512 characters" }
     if !fits(layer.font, 512) { return "font exceeds 512 characters" }
+    if !layer.extrusion.is_finite() || layer.extrusion < 0.01 || layer.extrusion > 2.0 { return "extrusion must be 0.01 to 2" }
+    if !layer.tracking.is_finite() || layer.tracking < -0.06 || layer.tracking > 1.0 { return "tracking must be -0.06 to 1" }
+    if !layer.leading.is_finite() || layer.leading < 1.0 || layer.leading > 3.0 { return "leading must be 1 to 3" }
     if !fits(layer.text, 16384) { return "text exceeds 16,384 characters" }
     if !fits(layer.source, 262144) { return "source exceeds 262,144 characters" }
     if !layer.start.is_finite() || layer.start < 0.0 || layer.start > 1000000000.0 {

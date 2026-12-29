@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build'
 ENGINE = ROOT / 'engine'
 WEB = ROOT / 'studio'
-CORE = ['scene', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing', 'svg']
+CORE = ['scene', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing', 'svg', 'type']
 def run(cmd, cwd=ENGINE, **kwargs):
     print('+', ' '.join(map(str,cmd)),flush=True)
     subprocess.run(cmd,cwd=cwd,check=True,**kwargs)

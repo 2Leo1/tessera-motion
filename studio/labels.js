@@ -63,6 +63,8 @@ Object.assign(dictionary,{
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',
   newCamera:'Camera|Камера',shot:'Camera|Камера',screen:'Overlay|Поверх',
   viewPath:'Camera moves|Движение камеры',orbitShot:'Orbit 360°|Облёт на 360°',pushShot:'Push in|Наезд',panShot:'Tracking shot|Проезд',stillShot:'Reset camera|Сброс камеры',
+  newLetters:'3D lettering|Объёмный текст',letterFallback:'Signal Mono has no glyph for part of this text|В Signal Mono нет некоторых знаков',
+  extrusion:'Extrusion|Толщина',tracking:'Tracking|Интервал',leading:'Leading|Интерлиньяж',
   newSvg:'SVG outlines…|Контуры SVG…',traceSvg:'Animate outlines|Оживить контуры',
   newImage:'Image…|Изображение…',newShader:'Shader layer|Шейдер',moreShapes:'All shapes|Все формы',
   reset:'Reset|Сбросить',motionName:'Style|Стиль', newParticles:'Particle field|Поле частиц', new3d:'3D object|Объект 3D',
@@ -81,7 +83,7 @@ Object.assign(dictionary,{
   layers:'Layers|Слои',parentOff:'Independent|Независимо', more:'Layer actions|Действия со слоем'
 });
 const optionRU={
-  shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера',
+  shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера|Объёмный текст',
   layouts:'Одна точка|Кольцо|Сетка|Линия|Спираль|Филлотаксис|Сфера|Тор|Винтовая линия|Волна|Лиссажу|Сердце|Облако|По контуру|Трилистник|Роза|Тоннель|Мёбиус|Куб|Маятники|Ракушка|Двойная спираль|Кольца Хопфа|Бабочка|Галактика|Гильберт|Снежинка|Корона|Вихрь|Папоротник',
   motions:'Покой|Орбита|Пульс|Кувырок|Волна|Скручивание|Стая|Рябь|Качели|Фонтан|Взрыв|Трепет|Сгиб|Прилив|Механизм|Прыжки|Пролёт|Погоня|Лента|Рассеивание|Сердцебиение|Вихрь|Проявление|Конвейер',
   eases:'Равномерно|Плавно|Ступень|Разгон|Торможение|Разгон и стоп|Инерция|Отскок|Пружина|Синус|Экспонента|4 шага|8 шагов|Шёлк|Упруго|Щелчок|Кривая Безье',
@@ -90,7 +92,7 @@ const optionRU={
   blends:'Обычное|Сложение|Умножение|Экран',modes:'Вручную|Цикл|Волна|Каскад|Случайно',
   palettes:'Градиент|Чередование|Полосы|Пульс|Случайная|Спектр|Сплошной'
 };
-const optionEN={bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
+const optionEN={letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
   heartbeats:'Heartbeat',normal:'Normal',inOut:'Ease in & out',in:'Ease in',out:'Ease out',expo:'Exponential',step4:'4 steps',
   step8:'8 steps',snap:'Snap',quint:'Smoother',pointerX:'Pointer X',pointerY:'Pointer Y',low:'Bass',mid:'Mids',high:'Treble',
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};
@@ -111,7 +113,7 @@ function tr(id) {
 function label(id){return tr(id)+(keys[id]?'  '+keys[id]:'');}
 function attr(id){return 'title="'+esc(label(id))+'" aria-label="'+esc(tr(id))+'"';}
 function btn(action,glyph,sz=17){return '<button type="button" data-go="'+action+'" '+attr(action)+'>'+icon(glyph,sz)+'</button>';}
-const glyphs={camera:'camera',disc:'circle',ring:'torus',rect:'tile',star:'spark',hexagon:'grid',heart:'flower',triangle:'pyramid',diamond:'diamond',
+const glyphs={letters:'letters',camera:'camera',disc:'circle',ring:'torus',rect:'tile',star:'spark',hexagon:'grid',heart:'flower',triangle:'pyramid',diamond:'diamond',
   cube:'box',mesh:'box',sphere:'sphere',cone:'pyramid',octahedron:'diamond',icosahedron:'box',torus:'torus',cylinder:'torus',knot:'orbit',
   mobius:'wave',surface:'grid',text:'text',shader:'shader',image:'image'};
 function glyph(l){return l.size===0 && l.links!=='none' ? 'line' : glyphs[l.shape]||'circle';}

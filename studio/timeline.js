@@ -11,6 +11,14 @@ function timelineWidth() {
 function tickLabel(t) {
   return t<60?Number(t.toFixed(3))+'s':Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 }
+function laneHue(hex){
+  const n=parseInt(hex.slice(1),16);
+  const c=[n>>16,(n>>8)&255,n&255];
+  const brightness=.2126*c[0]+.7152*c[1]+.0722*c[2];
+  if(brightness>=128)return hex;
+  const gain=(128-brightness)/(255-brightness);
+  return '#'+c.map(v=>Math.round(v+(255-v)*gain).toString(16).padStart(2,'0')).join('');
+}
 function arrange() {
   const lanes=el('lanes');
   const width=timelineWidth()*timelineZoom;
@@ -59,7 +67,7 @@ function arrange() {
       const title=indices.map(index=>tr(l.keys[index].field)).join(', ')+' · '+Number(t.toFixed(5))+'s';
       diamonds+='<button class="key '+(indices.some(index=>l.keys[index]===selectedKey)?'chosen':'')+'" data-keyindex="'+k+'" title="'+esc(title)+'" aria-label="'+esc(title)+'" style="left:'+percent(t)+'"></button>';
     }
-    list.push('<div class="track '+(l.id===sel?'active ':'')+(l.enabled?'':'muted')+'" data-id="'+id+'" style="--hue:'+l.color+'">'+
+    list.push('<div class="track '+(l.id===sel?'active ':'')+(l.enabled?'':'muted')+'" data-id="'+id+'" style="--hue:'+laneHue(l.color)+'">'+
       '<div class="label"><button data-go="visibility" aria-pressed="'+l.enabled+'" '+attr('visibility')+'>'+icon(l.enabled?'eye':'hidden',16)+'</button>'+
       '<i>'+icon(glyph(l),14)+'</i><button class="name" data-go="choose" title="'+esc(l.name)+'"><span>'+esc(l.name)+'</span></button>'+
       (l.locked?btn('unlock','lock',13):'')+btn('more','more',14)+'</div><div class="lane">'+clip+diamonds+'</div></div>');

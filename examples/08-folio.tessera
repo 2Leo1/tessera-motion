@@ -1,0 +1,30 @@
+{
+ "name":"Signal mono","width":1920,"height":1080,"duration":6,"fps":60,"bpm":120,
+ "background":"#0b111c","bloom":0.12,"grain":0.24,"vignette":0.34,
+ "layers":[
+  {"id":"grid","name":"Coordinates","shape":"rect","count":1225,"layout":"grid","radius":1150,"flatness":0.61,"size":2.4,
+   "color":"#546076","end_color":"#b9abb1","opacity":0.42,"screen":true,"spin":1,"motion":"tide","amount":0.12},
+  {"id":"notches","name":"Engraved scale","layout":"ring","count":180,"shape":"rect","radius":547,"size":2,"sx":11,"fan":1,
+    "color":"#c36b4c","end_color":"#ff9461","opacity":0.85,"motion":"orbit","speed":1,"tilt":36,"z":-140},
+  {"id":"beacon","name":"Flying marker","parent":"notches","pin":7,"shape":"disc","color":"#fff2dc","size":12,"echoes":6,
+    "shutter":0.12,"wrap_trails":true,"falloff":1,"glow":1.4},
+  {"name":"North rail","screen":true,"x":-657,"y":-432,"shape":"rect","size":2,"sx":90,"color":"#ff7b51","pulse":0.33},
+  {"name":"South rail","screen":true,"x":657,"y":432,"shape":"rect","size":2,"sx":90,"color":"#ff7b51","pulse":0.33},
+  {"name":"Edition","shape":"letters","size":20,"screen":true,"text":"FONT  01    /    SIGNAL MONO","tracking":0.11,
+    "color":"#b1b8c5","x":461,"y":-432},
+  {"name":"Specimen","shape":"letters","size":20,"screen":true,"text":"LATIN  +  CYRILLIC","tracking":0.11,
+    "color":"#b1b8c5","x":-560,"y":432},
+  {"name":"Camera","shape":"camera","color":"#b5a7fa",
+    "keys":[{"field":"ry","time":0,"value":-22,"ease":"sine"},{"field":"ry","time":3,"value":23,"ease":"sine"},{"field":"ry","time":6,"value":-22},
+     {"field":"rx","time":0,"value":9,"ease":"sine"},{"field":"rx","time":3,"value":-6,"ease":"sine"},{"field":"rx","time":6,"value":9},
+     {"field":"rz","time":0,"value":7,"ease":"sine"},{"field":"rz","time":3,"value":-4,"ease":"sine"},{"field":"rz","time":6,"value":7}]},
+  {"name":"Second line","shape":"letters","text":"СИГНАЛ","size":211,"color":"#f67443","y":133,
+    "material":"chrome","shine":0.85,"extrusion":0.4,"tracking":0.03,
+    "keys":[{"field":"rx","time":0,"value":0,"ease":"hold"},{"field":"rx","time":2.14,"value":0,"ease":"quint"},
+      {"field":"rx","time":3.4,"value":360,"ease":"hold"},{"field":"rx","time":6,"value":360}]},
+  {"name":"Headline","shape":"letters","text":"SIGNAL","size":211,"color":"#f2ede1","y":-135,
+    "material":"satin","shine":1.1,"extrusion":0.42,"tracking":0.03,
+    "keys":[{"field":"rx","time":0,"value":0,"ease":"hold"},{"field":"rx","time":1.86,"value":0,"ease":"quint"},
+      {"field":"rx","time":3.12,"value":360,"ease":"hold"},{"field":"rx","time":6,"value":360}]}
+ ]
+}

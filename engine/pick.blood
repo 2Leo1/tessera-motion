@@ -66,6 +66,13 @@ pub fn hit(p: [f32], m: [f32], mesh: [f32], x: f32, y: f32, lens: f32, slop: f32
     let limit = if lens > 0.0 { 0.999*lens } else { std.f32.INFINITY }
     let kind = p[tessera.P_SHAPE].to_u32_sat()
     let flat = kind <= 2 || (kind>=18 && kind<=20)
+    let extent = 1.0f32
+    if kind == 23 {
+        for j in 0..mesh.len()/8 {
+            let pt = point(mesh,8*j)
+            extent = extent.max(dot(pt,pt))
+        }
+    }
     let best = std.f32.NEG_INFINITY
     let result: u32 = 0
     for i in 0..m.len()/16 {
@@ -84,7 +91,7 @@ pub fn hit(p: [f32], m: [f32], mesh: [f32], x: f32, y: f32, lens: f32, slop: f32
         let margin = slop*(1.0-center.z*k).max(0.0)
         let h = cross(o,d)
         let norm = dot(d,d)
-        if dot(h,h) > (2.0*width+2.0*margin*margin)*norm { continue }
+        if dot(h,h) > (2.0*extent*width+2.0*margin*margin)*norm { continue }
         let origin = V { x:dot(o,a)/aa,y:dot(o,b)/bb,z:dot(o,c)/cc }
         let dir = V { x:dot(d,a)/aa,y:dot(d,b)/bb,z:dot(d,c)/cc }
         let z = if flat {

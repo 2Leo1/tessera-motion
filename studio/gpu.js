@@ -270,6 +270,7 @@
         this.vertices+=segments*6;
       }
       if (v[P.size]===0) return;
+      if(shape===23 && this.assets.title(layer)?.fallbacks)this.warnings.add('letterFallback');
       const data = T.geometry(this.motion,this.assets,s,this.quality);
       if (!data) return;
       let prog=this.base;
@@ -299,7 +300,7 @@
       this.upload(instances);
       g.enable(g.DEPTH_TEST);
       g.clear(g.DEPTH_BUFFER_BIT);
-      if ((shape>=8 && shape<=17 || shape===21) && mat!==4 && (mat===3 || v[P.opacity]*s.opacity<.9999)) {
+      if ((shape>=8 && shape<=17 || shape===21 || shape===23) && mat!==4 && (mat===3 || v[P.opacity]*s.opacity<.9999)) {
         g.colorMask(false,false,false,false);
         g.drawArraysInstanced(g.TRIANGLES,0,data.length/8,count);
         g.colorMask(true,true,true,true);

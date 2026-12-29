@@ -6,7 +6,7 @@ function commandSearch() {
     commands.push({name,group,sym,fn,hotkey,titles:aliases.split('|').map(normalize),terms:normalize([name,group,aliases].join(' '))});
   };
   const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
-  const basic=['newType','newShape','new3d','newParticles','newCamera','newLines','newShader','newSvg','newMesh','newImage'];
+  const basic=['newType','newLetters','newShape','new3d','newParticles','newCamera','newLines','newShader','newSvg','newMesh','newImage'];
   const layer=selected();
   const ops=['ideas','scenes','take','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
     'linkMode','time','focus','zoomReset','language','help'];
@@ -15,9 +15,9 @@ function commandSearch() {
     if(!layer.locked)ops.push('rename','bind','accent','forward','back');
     if(layer.shape==='shader' && !layer.locked)ops.push('editShader');
   }
-  const glyphs={newType:'text',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
+  const glyphs={newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
-  const aliases={sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
+  const aliases={newLetters:'3d шрифт надпись заголовок type signal mono текст',sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
     importAudio:'audio звук музыка ритм bpm',newMesh:'obj модель',newSvg:'path кривая',
     newCamera:'облет наезд zoom pan',language:'английский русский english russian язык',ideas:'animate presets анимировать пресеты шаблон',export:'video png gif mp4 webm zip html видео',settings:'canvas size duration fps resolution размер холст длительность фон background'};
   for(const key of ops){

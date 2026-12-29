@@ -1,0 +1,203 @@
+namespace tessera.typeface
+
+// Glyphs share a 24 x 32 cap grid. X points right, Y down, Z toward the
+// viewer. Keep the 2D contours in double precision until the mesh is baked.
+@derive(Copy)
+priv struct Point {
+    x: f64
+    y: f64
+}
+
+@derive(Copy)
+priv struct Vertex {
+    x: f32
+    y: f32
+    z: f32
+    nx: f32 = 0.0
+    ny: f32 = 0.0
+    nz: f32 = 0.0
+}
+
+priv fn vertex(p: Point, z: f32) -> Vertex {
+    Vertex { x: (p.x/32.0).to_f32(), y: (p.y/32.0).to_f32(), z }
+}
+
+// A fixed-width inset preserves the counter shapes while Z depth varies.
+// The facet normals come directly from the final triangle winding.
+priv fn face(mut dst: Vec<Vertex>, a: Vertex, b: Vertex, c: Vertex) {
+    let ux = b.x-a.x
+    let uy = b.y-a.y
+    let uz = b.z-a.z
+    let vx = c.x-a.x
+    let vy = c.y-a.y
+    let vz = c.z-a.z
+    let nx = uy*vz-uz*vy
+    let ny = uz*vx-ux*vz
+    let nz = ux*vy-uy*vx
+    let k = 1.0 / (nx*nx+ny*ny+nz*nz).sqrt()
+    let x = nx*k
+    let y = ny*k
+    let z = nz*k
+    dst.push(Vertex { nx:x, ny:y, nz:z, ..a })
+    dst.push(Vertex { nx:x, ny:y, nz:z, ..b })
+    dst.push(Vertex { nx:x, ny:y, nz:z, ..c })
+}
+
+priv fn strip(mut dst: Vec<Vertex>, a: Vertex, b: Vertex, c: Vertex, d: Vertex) {
+    face(mut dst,a,b,c)
+    face(mut dst,a,c,d)
+}
+
+priv fn turn(a: Point, b: Point, c: Point) -> f64 {
+    (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)
+}
+
+priv fn same(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y }
+
+priv fn inward(a: Point, b: Point) -> Point {
+    let dx = b.x-a.x
+    let dy = b.y-a.y
+    let k = 1.0/(dx*dx+dy*dy).sqrt()
+    Point { x:-dy*k, y:dx*k }
+}
+
+priv fn wall(mut dst: Vec<Vertex>, mut loop_points: Vec<Point>, hole: bool, half: f32) -> Vec<Point> {
+    let n = loop_points.len()
+    let area = 0.0f64
+    for i in 0..n {
+        let p = loop_points[i]
+        let q = loop_points[(i+1)%n]
+        area += p.x*q.y - p.y*q.x
+    }
+    if (area < 0.0) != hole { loop_points.reverse() }
+    let inside = Vec.with_capacity<Point>(n)
+    for i in 0..n {
+        let v = loop_points[i]
+        let a = inward(loop_points[(i+n-1)%n],v)
+        let b = inward(v,loop_points[(i+1)%n])
+        let k = 0.44/(1.0 + a.x*b.x + a.y*b.y)
+        inside.push(Point { x:v.x+k*(a.x+b.x), y:v.y+k*(a.y+b.y) })
+    }
+    let edge = half - half.min(0.028)*0.5
+    for i in 0..n {
+        let j = (i+1)%n
+        let a = loop_points[i]
+        let b = loop_points[j]
+        let c = inside[j]
+        let d = inside[i]
+        strip(mut dst,vertex(a,-edge),vertex(b,-edge),vertex(b,edge),vertex(a,edge))
+        strip(mut dst,vertex(a,edge),vertex(b,edge),vertex(c,half),vertex(d,half))
+        strip(mut dst,vertex(d,-half),vertex(c,-half),vertex(b,-edge),vertex(a,-edge))
+    }
+    inside
+}
+
+// Connect a counter to the nearest corner of this component. The bridge
+// is traversed twice with opposite winding. No wall is emitted on it.
+priv fn bridge(outside: [Point], hole: [Point]) -> Vec<Point> {
+    let p: u64 = 0
+    let q: u64 = 0
+    let best = std.f64.MAX
+    for i in 0..outside.len() {
+        // A second counter gets a distinct bridge endpoint.
+        let used = for k in 0..outside.len() {
+            if k != i && same(outside[i],outside[k]) { break true }
+        } else { false }
+        if used { continue }
+        for j in 0..hole.len() {
+            let dx = outside[i].x-hole[j].x
+            let dy = outside[i].y-hole[j].y
+            let d = dx*dx+dy*dy
+            if d < best {
+                best = d
+                p = i
+                q = j
+            }
+        }
+    }
+    let ring = Vec.with_capacity<Point>(outside.len()+hole.len()+2)
+    for i in 0..(p+1) { ring.push(outside[i]) }
+    for j in 0..(hole.len()+1) { ring.push(hole[(j+q)%hole.len()]) }
+    for i in p..outside.len() { ring.push(outside[i]) }
+    ring
+}
+
+priv fn ear(points: [Point], a: Point, b: Point, c: Point) -> bool {
+    if turn(a,b,c) <= 1.0e-8 { return false }
+    for p in points {
+        if same(p,a) || same(p,b) || same(p,c) { continue }
+        if turn(a,b,p) >= -1.0e-9 && turn(b,c,p) >= -1.0e-9 && turn(c,a,p) >= -1.0e-9 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn cap(mut dst: Vec<Vertex>, mut ring: Vec<Point>, half: f32) fails { InvalidType } {
+    while ring.len() >= 3 {
+        let n = ring.len()
+        let cut = for i in 0..n {
+            let a = ring[(i+n-1)%n]
+            let b = ring[i]
+            let c = ring[(i+1)%n]
+            if !ear(ring,a,b,c) { continue }
+            face(mut dst,vertex(a,half),vertex(b,half),vertex(c,half))
+            face(mut dst,vertex(c,-half),vertex(b,-half),vertex(a,-half))
+            let _old = ring.remove_copy(i) ?? b
+            break true
+        } else { false }
+        // Only the bundled coordinate tables reach this routine.
+        if !cut { fail InvalidType { code: 3 } }
+    }
+    ring.clear()
+}
+
+priv fn coordinate(s: str, mut i: u64) -> f64 {
+    let value = 0.0f64
+    while i < s.len() && s.byte(i)>='0' && s.byte(i)<='9' {
+        value = value*10.0 + (s.byte(i)-'0').to_f64()
+        i += 1
+    }
+    value
+}
+
+// Commas pair coordinates. A slash starts a counter, a bar a separate
+// component. The data are private constants, independent of user input.
+priv fn solid(source: str, depth: f32, capacity: u64) -> Vec<Vertex> fails { InvalidType } {
+    let half = depth*0.5
+    let dst = Vec.with_capacity<Vertex>(capacity)
+    let ring: Vec<Point> = []
+    let points: Vec<Point> = []
+    let i: u64 = 0
+    let hole = false
+    while i < source.len() {
+        let x = coordinate(source,mut i)
+        i += 1
+        let y = coordinate(source,mut i)
+        points.push(Point { x,y })
+        let token = if i < source.len() { source.byte(i) } else { '|' }
+        i += 1
+        if token == ' ' { continue }
+        let edge = wall(mut dst,mut points,hole,half)
+        if hole { ring = bridge(ring,edge) } else { ring = move edge }
+        points.clear()
+        if token == '|' { cap(mut dst,mut ring,half)? }
+        hole = token == '/'
+    }
+    if dst.len() != capacity { fail InvalidType { code: 3 } }
+    dst
+}
+
+// Six side triangles per edge, plus a pair of triangulated caps. Each
+// counter adds two bridge vertices. Each connected cap omits two ears.
+priv fn required(source: str) -> u64 {
+    let total: u64 = 0
+    let components: u64 = 1
+    for i in 0..source.len() {
+        let c = source.byte(i)
+        if c == ',' { total += 24 }
+        if c == '/' { total += 12 }
+        if c == '|' { components += 1 }
+    }
+    total - 12*components
+}

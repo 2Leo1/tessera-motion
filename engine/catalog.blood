@@ -23,6 +23,9 @@ pub struct Layer {
     pub end: f64 = 0.0
     pub text: str = "HELLO"
     pub font: str = "sans-serif"
+    pub extrusion: f32 = 0.16
+    pub tracking: f32 = 0.0
+    pub leading: f32 = 1.25
     pub shader: str = "silk"
     pub source: str = ""
     pub id: str = ""
@@ -402,6 +405,7 @@ pub fn shapes_id(key: str) -> i32 {
     if key == "shader" { return 20 }
     if key == "mesh" { return 21 }
     if key == "camera" { return 22 }
+    if key == "letters" { return 23 }
     -1
 }
 

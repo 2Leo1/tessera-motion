@@ -19,6 +19,10 @@ function newItem(type) {
   const shapeDefaults={
     newCamera:{shape:'camera',color:'#b5a7fa',start:scene.layers.some(l=>l.shape==='camera')?seconds():0},
     newShape:{shape:'disc',size:r*.19,color:'#ffa15e'},
+    newLetters:{shape:'letters',size:r*.19,material:'chrome',text:'SIGNAL',extrusion:.29,
+      rx:-7,ry:24,rz:-7,color:'#ff9057',shine:.8,keys:[
+        {field:'ry',time:0,value:24,ease:'sine'},{field:'ry',time:scene.duration*.5,value:-24,ease:'sine'},
+        {field:'ry',time:scene.duration,value:24,ease:'sine'}]},
     newType:{shape:'text',size:r*.165,text:'TESSERA',color:'#f8f2e7'},
     newParticles:{shape:'disc',layout:'phyllotaxis',count:1100,radius:r*.34,size:r*.009,
       motion:'vortex',turns:2.4,color:'#83e9ff',end_color:'#ff8a62',glow:.35,shift:1,palette:'pulse'},
@@ -31,13 +35,13 @@ function newItem(type) {
   if(!shapeDefaults[type])return;
   edit(()=>addLayer({name:tr(type),...shapeDefaults[type]}));
   changeMode('select');
-  if(type==='newType'){
+  if(type==='newType'||type==='newLetters'){
     const input=el('text-entry');
     input.focus();input.select();
   }
 }
 function layerMenu(target) {
-  const types=[['newShape','circle'],['newType','text'],['new3d','box'],['newParticles','spark'],['newLines','line'],
+  const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newParticles','spark'],['newLines','line'],
     ['newShader','shader'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
 }

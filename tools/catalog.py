@@ -19,8 +19,8 @@ add('/// Times are seconds. A zero end time follows the project duration.')
 add('@derive(std.Json)')
 add('pub struct Layer {')
 for k,v in defaults.items():
-    dtype={'start':'f64','end':'f64','path':'Vec<f32>','path2':'Vec<f32>','keys':'Vec<Key>','bindings':'Vec<Binding>','mods':'Vec<Modifier>','seed':'u32','pin':'u32'}.get(k,'bool' if isinstance(v,bool) else 'str')
-    add(f'    pub {k}: {dtype} = {float(v) if dtype=="f64" else lit(v)}')
+    dtype={'start':'f64','end':'f64','extrusion':'f32','tracking':'f32','leading':'f32','path':'Vec<f32>','path2':'Vec<f32>','keys':'Vec<Key>','bindings':'Vec<Binding>','mods':'Vec<Modifier>','seed':'u32','pin':'u32'}.get(k,'bool' if isinstance(v,bool) else 'str')
+    add(f'    pub {k}: {dtype} = {float(v) if dtype in ("f32","f64") else lit(v)}')
 for k,v in controls.items():
     add(f'    pub {k}: f32 = {float(v[0])}')
 add('}')

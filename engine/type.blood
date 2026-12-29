@@ -1,0 +1,180 @@
+namespace tessera.typeface
+
+/// Error codes match the positive values of the results in docs/type.md.
+@derive(Copy)
+pub struct InvalidType {
+    pub code: i32
+}
+
+priv const WIDTH: f32 = 0.75
+priv const STEP: f32 = 0.90625
+priv const MAX_VERTICES: u64 = 300000
+priv const MAX_BYTES: u64 = 16384
+
+priv struct Glyph {
+    scalar: u32
+    source: str
+    count: u64
+    fallback: bool
+}
+
+@derive(Copy)
+priv struct Stamp {
+    row: u64
+    col: u32
+    index: u64
+}
+
+priv struct Layout {
+    stamps: Vec<Stamp> = []
+    letters: Vec<Glyph> = []
+    lines: Vec<u32> = []
+    columns: u32 = 0
+    count: u64 = 0
+    fallbacks: u32 = 0
+    width: f32 = 0.0
+    height: f32 = 0.0
+    advance: f32
+    leading: f32
+    depth: f32
+}
+
+priv fn upper(cp: u32) -> u32 {
+    if (cp >= 97 && cp <= 122) || (cp >= 1072 && cp <= 1103) { return cp-32 }
+    if cp >= 1104 && cp <= 1119 { return cp-80 }
+    if cp == 1169 { return 1168 }
+    cp
+}
+
+priv fn slot(mut job: Layout, scalar: u32) -> u64 {
+    for i in 0..job.letters.len() {
+        if job.letters[i].scalar == scalar { return i }
+    }
+    let source = outline(scalar)
+    let fallback = source.is_empty()
+    if fallback {
+        for i in 0..job.letters.len() {
+            if job.letters[i].fallback { return i }
+        }
+        source = missing()
+    }
+    let count = required(source)
+    job.letters.push(Glyph { scalar, source:move source, count, fallback })
+    job.letters.len()-1
+}
+
+priv fn row(mut job: Layout, cols: u32) fails { InvalidType } {
+    if job.lines.len() >= 128 { fail InvalidType { code: 3 } }
+    job.lines.push(cols)
+    if cols > job.columns { job.columns = cols }
+}
+
+priv fn measure(data: [u8], depth: f32, tracking: f32, leading: f32) -> Layout fails { InvalidType } {
+    if !depth.is_finite() || depth < 0.01 || depth > 2.0 ||
+       !tracking.is_finite() || tracking < -0.06 || tracking > 1.0 ||
+       !leading.is_finite() || leading < 1.0 || leading > 3.0 {
+        fail InvalidType { code: 2 }
+    }
+    if data.len() > MAX_BYTES { fail InvalidType { code: 3 } }
+    let job = Layout { advance: STEP+tracking, leading, depth }
+    let cols: u32 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let next = std.bytes.decode_utf8_at(data,at) catch {
+            std.Malformed { .. } => { fail InvalidType { code: 1 } },
+        }
+        let cp = upper(next.c)
+        at += next.len
+        if cp == 10 || cp == 13 {
+            if cp == 13 && at < data.len() && data[at] == 10 { at += 1 }
+            row(mut job,cols)?
+            cols = 0
+            continue
+        }
+        if cp == 9 { cols += 4 - cols%4 }
+        else if cp == 32 || cp == 160 { cols += 1 }
+        else {
+            // Accept decomposed Cyrillic Ё and Й as well as precomposed input.
+            if at+1 < data.len() && data[at] == 204 {
+                if cp == 1045 && data[at+1] == 136 {
+                    cp = 1025
+                    at += 2
+                } else if cp == 1048 && data[at+1] == 134 {
+                    cp = 1049
+                    at += 2
+                }
+            }
+            let index = slot(mut job,cp)
+            let glyph = job.letters[index]
+            if glyph.fallback { job.fallbacks += 1 }
+            job.count += glyph.count
+            if job.count > MAX_VERTICES { fail InvalidType { code: 3 } }
+            job.stamps.push(Stamp { row:job.lines.len(), col:cols, index })
+            cols += 1
+        }
+        if cols > 512 { fail InvalidType { code: 3 } }
+    }
+    row(mut job,cols)?
+    if job.count == 0 { fail InvalidType { code: 4 } }
+    job.width = WIDTH + (job.columns-1).to_f32()*job.advance
+    job.height = 1.0 + (job.lines.len()-1).to_f32()*leading
+    job
+}
+
+// Each distinct glyph is triangulated just once per string. All instances
+// share the same counters and bevels. UV spans the full centered text block.
+priv fn bake(job: Layout, mut dst: [f32]) fails { InvalidType } {
+    let glyphs = Vec.with_capacity<Vec<Vertex>>(job.letters.len())
+    for letter in job.letters {
+        glyphs.push(solid(letter.source,job.depth,letter.count)?)
+    }
+    let i: u64 = 0
+    for s in job.stamps {
+        let width = WIDTH + (job.lines[s.row]-1).to_f32()*job.advance
+        let left = s.col.to_f32()*job.advance - width*0.5
+        let top = s.row.to_f32()*job.leading - job.height*0.5
+        for v in glyphs[s.index] {
+            let x = left+v.x
+            let y = top+v.y
+            dst[i] = x
+            dst[i+1] = y
+            dst[i+2] = v.z
+            dst[i+3] = v.nx
+            dst[i+4] = v.ny
+            dst[i+5] = v.nz
+            dst[i+6] = (x/job.width+0.5).clamp(0.0,1.0)
+            dst[i+7] = (y/job.height+0.5).clamp(0.0,1.0)
+            i += 8
+        }
+    }
+}
+
+/// One solid in xyz, unit normal, uv order. Cap height is one scene unit.
+/// Suggested settings are depth 0.16, tracking 0.0 and leading 1.25.
+pub fn mesh(text: str, depth: f32, tracking: f32, leading: f32) -> Vec<f32> fails { InvalidType } {
+    let job = measure(text,depth,tracking,leading)?
+    let dst = Vec.filled<f32>(job.count*8,0.0)
+    bake(job,mut dst)?
+    dst
+}
+
+/// Return the vertex count even for a short buffer. When five metadata
+/// floats are available report width, height, lines, columns and fallbacks.
+@export("tm_type")
+pub fn type_api(data: [u8], depth: f32, tracking: f32, leading: f32,
+                mut dst: [f32], mut meta: [f32]) -> i32 {
+    let job = measure(data,depth,tracking,leading) catch {
+        InvalidType { code } => { return -code }
+    }
+    if meta.len() >= 5 {
+        meta[0] = job.width
+        meta[1] = job.height
+        meta[2] = job.lines.len().to_f32()
+        meta[3] = job.columns.to_f32()
+        meta[4] = job.fallbacks.to_f32()
+    }
+    if dst.len() >= job.count*8 {
+        bake(job,mut dst) catch { InvalidType { code } => { return -code } }
+    }
+    job.count.to_i32()
+}

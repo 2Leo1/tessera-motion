@@ -1,0 +1,160 @@
+namespace tessera.typeface
+
+test "baked counters and Cyrillic equivalents share the same vertex stream" {
+    let latin = mesh("AO",0.16,0.0,1.25)?
+    let cyrillic = mesh("ао",0.16,0.0,1.25)?
+    assert latin.len() > 0 && latin.len()%24 == 0
+    assert latin == cyrillic
+}
+
+priv fn coincident(v: [f32], i: u64, j: u64) -> bool {
+    v[i] == v[j] && v[i+1] == v[j+1] && v[i+2] == v[j+2]
+}
+
+// This check is intentionally independent of the contour triangulator.
+// On a watertight solid, every edge occurs once in each direction.
+priv fn closed(v: [f32]) -> bool {
+    let n = v.len()/8
+    for i in 0..n {
+        let start = 8*i
+        let end = 8*(i-i%3+(i+1)%3)
+        let forward: u32 = 0
+        let reverse: u32 = 0
+        for j in 0..n {
+            if !coincident(v,start,8*j) { continue }
+            let triangle = j-j%3
+            if coincident(v,end,8*(triangle+(j+1)%3)) { forward += 1 }
+            if coincident(v,end,8*(triangle+(j+2)%3)) { reverse += 1 }
+        }
+        if forward != 1 || reverse != 1 { return false }
+    }
+    true
+}
+
+priv fn oriented(v: [f32]) -> bool {
+    for k in 0..(v.len()/24) {
+        let j = k*24
+        let ux = v[j+8]-v[j]
+        let uy = v[j+9]-v[j+1]
+        let uz = v[j+10]-v[j+2]
+        let vx = v[j+16]-v[j]
+        let vy = v[j+17]-v[j+1]
+        let vz = v[j+18]-v[j+2]
+        let x = uy*vz-uz*vy
+        let y = uz*vx-ux*vz
+        let z = ux*vy-uy*vx
+        let twice = (x*x+y*y+z*z).sqrt()
+        if !(twice > 0.00000001) { return false }
+        for corner in 0..3u64 {
+            let at = j+corner*8
+            let nx = v[at+3]
+            let ny = v[at+4]
+            let nz = v[at+5]
+            if (nx*nx+ny*ny+nz*nz-1.0).abs() > 0.00001 { return false }
+            if x*nx+y*ny+z*nz < twice*0.99999 { return false }
+            if v[at+6] < 0.0 || v[at+6] > 1.0 || v[at+7] < 0.0 || v[at+7] > 1.0 { return false }
+        }
+    }
+    true
+}
+
+test "all glyphs are closed oriented solids with correct normals and UVs" {
+    let extras = "ЁЄІЇЈҐЎ“”’‘‑−–—…«»°•×±→←↑↓№₽€£¥©®≠≈≤≥÷∞ΩΩωΔ∆δπΠµμ√"
+    let checks: Vec<u32> = []
+    for cp in 33..127u32 { checks.push(cp) }
+    for cp in 1040..1072u32 { checks.push(cp) }
+    let at: u64 = 0
+    while at < extras.len() {
+        let d = std.bytes.decode_utf8_at(extras,at)?
+        checks.push(upper(d.c))
+        at += d.len
+    }
+    for cp in checks {
+        let text = std.text.from_scalar(cp)
+        let m = measure(text,0.16,0.0,1.25)?
+        assert m.fallbacks == 0
+        let v = mesh(text,0.16,0.0,1.25)?
+        assert v.len() == m.count*8 && v.len()%24 == 0 && !v.is_empty()
+        for value in v { assert value.is_finite() }
+        assert oriented(v) && closed(v)
+    }
+}
+
+test "a capital uses one cap height and both ends of the requested depth" {
+    for depth in [0.01f32,0.16f32,2.0f32] {
+        let d = mesh("B",depth,-0.06,1.0)?
+        let left = 1.0f32
+        let top = 1.0f32
+        let back = 1.0f32
+        let right = -1.0f32
+        let bottom = -1.0f32
+        let front = -1.0f32
+        for i in 0..(d.len()/8) {
+            left = left.min(d[i*8])
+            right = right.max(d[i*8])
+            top = top.min(d[i*8+1])
+            bottom = bottom.max(d[i*8+1])
+            back = back.min(d[i*8+2])
+            front = front.max(d[i*8+2])
+        }
+        assert left == -0.375 && right == 0.375
+        assert top == -0.5 && bottom == 0.5
+        assert back == -depth*0.5 && front == depth*0.5
+        assert oriented(d) && closed(d)
+    }
+}
+
+test "the WASM query reports layout and writes only a complete mesh" {
+    let label = "AB\r\nA"
+    let meta = Vec.filled<f32>(5,0.0)
+    let short = Vec.filled<f32>(8,42.0)
+    let n = type_api(label,0.24,0.125,1.5,mut short,mut meta)
+    assert n > 0 && n%3 == 0 && short[0] == 42.0
+    assert meta[0] == 1.78125 && meta[1] == 2.5
+    assert meta[2] == 2.0 && meta[3] == 2.0 && meta[4] == 0.0
+    let v = Vec.filled<f32>(8*n.to_u64(),0.0)
+    assert type_api(label,0.24,0.125,1.5,mut v,mut meta) == n
+    assert mesh("AB\nA",0.24,0.125,1.5)? == v
+    let one = mesh("A",0.24,0.125,1.5)?
+    let start = v.len()-one.len()
+    for i in 0..(one.len()/8) {
+        assert v[start+8*i] == one[8*i]
+        assert (v[start+8*i+1] - (one[8*i+1]+0.75)).abs() < 0.000001
+    }
+}
+
+test "precomposed and decomposed Cyrillic, whitespace and missing symbols" {
+    assert mesh("ёЙ",0.2,0.0,1.25)? == mesh("Ёй",0.2,0.0,1.25)?
+    let block = measure("я\t1\r2❄✦",0.16,0.0,1.25)?
+    assert block.lines.len() == 2 && block.columns == 5 && block.fallbacks == 2
+    assert block.letters.len() == 4
+    let missing_glyph = mesh("❄",0.16,0.0,1.25)?
+    assert closed(missing_glyph) && oriented(missing_glyph)
+}
+
+test "invalid UTF-8, range, geometry budget and empty labels have distinct codes" {
+    let empty: Vec<f32> = []
+    let meta: Vec<f32> = []
+    let invalid: Vec<u8> = [0xc0,0x80]
+    assert type_api(invalid,0.16,0.0,1.25,mut empty,mut meta) == -1
+    assert type_api("x",std.f32.NAN,0.0,1.25,mut empty,mut meta) == -2
+    assert type_api("x",0.1,-0.5,1.25,mut empty,mut meta) == -2
+    assert type_api("x",0.1,0.0,3.01,mut empty,mut meta) == -2
+    let many = ""
+    for _i in 0..450u32 { many.push("8") }
+    assert type_api(many,0.16,0.0,1.25,mut empty,mut meta) == -3
+    assert type_api(" \t\n\r ",0.16,0.0,1.25,mut empty,mut meta) == -4
+}
+
+test "the native renderer leaves the counter of an O open" {
+    let film = tessera.Project {
+        width: 128, height: 128, background: "#000000",
+        layers: [tessera.Layer { shape:"letters", text:"O", color:"#ffffff", size:96.0 }],
+    }
+    let r = tessera.native.init(move film,tessera.native.Options {})?
+    assert tessera.native.draw(mut r,0.0)
+    let rgb = tessera.native.pixels(r)
+    assert rgb[(64*128+64)*3] == 0
+    assert rgb[(64*128+92)*3] == 255
+    assert rgb[(64*128+110)*3] == 0
+}
