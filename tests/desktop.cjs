@@ -16,7 +16,8 @@ const soft=process.env.TESSERA_SOFTWARE;
   fs.mkdirSync(output,{recursive:true});
   const browser=await types[name].launch({headless:true,
     executablePath:process.env.TESSERA_CHROME||undefined,
-    args:name==='chromium'?['--enable-unsafe-swiftshader']:[]});
+    args:name==='chromium'?['--enable-unsafe-swiftshader',
+      ...(process.platform==='win32'?['--use-angle=swiftshader','--disable-gpu-compositing']:[])]:[]});
   try {
     const page=await browser.newPage({viewport:{width:1366,height:800},acceptDownloads:true});
     page.setDefaultTimeout(20000);
@@ -39,8 +40,27 @@ const soft=process.env.TESSERA_SOFTWARE;
     assert.equal(info.lang,lang);
     if(soft)assert.equal(info.backend,'software');
     if(process.env.REQUIRE_GL==='1')assert.equal(info.backend,'webgl2');
-    await page.screenshot({path:path.join(output,'desktop.png')});
-    const png=PNG.sync.read(await page.locator('#canvas').screenshot());
+    // Read the actual engine surface independently from the desktop compositor.
+    const picture=Buffer.from(await page.locator('#canvas').evaluate(c=>c.toDataURL('image/png').split(',')[1]),'base64');
+    const png=PNG.sync.read(picture);
+    let screen;
+    for(let i=0;i<3 && !screen;i++){
+      try { screen=await page.screenshot({timeout:8000}); }
+      catch(e){
+        if(!e.message.includes('Unable to capture screenshot'))throw e;
+        await page.waitForTimeout(500);
+      }
+    }
+    if(!screen && name==='chromium'){
+      const cdp=await page.context().newCDPSession(page);
+      try {
+        const {data}=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:false});
+        screen=Buffer.from(data,'base64');
+      } catch {
+        console.warn('Desktop compositor unavailable. Archiving the independently verified canvas.');
+      } finally {await cdp.detach();}
+    }
+    fs.writeFileSync(path.join(output,'desktop.png'),screen||picture);
     let bright=0,dark=0;
     for(let i=0;i<png.data.length;i+=4) {
       if(png.data[i]+png.data[i+1]+png.data[i+2]>320)bright++;
