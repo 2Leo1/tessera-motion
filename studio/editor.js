@@ -124,14 +124,33 @@ function changed(a,b) {
   return a.body!==b.body || a.sound!==b.sound || a.assets!==b.assets || a.analyzer!==b.analyzer ||
     a.shapes.some((q,i)=>q[0]!==b.shapes[i]?.[0] || q[1]!==b.shapes[i]?.[1]);
 }
+// Limit history by retained bytes as well as action count. A ten-minute
+// recording and a ten-character title should not imply the same memory bill.
+function rememberState(stack,state){
+  stack.push(state);
+  if(stack.length>80)stack.shift();
+  const seen=new Set();
+  let total=0;
+  function account(value,cost){
+    if(value&&!seen.has(value)){seen.add(value);total+=cost;}
+  }
+  for(let i=stack.length-1;i>=0;i--){
+    const s=stack[i];
+    total+=2*s.body.length;
+    account(s.analyzer,s.analyzer.length*8);
+    if(s.sound)account(s.sound,s.sound.length*s.sound.numberOfChannels*4);
+    for(const asset of s.assets)account(asset,asset.data.length*2);
+    for(const [a,b] of s.shapes){account(a,a.length*8);account(b,b.length*8);}
+    if(total>128*1024*1024){stack.splice(0,Math.min(i+1,stack.length-1));break;}
+  }
+}
 function capture() { if (!batch && !busy) batch=snapshot(); }
 function commit() {
   if (!batch) return;
   const old=batch;
   batch=null;
   if (!changed(old,snapshot())) return;
-  previous.push(old);
-  if(previous.length>80) previous.shift();
+  rememberState(previous,old);
   future.length=0;
   rev=++revisionCount;
   updateDirty();
@@ -178,8 +197,13 @@ async function undo(redo=false) {
   const from=redo?future:previous, to=redo?previous:future;
   if (!from.length) return;
   const next=from.pop();
-  to.push(snapshot());
-  await restore(next);
+  rememberState(to,snapshot());
+  try{await restore(next);}
+  catch(err){
+    from.push(next);
+    to.pop();
+    throw err;
+  }
 }
 async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
   if (busy) return;
@@ -194,7 +218,7 @@ async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
     setAudio(null);
     clearTimeout(el('status')._t);
     el('status').classList.remove('visible');
-    if (remember) { previous.push(old); if(previous.length>80)previous.shift(); }
+    if (remember)rememberState(previous,old);
     else previous=[];
     future=[]; batch=null;
     rev=++revisionCount;

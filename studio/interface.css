@@ -372,3 +372,15 @@ dialog.finder{width:min(520px,96vw);padding:16px}
 @media(max-width:700px){.collection .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.collection .cards span{font-size:12px}}
 @media(max-width:500px){#top [data-go=find]{display:none}}
 @media(max-width:376px){#tools button#ideas{padding:0 2px;min-width:22px}}
+/* Editing cues live on the timeline and never cover the preview. */
+.track .label .name[data-locked="false"]{cursor:grab;touch-action:pan-y}
+.track .label .name[data-locked="false"]:active{cursor:grabbing}
+.track.lifting{opacity:.52}
+.track.insertAbove::after,.track.insertBelow::after{
+  position:absolute;display:block;content:'';height:2px;left:8px;right:4px;
+  pointer-events:none;background:var(--amber);border-radius:1px;z-index:3
+}
+.track.insertAbove::after{top:0}
+.track.insertBelow::after{bottom:0}
+.key.dense::before{width:3px;height:9px;transform:none;border:0;border-radius:1px;box-shadow:-3px 0 0 color-mix(in srgb,currentColor 45%,transparent)}
+.key.dense.chosen{z-index:1}

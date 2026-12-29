@@ -203,6 +203,7 @@ function endGesture(cancel=false) {
   const g=gesture;
   gesture=null;
   if(cancel) {
+    if(g.mode==='order'){reorderEnd(g,true);return;}
     engine.pointer(0,0,false);
     if(g.mode==='take') {pause();document.body.classList.remove('recording');}
     if(batch) {const s=batch;batch=null;restore(s).catch(report);}

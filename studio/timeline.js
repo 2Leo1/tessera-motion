@@ -51,25 +51,13 @@ function arrange() {
     const l=scene.layers[i],id=esc(l.id);
     const start=Math.min(l.start,scene.duration);
     const end=Math.min(l.end||scene.duration,scene.duration);
+    const tip=esc(L('Trim · Shift stretches the keyframes','Подрезать · Shift растягивает ключи'));
     const clip=end>start ? '<div class="clip" style="left:'+percent(start)+';width:'+percent(end-start)+'">'+
-      '<span class="trim left" data-trim="start"></span><span class="trim right" data-trim="end"></span></div>':'';
-    // Multiple parameters can share a timestamp. One handle moves all of them.
-    const times=new Map();
-    for(let k=0;k<l.keys.length;k++) {
-      const key=l.keys[k];
-      if(key.time>scene.duration) continue;
-      if(!times.has(key.time))times.set(key.time,[]);
-      times.get(key.time).push(k);
-    }
-    let diamonds='';
-    for(const [t,indices] of times) {
-      const k=indices[0];
-      const title=indices.map(index=>tr(l.keys[index].field)).join(', ')+' · '+Number(t.toFixed(5))+'s';
-      diamonds+='<button class="key '+(indices.some(index=>l.keys[index]===selectedKey)?'chosen':'')+'" data-keyindex="'+k+'" title="'+esc(title)+'" aria-label="'+esc(title)+'" style="left:'+percent(t)+'"></button>';
-    }
+      '<span class="trim left" title="'+tip+'" data-trim="start"></span><span class="trim right" title="'+tip+'" data-trim="end"></span></div>':'';
+    const diamonds=keyMarkup(l,width);
     list.push('<div class="track '+(l.id===sel?'active ':'')+(l.enabled?'':'muted')+'" data-id="'+id+'" style="--hue:'+laneHue(l.color)+'">'+
       '<div class="label"><button data-go="visibility" aria-pressed="'+l.enabled+'" '+attr('visibility')+'>'+icon(l.enabled?'eye':'hidden',16)+'</button>'+
-      '<i>'+icon(glyph(l),14)+'</i><button class="name" data-go="choose" title="'+esc(l.name)+'"><span>'+esc(l.name)+'</span></button>'+
+      '<i>'+icon(glyph(l),14)+'</i><button class="name" data-go="choose" data-locked="'+l.locked+'" title="'+esc(l.name)+(l.locked?'':' · '+L('Drag to reorder','Перетащи, чтобы изменить порядок'))+'"><span>'+esc(l.name)+'</span></button>'+
       (l.locked?btn('unlock','lock',13):'')+btn('more','more',14)+'</div><div class="lane">'+clip+diamonds+'</div></div>');
   }
   const pos=sheet.scrollTop;
@@ -150,6 +138,8 @@ function timelineDown(e,g) {
     g.size=timeline.offsetHeight;
     return true;
   }
+  const name=e.target.closest('.track .name');
+  if(name)return reorderBegin(e,g,name);
   const lane=e.target.closest('.lane');
   if(!lane) return false;
   const row=lane.closest('[data-id]'),k=e.target.closest('.key'),clip=e.target.closest('.clip');
@@ -158,7 +148,7 @@ function timelineDown(e,g) {
   pause();
   g.t=timelineAt(e.clientX);
   if (k && l) {
-    selectedKey=l.keys[+k.dataset.keyindex];
+    selectedKey=nearestKey(l,k,g.t);
     g.keys=l.keys.filter(key=>key.time===selectedKey.time);
     g.mode=l.locked?'scrub':'key';
     g.time=selectedKey.time;
@@ -172,6 +162,7 @@ function timelineDown(e,g) {
     g.start=l.start;
     g.end=l.end||scene.duration;
     g.keys=l.keys.map(k=>[k,k.time]);
+    g.stretch=e.shiftKey;
   } else {
     selectedKey=null;
     g.mode='scrub';
@@ -180,6 +171,11 @@ function timelineDown(e,g) {
   return true;
 }
 function timelineMove(e,g){
+  if(g.mode==='order'){
+    g.mouseY=e.clientY;
+    if(g.raf)cancelAnimationFrame(g.raf);
+    return reorderTick(g);
+  }
   const l=selected(),t=timelineAt(e.clientX);
   if(g.mode==='height') {
     document.documentElement.style.setProperty('--timeline',clamp(g.size+g.y-e.clientY,112,innerHeight*.45)+'px');
@@ -190,7 +186,7 @@ function timelineMove(e,g){
   capture();
   const dt=t-g.t,step=1/scene.fps;
   if (g.mode==='key') {
-    const next=snap(g.time+dt);
+    const next=e.altKey?clamp(g.time+dt,0,scene.duration):snap(g.time+dt);
     if(l.keys.some(k=>!g.keys.includes(k) && g.keys.some(p=>p.field===k.field) && Math.abs(k.time-next)<.5/scene.fps))return;
     for(const key of g.keys)key.time=next;
     frame=frameFor(next);
@@ -199,10 +195,19 @@ function timelineMove(e,g){
     const end=clamp(snap(g.end+dt),g.start+step,scene.duration);
     l.end=end>=scene.duration?0:end;
   } else if (g.mode==='moveClip') {
-    const shift=clamp(snap(g.start+dt)-g.start,-g.start,Math.max(0,scene.duration-g.end));
+    const shift=clamp((e.altKey?dt:snap(g.start+dt)-g.start),-g.start,Math.max(0,scene.duration-g.end));
     l.start=g.start+shift;
     l.end=g.end+shift>=scene.duration?0:g.end+shift;
     for(const [key,old] of g.keys)key.time=Math.max(0,old+shift);
+  }
+  if((g.mode==='start'||g.mode==='end') && g.end>g.start){
+    const from=l.start,to=l.end||scene.duration;
+    const stretch=g.stretch||e.shiftKey;
+    // Keep out-of-clip keys intact. Every move uses the unrounded original time.
+    for(const [key,old] of g.keys){
+      if(old<g.start || old>g.end)continue;
+      key.time=stretch?from+(old-g.start)/(g.end-g.start)*(to-from):old;
+    }
   }
   engine.motion.set(scene);
   arrange();
@@ -210,6 +215,7 @@ function timelineMove(e,g){
   invalidate();
 }
 function timelineFinish(g){
+  if(g.mode==='order')return reorderEnd(g);
   if(g.mode==='key'&&!g.moved && selectedKey) {
     if(!selected()?.locked) editKey(selectedKey);
     return;
@@ -228,5 +234,119 @@ sheet.addEventListener('contextmenu',e=>{
   if(!k)return;
   e.preventDefault();
   select(k.closest('[data-id]').dataset.id);
-  if (!selected()?.locked)editKey(selected().keys[+k.dataset.keyindex]);
+  if (!selected()?.locked)editKey(nearestKey(selected(),k,timelineAt(e.clientX)));
 });
+// Keep densely recorded motion editable without attaching a DOM node to
+// every sample. Exact timestamps stay in the model. Zoom to resolve neighbors,
+// click the nearest timestamp, or step through them with the bracket keys.
+function keyMarkup(l,width){
+  if(!l.keys.length)return '';
+  const limit=clamp(Math.round(width/8),24,Math.max(80,Math.floor(24000/scene.layers.length)));
+  const dense=l.keys.length>Math.max(96,limit*1.5);
+  const buckets=new Map();
+  for(let k=0;k<l.keys.length;k++){
+    const key=l.keys[k],t=key.time;
+    if(t>scene.duration)continue;
+    const bin=dense?Math.floor(t*limit/scene.duration):t;
+    let group=buckets.get(bin);
+    if(!group){
+      group={at:t,min:t,max:t,index:k,count:0,fields:[],chosen:false};
+      buckets.set(bin,group);
+    }
+    group.count++;
+    group.min=Math.min(group.min,t);
+    group.max=Math.max(group.max,t);
+    if(group.fields.length<5 && !group.fields.includes(key.field))group.fields.push(key.field);
+    if(key===selectedKey){
+      group.at=t;group.index=k;group.chosen=true;
+    }
+  }
+  let out='';
+  for(const entry of buckets.values()){
+    const {at,min,max,index,chosen,count,fields}=entry;
+    const several=max>min;
+    const range=several?' data-first="'+min+'" data-last="'+max+'"':'';
+    const title=fields.map(tr).join(', ')+' · '+Number(min.toFixed(5))+
+      (several?'–'+Number(max.toFixed(5))+'s · '+count+L(' keys · [ ] to step',' ключей · [ ] для перехода'):'s');
+    out+='<button class="key'+(several?' dense':'')+(chosen?' chosen':'')+'" data-keyindex="'+index+'"'+range+
+      ' title="'+esc(title)+'" aria-label="'+esc(title)+'" style="left:'+percent(at)+'"></button>';
+  }
+  return out;
+}
+function nearestKey(l,button,t){
+  let k=l.keys[+button.dataset.keyindex];
+  if(button.dataset.first!==undefined){
+    const from=+button.dataset.first,to=+button.dataset.last;
+    let best=Math.abs(k.time-t);
+    for(const key of l.keys)if(key.time>=from&&key.time<=to&&Math.abs(key.time-t)<best){
+      best=Math.abs(key.time-t);k=key;
+    }
+  }
+  return k;
+}
+function stepKey(dir){
+  const l=selected();
+  if(!l?.keys.length)return;
+  pause();
+  const t=cursorTime();
+  let next,dist=Infinity;
+  for(const k of l.keys){
+    const d=(k.time-t)*dir;
+    if(k.time<=scene.duration&&d>1e-10&&d<dist){dist=d;next=k;}
+  }
+  if(!next)return;
+  selectedKey=next;
+  jump(frameFor(next.time),true,true);
+  arrange();
+  revealLayer();
+}
+function revealLayer(){
+  const row=el('bars').querySelector('.track.active');
+  if(!row)return;
+  const r=row.getBoundingClientRect(),s=sheet.getBoundingClientRect();
+  const top=s.top+el('ruler').offsetHeight;
+  if(r.top<top)sheet.scrollTop-=top-r.top;
+  else if(r.bottom>s.top+sheet.clientHeight)sheet.scrollTop+=r.bottom-(s.top+sheet.clientHeight);
+}
+function reorderBegin(e,g,node){
+  const row=node.closest('.track[data-id]'),id=row.dataset.id;
+  const l=scene.layers.find(x=>x.id===id);
+  if(!l||l.locked||e.button!==0)return false;
+  select(id);
+  g.mode='order';g.layer=l;g.row=row;
+  g.from=scene.layers.length-1-scene.layers.indexOf(l);
+  g.into=g.from;g.mouseY=e.clientY;
+  return true;
+}
+function reorderTick(g){
+  if(gesture!==g || !g.moved)return;
+  const r=sheet.getBoundingClientRect(),top=r.top+el('ruler').offsetHeight;
+  const bottom=r.top+sheet.clientHeight;
+  const pad=Math.min(26,(bottom-top)*.22),y=g.mouseY;
+  const dy=y<top+pad ? -Math.ceil((top+pad-y)*.48) : y>bottom-pad?Math.ceil((y-bottom+pad)*.48):0;
+  if(dy)sheet.scrollTop+=clamp(dy,-24,24);
+  g.row.classList.add('lifting');
+  const box=el('bars').getBoundingClientRect();
+  const n=scene.layers.length;
+  const before=clamp(Math.round((y-box.top)*n/Math.max(1,box.height)),0,n);
+  g.into=before-(before>g.from?1:0);
+  g.hover?.classList.remove('insertAbove','insertBelow');
+  if(g.into!==g.from){
+    g.hover=el('bars').children[g.into];
+    g.hover?.classList.add(g.into<g.from?'insertAbove':'insertBelow');
+  }
+  if(dy)g.raf=requestAnimationFrame(()=>reorderTick(g));else g.raf=0;
+}
+function reorderEnd(g,cancel=false){
+  if(g.raf)cancelAnimationFrame(g.raf);
+  g.row?.classList.remove('lifting');
+  g.hover?.classList.remove('insertAbove','insertBelow');
+  if(cancel)return;
+  if(!g.moved){select(g.layer.id,true);return;}
+  if(g.into===g.from||g.layer.locked||!scene.layers.includes(g.layer))return;
+  edit(()=>{
+    const list=scene.layers,from=list.indexOf(g.layer),to=list.length-1-g.into;
+    list.splice(from,1);list.splice(to,0,g.layer);
+  });
+  revealLayer();
+}

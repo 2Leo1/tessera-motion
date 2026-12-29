@@ -89,6 +89,7 @@ async function action(key,target) {
         const arr=scene.layers,i=arr.indexOf(l),j=clamp(i+(key==='back'?-1:1),0,arr.length-1);
         [arr[i],arr[j]]=[arr[j],arr[i]];
       });
+      revealLayer();
       return;
     default:
       if(key.startsWith('mod-'))return insertModifier(key.slice(4));
@@ -170,6 +171,25 @@ document.addEventListener('keydown',e=>{
     if(key==='escape'||(key==='enter'&&e.target.tagName==='INPUT'))e.target.blur();
     return;
   }
+  if(gesture && key!=='escape')return;
+  if(e.altKey && (key==='arrowup'||key==='arrowdown')){
+    e.preventDefault();go(key==='arrowup'?'forward':'back');return;
+  }
+  if(key==='arrowup'||key==='arrowdown'){
+    e.preventDefault();
+    const l=selected();
+    if(l){
+      const i=clamp(scene.layers.indexOf(l)+(key==='arrowup'?1:-1),0,scene.layers.length-1);
+      select(scene.layers[i].id);revealLayer();
+    }
+    return;
+  }
+  if(e.code==='BracketLeft'||e.code==='BracketRight'){
+    e.preventDefault();stepKey(e.code==='BracketLeft'?-1:1);return;
+  }
+  if(key==='enter' && selectedKey && selected()?.keys.includes(selectedKey) && !selected().locked && !e.target.closest('button')){
+    e.preventDefault();editKey(selectedKey);return;
+  }
   if (mod) {
     const k=({z:e.shiftKey?'redo':'undo',y:'redo',d:'copy',e:'export'})[key];
     if(k){e.preventDefault();go(k);}return;
@@ -242,7 +262,7 @@ async function boot() {
   // A small console API supports scripts and lets integration tests inspect
   // user-visible editor state without reaching into event handler closures.
   T.studio=Object.freeze({
-    get time(){return seconds();},get frame(){return frame;},get playing(){return playing;},
+    get time(){return seconds();},get exactTime(){return cursorTime();},get frame(){return frame;},get playing(){return playing;},
     get current(){return sel;},get stats(){return lastStats;},get renderer(){return engine.kind;},
     save:()=>T.serialize(scene,true),open:source=>replaceScene(source,{clean:true}),
     play:start,pause,seek:t=>jump(frameFor(t)),undo:()=>undo(false),redo:()=>undo(true),
