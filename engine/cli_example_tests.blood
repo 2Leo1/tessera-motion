@@ -1,0 +1,13 @@
+namespace tessera.native
+
+test "published example is a valid, renderable scene" {
+    let sample = parse(example())?
+    assert tessera.validate(sample) == ""
+    let r = init(move sample, Options { scale: 0.1, detail: 3 })?
+    assert draw(mut r, 2.25)
+    let first = std.hash.crc32(pixels(r))
+    assert draw(mut r, 1.25)
+    assert first != std.hash.crc32(pixels(r))
+    assert draw(mut r, 2.25)
+    assert first == std.hash.crc32(pixels(r))
+}

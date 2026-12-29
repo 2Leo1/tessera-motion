@@ -10,14 +10,23 @@ priv fn morph_weight(kind: u32, manual: f32, k: Index) -> f32 {
     ease(13, (peak - bias * 0.48) / 0.52)
 }
 
-priv fn anchor(p: [f32], k: Index, path: [f32]) -> Pose {
+priv fn anchor(p: [f32], k: Index, path: [f32], path2: [f32]) -> Pose {
     let a = p[P_LAYOUT].to_u32_sat()
     let b = p[P_TARGET].to_u32_sat()
     let w = morph_weight(p[P_MORPH].to_u32_sat(), p[P_MIX], k)
-    let src = layout.at(if w >= 1.0 { b } else { a }, k.i, k.count, p[P_TURNS], k.seed, path)
+    let has_second = b == 13 && path2.len() >= 3
+    let src = if w >= 1.0 && has_second {
+        layout.at(b, k.i, k.count, p[P_TURNS], k.seed, path2)
+    } else {
+        layout.at(if w >= 1.0 { b } else { a }, k.i, k.count, p[P_TURNS], k.seed, path)
+    }
     let q = Pose { x: src.x, y: src.y, z: src.z }
-    if w > 0.0 && w < 1.0 && a != b {
-        let dst = layout.at(b, k.i, k.count, p[P_TURNS], k.seed, path)
+    if w > 0.0 && w < 1.0 && (a != b || has_second) {
+        let dst = if has_second {
+            layout.at(b, k.i, k.count, p[P_TURNS], k.seed, path2)
+        } else {
+            layout.at(b, k.i, k.count, p[P_TURNS], k.seed, path)
+        }
         q.x += (dst.x - q.x) * w
         q.y += (dst.y - q.y) * w
         q.z += (dst.z - q.z) * w
@@ -42,7 +51,7 @@ priv fn magnet(mut dst: [f32], k: u64, p: [f32]) {
     dst[k + 11] += w * reach * 0.28
 }
 
-priv fn batch(p: [f32], path: [f32], pin: u32, follow_one: bool, mut dst: [f32]) -> u32 {
+priv fn batch(p: [f32], path: [f32], path2: [f32], pin: u32, follow_one: bool, mut dst: [f32]) -> u32 {
     if p.len() < WIDTH { return 0 }
     for k in 0..WIDTH {
         if !p[k].is_finite() { return 0 }
@@ -70,7 +79,7 @@ priv fn batch(p: [f32], path: [f32], pin: u32, follow_one: bool, mut dst: [f32])
         let u = i.to_f32() * inv
         let cycle = time - p[P_SPREAD] * u
         let k = Index { i, count, seed, u, dice: layout.random(i, seed), cycle }
-        let a = anchor(p, k, path)
+        let a = anchor(p, k, path, path2)
         gesture(mut a, k, kind, p[P_AMOUNT], p[P_TURNS])
         if follow {
             let point = if p[P_SPREAD] == 0.0 { fixed_path } else {
@@ -116,12 +125,12 @@ priv fn batch(p: [f32], path: [f32], pin: u32, follow_one: bool, mut dst: [f32])
 /// Write whole instances only. If a smaller destination is supplied, the first
 /// instances keep the same transforms as they would with full capacity.
 pub fn sample(p: [f32], path: [f32], mut dst: [f32]) -> u32 {
-    batch(p, path, 0, false, mut dst)
+    batch(p, path, [], 0, false, mut dst)
 }
 
 /// Evaluate just one carrier, preserving orientation even at zero scale.
 pub fn carrier(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
-    batch(p, path, pin, true, mut dst)
+    batch(p, path, [], pin, true, mut dst)
 }
 
 @export("tm_sample")
@@ -132,4 +141,24 @@ pub fn sample_api(params: [f32], path: [f32], mut dst: [f32]) -> u32 {
 @export("tm_carrier")
 pub fn carrier_api(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
     carrier(p, path, pin, mut dst)
+}
+
+/// Two independent point clouds let each stable particle move from one drawing
+/// to another. Omit the second field to share the first with the destination.
+pub fn sample_paths(p: [f32], path: [f32], path2: [f32], mut dst: [f32]) -> u32 {
+    batch(p, path, path2, 0, false, mut dst)
+}
+
+pub fn carrier_paths(p: [f32], path: [f32], path2: [f32], pin: u32, mut dst: [f32]) -> u32 {
+    batch(p, path, path2, pin, true, mut dst)
+}
+
+@export("tm_fields")
+pub fn sample_paths_api(p: [f32], a: [f32], b: [f32], mut dst: [f32]) -> u32 {
+    sample_paths(p, a, b, mut dst)
+}
+
+@export("tm_anchor")
+pub fn carrier_paths_api(p: [f32], a: [f32], b: [f32], pin: u32, mut dst: [f32]) -> u32 {
+    carrier_paths(p, a, b, pin, mut dst)
 }

@@ -111,22 +111,39 @@ priv fn channel(bg: u8, top: f32, a: f32, blend: u32) -> u8 {
     rounded(value)
 }
 
+@inline(always)
+priv fn over_channel(bg: u8, top: f32, a: f32) -> u8 {
+    let v = top.min(1.0).max(0.0)*255.0
+    return (mix(bg.to_f32(),v,a)+0.5).to_u32_sat().to_u8()
+}
+
 // Straight sRGB source over an opaque target. RGBA output (WebAssembly)
 // leaves alpha as supplied by the host, normally 255. The fourth channel is
 // not needed by native RGB, so both paths can share this inner loop.
-@inline
+@inline(always)
 priv fn composite(mut dst: [u8], k: u64, c: Color, coverage: f32, blend: u32) {
     let a = (c.a * coverage).min(1.0)
     if a <= 0.0 { return }
-    if blend == 0 && a >= 1.0 {
-        dst[k] = rounded(c.r*255.0)
-        dst[k+1] = rounded(c.g*255.0)
-        dst[k+2] = rounded(c.b*255.0)
+    if blend == 0 {
+        if a >= 1.0 {
+            dst[k] = rounded(c.r*255.0)
+            dst[k+1] = rounded(c.g*255.0)
+            dst[k+2] = rounded(c.b*255.0)
+        } else {
+            dst[k] = over_channel(dst[k], c.r, a)
+            dst[k+1] = over_channel(dst[k+1], c.g, a)
+            dst[k+2] = over_channel(dst[k+2], c.b, a)
+        }
     } else {
-        dst[k] = channel(dst[k], c.r, a, blend)
-        dst[k+1] = channel(dst[k+1], c.g, a, blend)
-        dst[k+2] = channel(dst[k+2], c.b, a, blend)
+        special(mut dst, k, c, a, blend)
     }
+}
+
+@inline(never)
+priv fn special(mut dst: [u8], k: u64, c: Color, a: f32, blend: u32) {
+    dst[k] = channel(dst[k], c.r, a, blend)
+    dst[k+1] = channel(dst[k+1], c.g, a, blend)
+    dst[k+2] = channel(dst[k+2], c.b, a, blend)
 }
 
 @inline

@@ -124,6 +124,7 @@ priv struct Style {
     texture_width: u64 = 0
     texture_height: u64 = 0
     translucent: bool
+    has_geometry: bool
     depth_only: bool = false
 }
 
@@ -135,9 +136,10 @@ priv fn style(p: [f32], opacity: f32) -> Style {
         blend: p[tessera.P_BLEND].to_u32_sat(),
         shine: p[tessera.P_SHINE].clamp(0.0, 2.0),
         stroke, thickness: (stroke / p[tessera.P_SIZE].max(0.000001)).min(0.5),
-        bevel: p[tessera.P_BEVEL].clamp(0.0, 0.5),
+        bevel: if p[tessera.P_SHAPE] == 0.0 { p[tessera.P_BEVEL].clamp(0.0, 0.5) } else { 0.0 },
         opacity: opacity.clamp(0.0, 1.0),
         translucent: opacity * p[tessera.P_OPACITY] < 0.9999,
+        has_geometry: p[tessera.P_SIZE] > 0.0,
     }
 }
 
@@ -145,7 +147,7 @@ priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], t
     if s.opacity <= 0.0 || cam.width == 0 || cam.height == 0 { return }
     if pixels.len() != cam.width * cam.height * cam.stride || depth.len() != cam.width * cam.height { return }
     for i in 0..links.len()/16 { line(cam, s, links, i * 16, mut pixels) }
-    if instances.len() < 16 { return }
+    if instances.len() < 16 || !s.has_geometry { return }
     for z in mut depth { z = std.f32.NEG_INFINITY }
     // A depth-only pass keeps translucent meshes independent of face order.
     // Avoids the back of a glass surface bleeding through just part of its front.
@@ -154,13 +156,13 @@ priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], t
         first.depth_only = true
         for i in 0..instances.len()/16 {
             let o = i * 16
-            if instances[o+15] <= 0.0 { continue }
+            if instances[o+15]*s.opacity < 0.001 { continue }
             model(cam, first, instances, o, rgba(instances,o+12,s.opacity), mesh, mut pixels, mut depth)
         }
     }
     for i in 0..instances.len()/16 {
         let o = i * 16
-        if instances[o+15] <= 0.0 { continue }
+        if instances[o+15]*s.opacity < 0.001 { continue }
         let color = rgba(instances, o+12, s.opacity)
         if s.shape <= 2 || s.texture_width != 0 {
             plane(cam, s, instances, o, color, texture, mut pixels, mut depth)
@@ -179,7 +181,7 @@ pub fn layer(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity
     let s = style(p, opacity)
     if s.shape >= 18 { return }
     let index = s.shape.to_u64() * 4 + detail.to_u64()
-    if s.shape >= 3 && image.models[index].is_empty() {
+    if s.has_geometry && s.shape >= 3 && image.models[index].is_empty() {
         let query: Vec<f32> = []
         let n = tessera.mesh.emit(s.shape, detail, mut query)
         let model = Vec.filled<f32>(n.to_u64() * 8, 0.0)
@@ -202,12 +204,12 @@ pub fn render_api(width: u32, height: u32, project_width: u32, project_height: u
     if rgba.len() != 4*count || depth.len() != count || p.len() < tessera.WIDTH { return 0 }
     if instances.len() % 16 != 0 || links.len() % 16 != 0 || mesh.len() % 24 != 0 { return 0 }
     let s = style(p,opacity)
-    if s.shape >= 18 && s.shape <= 20 {
+    if s.has_geometry && s.shape >= 18 && s.shape <= 20 {
         if texture_width > 4096 || texture_height > 4096 || texture_width == 0 || texture_height == 0 { return 0 }
         if texture.len() != 4 * texture_width.to_u64() * texture_height.to_u64() { return 0 }
         s.texture_width = texture_width.to_u64()
         s.texture_height = texture_height.to_u64()
-    } else if s.shape > 2 && mesh.len() == 0 {
+    } else if s.has_geometry && s.shape > 2 && mesh.len() == 0 {
         return 0
     }
     let cam = camera(width, height, project_width, project_height, ortho != 0, 4)

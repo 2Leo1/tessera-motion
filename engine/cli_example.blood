@@ -1,0 +1,63 @@
+namespace tessera.native
+
+// Human-editable and intentionally sparse. The same text drives 'bench'.
+priv fn example() -> str {
+    """
+    {
+      "version": 1,
+      "name": "Orbit Loom",
+      "width": 1280, "height": 720, "fps": 30, "duration": 8,
+      "background": "#080e19",
+      "layers": [
+        {
+          "name": "Stardust", "layout": "cloud", "count": 3100,
+          "size": 1.7, "radius": 820, "flatness": 0.72,
+          "color": "#304063", "end_color": "#78b1da",
+          "palette": "random", "opacity": 0.5,
+          "motion": "orbit", "pulse": 0.65
+        },
+        {
+          "name": "Northern wind", "layout": "ring", "count": 450,
+          "motion": "tide", "amount": 0.6, "color": "#38d1f4", "end_color": "#2a6cab",
+          "radius": 500, "size": 1.8, "stroke": 0.55, "ry": 17, "rz": 8,
+          "flatness": 0.5, "depth": 0.68, "links": "skip", "skip": 80,
+          "palette": "pulse", "opacity": 0.4, "blend": "add",
+          "bindings": [
+            {"field": "rz", "source": "sine", "amount": 18, "rate": 2},
+            {"field": "flatness", "source": "sine", "amount": 0.1}
+          ]
+        },
+        {
+          "name": "Copper threads", "layout": "trefoil", "count": 288,
+          "shape": "disc", "radius": 322, "size": 3, "links": "skip",
+          "skip": 28, "stroke": 1.25, "rx": 12, "ry": 17, "rz": -12,
+          "flatness": 0.82, "depth": 1.5,
+          "motion": "orbit", "color": "#e7513f", "end_color": "#ffe986",
+          "blend": "add", "opacity": 0.54
+        },
+        {
+          "name": "Glass beads", "id": "orbit", "layout": "trefoil",
+          "shape": "sphere", "count": 88, "size": 10, "radius": 322,
+          "material": "satin", "color": "#f8f2cd", "end_color": "#fd632b",
+          "motion": "orbit", "rx": 12, "ry": 17, "rz": -12,
+          "flatness": 0.82, "depth": 1.5, "taper": 0.42
+        },
+        {
+          "name": "Silver knot", "shape": "knot", "size": 373, "material": "chrome",
+          "color": "#245b8b", "shine": 0.65, "tilt": 28, "spin": -1,
+          "keys": [
+            {"field": "turn", "value": -40, "time": 0, "ease": "sine"},
+            {"field": "turn", "value": 55, "time": 4, "ease": "sine"},
+            {"field": "turn", "value": -40, "time": 8}
+          ]
+        },
+        {
+          "name": "Traveling halo", "shape": "ring", "parent": "orbit", "pin": 40,
+          "size": 39, "stroke": 1.8, "color": "#ffcd76",
+          "echoes": 8, "shutter": 0.35, "falloff": 0.62, "blend": "add",
+          "bindings": [{"field": "size", "source": "beat", "amount": 12}]
+        }
+      ]
+    }
+    """
+}

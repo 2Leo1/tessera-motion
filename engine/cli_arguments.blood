@@ -1,0 +1,103 @@
+namespace tessera.native
+
+@derive(Copy, cli.Value)
+priv enum Quality {
+    Auto
+    Draft
+    Studio
+    Print
+    @cli.Value(alias: "fast") Crowd
+}
+
+priv fn settings(quality: Quality, scale: f64, samples: u32) -> Options {
+    let detail: u32 = match quality {
+        .Auto => 4,
+        .Draft => 0,
+        .Studio => 1,
+        .Print => 2,
+        .Crowd => 3,
+    }
+    Options { detail, scale, samples }
+}
+
+@derive(cli.Command)
+@cli.Command(name: "tessera", version: "0.1.0", about: "Draw Tessera animations on the CPU, without a display.",
+    after_help: "Quick start\n  tessera example loom.tessera\n  tessera frame loom.tessera preview.png --time 1.5\n  tessera render loom.tessera frames --fps 30\n\nUse tessera help COMMAND for options.")
+priv enum Job {
+    /// Write an editable scene or print it to standard output.
+    Example {
+        @cli.Command(positional) output: Option<str>
+        /// Replace an existing output file.
+        @cli.Command(short: "f") force: bool
+    }
+
+    /// Check a project and report features that require Studio.
+    Validate {
+        @cli.Command(positional) input: str
+    }
+
+    /// Draw a single PNG frame at an exact time in seconds.
+    Frame {
+        @cli.Command(positional) input: str
+        /// A PNG path, or - for PNG bytes on standard output.
+        @cli.Command(positional) output: str
+        /// Sample time in seconds, before the end of the scene.
+        @cli.Command(default: "0", short: "t") time: f64
+        /// Geometry detail. Auto reduces detail for large batches.
+        @cli.Command(default: "auto", short: "q") quality: Quality
+        /// Output size multiplier from 0.1 to 4.
+        @cli.Command(default: "1") scale: f64
+        /// Supersampling per side, 1 to 4.
+        @cli.Command(default: "1") samples: u32
+        /// Replace an existing output file.
+        @cli.Command(short: "f") force: bool
+    }
+
+    /// Export a PNG sequence or stream raw RGB24 frames.
+    Render {
+        @cli.Command(positional) input: str
+        /// Directory for frame-000000.png onward, or - for raw RGB24 on stdout.
+        @cli.Command(positional) output: str
+        /// First time in seconds, inclusive.
+        @cli.Command(default: "0") start: f64
+        /// Stop time in seconds, exclusive. Defaults to project duration.
+        end: Option<f64>
+        /// Frames per second, 1 to 240. Defaults to project fps.
+        fps: Option<u32>
+        /// Geometry detail. Auto reduces detail for large batches.
+        @cli.Command(default: "auto", short: "q") quality: Quality
+        /// Output size multiplier from 0.1 to 4.
+        @cli.Command(default: "1") scale: f64
+        /// Supersampling per side, 1 to 4.
+        @cli.Command(default: "1") samples: u32
+        /// Replace existing output frames.
+        @cli.Command(short: "f") force: bool
+    }
+
+    /// Measure warm animation and CPU drawing, excluding PNG and disk I/O.
+    Bench {
+        /// Defaults to the built-in example.
+        @cli.Command(positional) input: Option<str>
+        /// Number of timed frames, 1 to 100000.
+        @cli.Command(default: "60", short: "n") frames: u32
+        /// Geometry detail. Auto reduces detail for large batches.
+        @cli.Command(default: "auto", short: "q") quality: Quality
+        /// Output size multiplier from 0.1 to 4.
+        @cli.Command(default: "1") scale: f64
+        /// Supersampling per side, 1 to 4.
+        @cli.Command(default: "1") samples: u32
+    }
+}
+
+priv fn arguments(args: Vec<str>) -> Job fails { cli.Usage } {
+    if args.is_empty() || (args.len() == 1 && args[0] == "help") {
+        return cli.parse<Job>(["--help"])?
+    }
+    if args.len() == 2 && args[0] == "help" {
+        return cli.parse<Job>([args[1].clone(), "--help"])?
+    }
+    if args.len() == 1 && args[0] == "version" {
+        return cli.parse<Job>(["--version"])?
+    }
+    cli.parse<Job>(args)?
+}

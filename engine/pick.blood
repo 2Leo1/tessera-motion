@@ -1,0 +1,108 @@
+namespace tessera.pick
+
+@derive(Copy)
+priv struct V {
+    x: f32
+    y: f32
+    z: f32
+}
+priv fn sub(a: V, b: V) -> V { V { x:a.x-b.x, y:a.y-b.y, z:a.z-b.z } }
+priv fn cross(a: V, b: V) -> V {
+    V { x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x }
+}
+priv fn dot(a: V, b: V) -> f32 { a.x*b.x+a.y*b.y+a.z*b.z }
+priv fn point(mesh: [f32], i: u64) -> V { V { x:mesh[i], y:mesh[i+1], z:mesh[i+2] } }
+priv fn column(m: [f32], i: u64) -> V { V { x:m[i], y:m[i+4], z:m[i+8] } }
+
+/// Two-sided ray-triangle test in local space. The ray parameter equals
+/// world Z, so intersections from different transforms can be compared.
+priv fn intersect(o: V, d: V, mesh: [f32], max_z: f32) -> f32 {
+    let best = std.f32.NEG_INFINITY
+    for i in 0..mesh.len()/24 {
+        let a = point(mesh,24*i)
+        let ab = sub(point(mesh,24*i+8),a)
+        let ac = sub(point(mesh,24*i+16),a)
+        let h = cross(d,ac)
+        let det = dot(ab,h)
+        if det.abs() < 0.00000000001 { continue }
+        let offset = sub(o,a)
+        let u = dot(offset,h)/det
+        if u < 0.0 || u > 1.0 { continue }
+        let q = cross(offset,ab)
+        let v = dot(d,q)/det
+        if v < 0.0 || u+v > 1.0 { continue }
+        let t = dot(ac,q)/det
+        if t > best && t <= max_z { best = t }
+    }
+    best
+}
+
+priv fn plane(o: V, d: V, kind: u32, p: [f32], pad: f32) -> f32 {
+    if d.z.abs()<0.00000000001 { return std.f32.NEG_INFINITY }
+    let depth = -o.z/d.z
+    let x = (o.x+depth*d.x).abs()
+    let y = (o.y+depth*d.y).abs()
+    let wire = p[tessera.P_MATERIAL] == 4.0 && kind < 3
+    let edge = if wire || kind == 2 { p[tessera.P_STROKE]/p[tessera.P_SIZE].max(0.001) } else { 1.0 }
+    let distance = if kind == 1 || kind == 2 {
+        (x*x+y*y).sqrt()-0.5
+    } else {
+        let r = if kind == 0 { p[tessera.P_BEVEL] } else { 0.0f32 }
+        let a = x-0.5+r
+        let b = y-0.5+r
+        (a.max(0.0)*a.max(0.0)+b.max(0.0)*b.max(0.0)).sqrt()+a.max(b).min(0.0)-r
+    }
+    if distance <= pad && distance >= -edge-pad { return depth }
+    std.f32.NEG_INFINITY
+}
+
+/// One-based instance index, or zero. Perspective distance zero means ortho.
+/// The first sphere check conservatively rejects most of a particle field
+/// before transforming the mouse ray into each remaining local frame.
+pub fn hit(p: [f32], m: [f32], mesh: [f32], x: f32, y: f32, lens: f32, slop: f32) -> u32 {
+    if p.len() < tessera.WIDTH || m.len()%16 != 0 || p[tessera.P_SIZE]<=0.0 { return 0 }
+    let k = if lens > 0.0 { 1.0/lens } else { 0.0f32 }
+    let d = V { x:-x*k, y:-y*k, z:1.0 }
+    let limit = if lens > 0.0 { 0.999*lens } else { std.f32.INFINITY }
+    let kind = p[tessera.P_SHAPE].to_u32_sat()
+    let flat = kind <= 2 || (kind>=18 && kind<=20)
+    let best = std.f32.NEG_INFINITY
+    let result: u32 = 0
+    for i in 0..m.len()/16 {
+        let j = i*16
+        if m[j+15] < 0.008 { continue }
+        let center = column(m,j+3)
+        let o = V { x:x-center.x, y:y-center.y, z:-center.z }
+        let a = column(m,j)
+        let b = column(m,j+1)
+        let c = column(m,j+2)
+        let aa = dot(a,a)
+        let bb = dot(b,b)
+        let cc = dot(c,c)
+        if aa.min(bb).min(cc) <= 0.0000000000001 { continue }
+        let width = if flat { aa.max(bb) } else { aa.max(bb).max(cc) }
+        let margin = slop*(1.0-center.z*k).max(0.0)
+        let h = cross(o,d)
+        let norm = dot(d,d)
+        if dot(h,h) > (2.0*width+2.0*margin*margin)*norm { continue }
+        let origin = V { x:dot(o,a)/aa,y:dot(o,b)/bb,z:dot(o,c)/cc }
+        let dir = V { x:dot(d,a)/aa,y:dot(d,b)/bb,z:dot(d,c)/cc }
+        let z = if flat {
+            plane(origin,dir,kind,p,margin/width.sqrt())
+        } else if width < margin*margin {
+            center.z
+        } else {
+            intersect(origin,dir,mesh,limit)
+        }
+        if z >= best && z.is_finite() && z <= limit {
+            best = z
+            result = i.to_u32()+1
+        }
+    }
+    result
+}
+
+@export("tm_hit")
+pub fn hit_api(p: [f32], m: [f32], mesh: [f32], x: f32, y: f32, lens: f32, slop: f32) -> u32 {
+    hit(p,m,mesh,x,y,lens,slop)
+}

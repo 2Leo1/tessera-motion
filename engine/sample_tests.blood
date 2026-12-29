@@ -55,3 +55,14 @@ test "pin an invisible carrier in constant time including ray hub" {
     assert (body[7] - child[P_Y]).abs() < 0.001
     assert (body[4] - 80.0).abs() < 0.001
 }
+test "independent drawings share particle ids and pins" {
+    let v = initial(Layer { layout: "path", target: "path", radius: 100.0, mix: 0.75, count: 2.0 })
+    let start: Vec<f32> = [-1.0, 0.0, 0.0, 0.4, 0.0, 0.0]
+    let end: Vec<f32> = [1.0, 0.0, 0.0, 0.4, 1.0, 0.0]
+    let d = Vec.filled<f32>(32, 0.0)
+    assert sample_paths(v, start, end, mut d) == 2
+    assert (d[3]-50.0).abs() < 0.0001 && (d[23]-75.0).abs() < 0.0001
+    v[P_MIX] = 1.0
+    assert carrier_paths(v, start, end, 3, mut d) == 1
+    assert (d[7]-100.0).abs() < 0.0001
+}

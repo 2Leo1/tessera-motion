@@ -26,6 +26,7 @@ priv fn projected(cam: View, pt: Tip) -> Tip {
 
 // Projected AA capsule. Clip each scanline to the horizontal reach of the
 // segment, keeping diagonal strokes linear in length even on a large canvas.
+@inline(never)
 priv fn line(cam: View, s: Style, links: [f32], o: u64, mut pixels: [u8]) {
     let a = Tip {
         x: links[o], y: links[o+1], z: links[o+2], radius: links[o+3]*0.5,
@@ -45,9 +46,10 @@ priv fn line(cam: View, s: Style, links: [f32], o: u64, mut pixels: [u8]) {
     let dy = b.y-a.y
     let inv_y = if dy != 0.0 { 1.0/dy } else { 0.0f32 }
     let inv_length2 = 1.0 / (dx*dx+dy*dy).max(0.00000001)
+    let inv_length = inv_length2.sqrt()
     let pad = a.radius.max(b.radius)+0.5
-    let lo = low(a.y.min(b.y)-pad,cam.height)
-    let hi = high(a.y.max(b.y)+pad,cam.height)
+    let lo = low(a.y.min(b.y)-pad+0.5,cam.height)
+    let hi = high(a.y.max(b.y)+pad-0.5,cam.height)
     if hi <= lo || a.x.min(b.x)-pad >= cam.width.to_f32() || a.x.max(b.x)+pad <= 0.0 { return }
     for y in lo..hi {
         let v = y.to_f32()+0.5-a.y
@@ -57,16 +59,19 @@ priv fn line(cam: View, s: Style, links: [f32], o: u64, mut pixels: [u8]) {
             min_x = a.x + dx*((v-pad)*inv_y).clamp(0.0,1.0)
             max_x = a.x + dx*((v+pad)*inv_y).clamp(0.0,1.0)
         }
-        let start = low(min_x.min(max_x)-pad,cam.width)
-        let end = high(min_x.max(max_x)+pad,cam.width)
+        let start = low(min_x.min(max_x)-pad+0.5,cam.width)
+        let end = high(min_x.max(max_x)+pad-0.5,cam.width)
         if end <= start { continue }
         for x in start..end {
             let u = x.to_f32()+0.5-a.x
             let t = ((u*dx+v*dy)*inv_length2).clamp(0.0,1.0)
             let width = mix(a.radius,b.radius,t)
-            let d2 = square(u-dx*t)+square(v-dy*t)
-            if d2 >= square(width+0.5) || width <= 0.0 { continue }
-            let d = d2.sqrt()
+            let d = if t <= 0.0 || t >= 1.0 {
+                (square(u-dx*t)+square(v-dy*t)).sqrt()
+            } else {
+                (u*dy-v*dx).abs()*inv_length
+            }
+            if d >= width+0.5 || width <= 0.0 { continue }
             let coverage = (0.5+width-d).min(1.0) - (0.5-width-d).max(0.0)
             let index = (y*cam.width + x) * cam.stride
             composite(mut pixels, index, fade(a.c,b.c,t), coverage, s.blend)

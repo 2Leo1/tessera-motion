@@ -1,0 +1,47 @@
+namespace tessera.native
+
+/// Persistent scanlines, compressor state and output for a PNG sequence.
+priv struct Encoder {
+    rows: Vec<u8> = []
+    z: std.compress.deflate.CompressScratch = std.compress.deflate.CompressScratch.new()
+    bytes: Vec<u8> = []
+}
+
+// The length excludes the four-byte name. The CRC includes it.
+priv fn finish_chunk(mut dst: Vec<u8>, start: u64) {
+    let n = dst.len()
+    let crc = std.hash.crc32(dst[start + 4..n])
+    std.bytes.store_u32_be_slice(mut dst, start, (n - start - 8).to_u32())
+    dst.push_u32_be(crc)
+}
+
+// 8-bit RGB. Input is a dense top-to-bottom frame with no row padding.
+priv fn encode(mut enc: Encoder, width: u32, height: u32, pixels: [u8]) {
+    let stride = 3 * width.to_u64()
+    let n = height.to_u64()
+    enc.rows.clear()
+    enc.rows.reserve_u8((stride + 1) * n)
+    for y in 0..n {
+        enc.rows.push_byte(0)
+        enc.rows.push_bytes(pixels[y * stride..(y + 1) * stride])
+    }
+    enc.bytes.clear()
+    enc.bytes.push_u64_be(0x89504E470D0A1A0A)
+    enc.bytes.push_u32_be(0)
+    enc.bytes.push_str("IHDR")
+    enc.bytes.push_u32_be(width)
+    enc.bytes.push_u32_be(height)
+    enc.bytes.push_byte(8)
+    enc.bytes.push_u32_be(0x02000000)
+    finish_chunk(mut enc.bytes, 8)
+    let idat = enc.bytes.len()
+    enc.bytes.push_u32_be(0)
+    enc.bytes.push_str("IDAT")
+    std.compress.deflate.deflate_zlib_level_with_scratch_into(
+        enc.rows, 1, mut enc.z, mut enc.bytes)
+    finish_chunk(mut enc.bytes, idat)
+    let end = enc.bytes.len()
+    enc.bytes.push_u32_be(0)
+    enc.bytes.push_str("IEND")
+    finish_chunk(mut enc.bytes, end)
+}

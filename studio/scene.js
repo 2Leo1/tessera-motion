@@ -83,9 +83,11 @@
     number(a.start,path+'start',0,1e9);
     number(a.end,path+'end',0,1e9);
     check(!a.end || a.end > a.start, path+'end', 'must be after start');
-    const points = list(a.path, path+'path', 65536 * 3);
-    check(points.length%3 === 0, path+'path', 'XYZ triples');
-    a.path = points.map(n => number(n, path+'path', -1e6, 1e6));
+    for (const which of ['path','path2']) {
+      const points = list(a[which], path+which, 65536 * 3);
+      check(points.length%3 === 0, path+which, 'XYZ triples');
+      a[which] = points.map(n => number(n, path+which, -1e6, 1e6));
+    }
     a.keys = list(a.keys, path+'keys', 262144).map((obj,i) => {
       const p = path+'keys['+i+'].';
       const {field,time,value,ease='smooth'} = record(obj,p);

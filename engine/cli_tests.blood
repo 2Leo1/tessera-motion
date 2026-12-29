@@ -1,0 +1,34 @@
+namespace tessera.native
+
+test "native commands with temporary files and captured output" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+        assert run(["version"]) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("0.1.0")
+        assert run(["help"]) == 0
+        assert run(["example", "loom.tessera"]) == 0
+        assert run(["validate", "loom.tessera"]) == 0
+        assert run(["example", "loom.tessera"]) == 1
+        assert run(["example", "loom.tessera", "-f"]) == 0
+        assert run(["validate", "missing.tessera"]) == 1
+        assert run(["render", "project"]) == 2
+        assert run(["frame", "loom.tessera", "tiny.png", "--time", "99"]) == 2
+        assert !std.sys.Fs.exists("tiny.png")?
+        let tiny = r#"{"width":16,"height":16,"fps":10,"duration":0.4,"layers":[]}"#
+        std.sys.write_text("tiny.tessera", tiny)?
+        assert run(["frame", "tiny.tessera", "tiny.png"]) == 0
+        assert std.bytes.load_u64_be(std.sys.Fs.read("tiny.png")?, 0) == 0x89504E470D0A1A0A
+        assert run(["frame", "tiny.tessera", "tiny.png"]) == 1
+        assert run(["frame", "tiny.tessera", "tiny.png", "-f"]) == 0
+        assert run(["render", "tiny.tessera", "frames", "--start", "0.1"]) == 0
+        assert std.sys.Fs.list("frames")?.len() == 3
+        assert std.sys.Fs.exists(frame_name("frames", 0))?
+        assert run(["render", "tiny.tessera", "frames"]) == 1
+        std.sys.Stdio.Capture.clear_stdout()
+        assert run(["render", "tiny.tessera", "-", "--fps", "5"]) == 0
+        assert std.sys.Stdio.Capture.stdout_bytes().len() == 2 * 16 * 16 * 3
+        assert run(["bench", "tiny.tessera", "--frames", "2"]) == 0
+        std.sys.write_text("studio.tessera", r#"{"layers":[{"shape":"shader"}]}"#)?
+        assert run(["validate", "studio.tessera"]) == 0
+        assert run(["frame", "studio.tessera", "out.png"]) == 3
+    }
+}

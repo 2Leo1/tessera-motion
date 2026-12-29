@@ -1,0 +1,97 @@
+namespace tessera.native
+
+test "native sample compiles animation data and preserves RGB dimensions" {
+    let project = tessera.Project {
+        width: 96, height: 64, background: "#11ffaa",
+        layers: [tessera.Layer { x: 1000.0, size: 2.0 }]
+    }
+    let r = init(move project, Options { scale: 0.5, samples: 2 })?
+    assert r.width() == 48
+    assert r.height() == 32
+    assert r.duration() == 6.0
+    assert r.fps() == 60
+    assert draw(mut r, 4.25)
+    assert pixels(r).len() == 48 * 32 * 3
+    assert pixels(r)[0] == 17
+    assert pixels(r)[1] == 255
+    assert pixels(r)[2] == 170
+    assert png(r).len() > 57
+    assert !draw(mut r, 6.0)
+    assert !draw(mut r, -0.5)
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn seek(mut r: Renderer, time: f64) {
+    assert draw(mut r, time)
+}
+
+test "stable keys, pin traversal and bindings sample without warm allocations" {
+    let time = 3.0f64 / 60.0
+    let layer = tessera.Layer {
+        parent: "a", pin: 50001, x: 5.0, count: 6.0, layout: "ring",
+        radius: 5.0, links: "rays", keys: [
+            tessera.Key { field: "x", time, value: 1.0, ease: "hold" },
+            tessera.Key { field: "y", time, value: 90.0 },
+            tessera.Key { field: "x", time: 0.0, value: 20.0, ease: "hold" },
+            tessera.Key { field: "x", time, value: 30.0 }
+        ],
+        bindings: [
+            tessera.Binding { field: "x", source: "low", amount: 4.0 },
+            tessera.Binding { field: "y", source: "cue", amount: 7.0 },
+            tessera.Binding { field: "x", source: "pointerX", amount: 2.0 }
+        ],
+        echoes: 3.0
+    }
+    let project = tessera.Project {
+        width: 96, height: 64, cues: [time],
+        analyzer: [0.0,0.0,0.0,0.0, 0.0,0.0,0.0,0.0, 0.5,0.0,0.0,0.0, 1.0,0.0,0.0,0.0],
+        layers: [
+            move layer,
+            tessera.Layer { id: "a", enabled: false, parent: "b", count: 50000.0, size: 0.0, x: 11.0, y: 1.0 },
+            tessera.Layer { id: "b", enabled: false, x: 13.0, y: 2.0 }
+        ]
+    }
+    let r = init(move project, Options {})?
+    r.pointer_x = 0.5
+    assert draw(mut r, 1.0)
+    seek(mut r, time)
+    assert r.batch.values[tessera.P_X] == 59.0
+    assert r.batch.values[tessera.P_Y] == 100.0
+    assert r.batch.links[0] == 59.0
+    assert r.batch.links[1] == 100.0
+    seek(mut r, 0.0)
+    assert r.batch.values[tessera.P_X] == 45.0
+    seek(mut r, time)
+    assert r.batch.values[tessera.P_X] == 59.0
+}
+
+test "native renderer reports unsupported scenes and excessive buffers" {
+    let p = tessera.Project { layers: [tessera.Layer { shape: "text" }] }
+    let error = try init(move p, Options {})
+    assert error.is_err()
+    let huge = tessera.Project { width: 4096, height: 2160 }
+    let excess = try init(move huge, Options { samples: 4 })
+    assert excess.is_err()
+}
+
+test "morph between two paths also carries a child along its parent" {
+    let path_layer = tessera.Layer {
+        id: "anchor", enabled: false, layout: "path", target: "path",
+        count: 2.0, mix: 0.5, radius: 32.0,
+        path: [0.0,0.0,0.0, 0.5,0.0,0.0],
+        path2: [0.0,1.0,0.0, 0.5,1.0,0.0]
+    }
+    let dot = tessera.Layer {
+        layout: "path", target: "path", count: 2.0, radius: 8.0,
+        parent: "anchor", pin: 1, mix: 1.0,
+        path: [0.0,0.0,0.0, 0.0,0.0,0.0],
+        path2: [0.25,0.0,0.0, -0.5,0.0,0.0]
+    }
+    let scene = tessera.Project { width: 96, height: 64, layers: [move path_layer, move dot] }
+    let r = init(move scene, Options {})?
+    assert draw(mut r, 1.0)
+    assert r.batch.instances[3] == 18.0
+    assert r.batch.instances[7] == 16.0
+    assert r.batch.instances[19] == 12.0
+    assert r.batch.instances[23] == 16.0
+}

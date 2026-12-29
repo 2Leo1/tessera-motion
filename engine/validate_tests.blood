@@ -1,0 +1,70 @@
+namespace tessera
+
+test "validate scene format and resource bounds" {
+    assert validate(Project {}) == ""
+    assert validate(Project { width: 8192, height: 4096 }) == ""
+    assert validate(Project { width: 8192, height: 4097 }).contains("canvas")
+    assert validate(Project { width: std.u32.MAX, height: std.u32.MAX }).contains("width")
+    assert validate(Project { duration: 0.0 }).contains("duration")
+    assert validate(Project { projection: "eye" }).contains("projection")
+    assert validate(Project { background: "#ABC" }).contains("background")
+    assert validate(Project { analyzer: [0.25, 0.5] }).contains("analyzer")
+    assert validate(Project { cues: [0.5, 0.0] }).contains("cues")
+    assert validate(Project { cues: [0.0, 0.0, 45.0] }) == ""
+    assert validate(Project { layers: [Layer {}, Layer {}] }) == ""
+}
+
+test "validate keys, correct enums and bindings before sampling" {
+    let scene = Project { layers: [Layer { keys: [
+        Key { field: "count", value: 40.0, time: 4.0 },
+        Key { field: "count", value: 1.5, time: 0.0 }
+    ] }] }
+    assert validate(scene).contains("layers[0].keys[1].value")
+    scene.layers[0].keys[1].value = 1.0
+    assert validate(scene) == ""
+    scene.layers[0].bindings = [Binding { field: "radius", source: "rumble" }]
+    assert validate(scene).contains("bindings[0].source")
+    scene.layers[0].bindings[0].source = "low"
+    assert validate(scene) == ""
+    scene.layers[0].shape = "triangleish"
+    assert validate(scene).contains("shape")
+    scene.layers[0].shape = "triangle"
+    scene.layers[0].path = [0.0, 1.0]
+    assert validate(scene).contains("path")
+    scene.layers[0].path = [0.0, 1.0, 0.0]
+    scene.layers[0].count = 65537.0
+    assert validate(scene).contains("count")
+}
+
+test "validate forward parent chains, repeated parents and cycles" {
+    let scene = Project { layers: [
+        Layer { parent: "a" }, Layer { id: "a", parent: "b" },
+        Layer { id: "b" }, Layer { parent: "a" }
+    ] }
+    assert validate(scene) == ""
+    scene.layers[2].parent = "a"
+    assert validate(scene).contains("cycle")
+    scene.layers[2].parent = "c"
+    assert validate(scene).contains("existing")
+    scene.layers[2].parent = ""
+    scene.layers[3].id = "b"
+    assert validate(scene).contains("duplicates")
+}
+test "embedded assets and Unicode length match Studio" {
+    let p = Project { layers: [Layer { shape: "image", asset: "tex" }] }
+    assert validate(p).contains("layers[0].asset")
+    p.assets.push(Asset { id: "tex", kind: "image", data: "data:image/png;base64,QQ==" })
+    assert validate(p) == ""
+    p.assets[0].data = "data:image/jpeg;base64,QQ== "
+    assert validate(p).contains("assets[0].data")
+    p.assets[0].data = "data:image/webp;base64,QQ=="
+    assert validate(p) == ""
+    p.assets[0].kind = "obj"
+    assert validate(p).contains("image")
+    p.layers[0].shape = "mesh"
+    assert validate(p) == ""
+    assert fits("проект", 6)
+    assert !fits("проект", 5)
+    assert fits("🎨", 2)
+    assert !fits("🎨", 1)
+}

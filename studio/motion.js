@@ -46,7 +46,8 @@
       for (const layer of scene.layers) {
         const tracks = T.tracks(layer);
         const row = {layer, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
-          path:chunk(4*layer.path.length), points:layer.path.length, parent:null};
+          path:chunk(4*layer.path.length), points:layer.path.length,
+          path2:chunk(4*layer.path2.length), points2:layer.path2.length, parent:null};
         this.byId.set(layer.id,row);
         records.push({row, tracks});
         if (layer.links !== 'none') needLinks = true;
@@ -78,6 +79,7 @@
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
         this.f64.set(tracks,row.tracks/8);
         this.f32.set(layer.path,row.path/4);
+        this.f32.set(layer.path2,row.path2/4);
       }
       return this;
     }
@@ -104,6 +106,7 @@
       const row = this.byId.get(layer.id);
       if (!row || row.layer !== layer || layer.count > this.capacity ||
           row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
+          layer.path2.length !== row.points2 ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {
         this.set(this.scene);
       } else {
@@ -146,7 +149,7 @@
     emit(row,time,withLinks) {
       const e = this.e, b = this.ptr, v = b+this.valuesAt, dst = b+this.dstAt;
       if (this.values[P.count] > this.capacity) throw new RangeError('Recompile after changing count');
-      const count = e.tm_sample(v,WIDTH,b+row.path,row.points,dst,this.capacity*inst);
+      const count = e.tm_fields(v,WIDTH,b+row.path,row.points,b+row.path2,row.points2,dst,this.capacity*inst);
       if (!count) return null;
       if (row.parent) {
         const a = b+this.carrierAt, alt = a+inst*4;
@@ -155,7 +158,7 @@
           const parent = child.parent;
           if (!this.channels(parent,time,this.parentAt)) return null;
           const out = child === row ? a : alt;
-          if (!e.tm_carrier(b+this.parentAt,WIDTH,b+parent.path,parent.points,child.layer.pin,out,inst)) return null;
+          if (!e.tm_anchor(b+this.parentAt,WIDTH,b+parent.path,parent.points,b+parent.path2,parent.points2,child.layer.pin,out,inst)) return null;
           if (out === alt) e.tm_attach(alt,inst,a,inst);
           child = parent;
         }

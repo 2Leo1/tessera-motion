@@ -1,0 +1,200 @@
+namespace tessera
+
+/// Validate editable scenes independently of the selected renderer. Empty
+/// string means valid. Errors use the same zero-based indices as JSON arrays.
+pub fn validate(project: Project) -> str {
+    if project.version != 1 { return "version must be 1" }
+    if !fits(project.name, 512) { return "name exceeds 512 characters" }
+    if project.width < 16 || project.width > 8192 { return "width must be 16 to 8192" }
+    if project.height < 16 || project.height > 8192 { return "height must be 16 to 8192" }
+    if project.width * project.height > 33554432 { return "canvas exceeds 33,554,432 pixels" }
+    if !project.duration.is_finite() || project.duration < 0.01 || project.duration > 3600.0 {
+        return "duration must be 0.01 to 3600 seconds"
+    }
+    if project.fps == 0 || project.fps > 240 { return "fps must be 1 to 240" }
+    if !project.bpm.is_finite() || project.bpm < 0.0 || project.bpm > 999.0 {
+        return "bpm must be 0 to 999"
+    }
+    if project.projection != "perspective" && project.projection != "ortho" {
+        return "projection must be perspective or ortho"
+    }
+    if rgb(project.background).is_none() { return "background must be #RRGGBB" }
+    if !project.bloom.is_finite() || project.bloom < 0.0 || project.bloom > 3.0 { return "bloom must be 0 to 3" }
+    if !project.fringe.is_finite() || project.fringe < 0.0 || project.fringe > 40.0 { return "fringe must be 0 to 40" }
+    if !project.grain.is_finite() || project.grain < 0.0 || project.grain > 1.0 { return "grain must be 0 to 1" }
+    if !project.vignette.is_finite() || project.vignette < 0.0 || project.vignette > 2.0 { return "vignette must be 0 to 2" }
+    if project.mirror > 16 { return "mirror must be 0 to 16" }
+    if project.assets.len() > 256 { return "maximum 256 assets" }
+    for i in 0..project.assets.len() {
+        let issue = asset_issue(project.assets[i])
+        if issue != "" { return "assets[$i].$issue" }
+        for j in 0..i {
+            if project.assets[i].id == project.assets[j].id {
+                return "assets[$i].id duplicates assets[$j].id"
+            }
+        }
+    }
+    if project.analyzer.len() > 4 * 60 * 3600u64 { return "analyzer exceeds one hour" }
+    if project.analyzer.len() % 4 != 0 { return "analyzer requires low, mid, high and level samples" }
+    for value in project.analyzer {
+        if !value.is_finite() || value < 0.0 || value > 1.0 {
+            return "analyzer samples must be 0 to 1"
+        }
+    }
+    if project.cues.len() > 262144 { return "maximum 262,144 cues" }
+    let previous = 0.0f64
+    for cue in project.cues {
+        if !cue.is_finite() || cue < previous || cue > 1000000000.0 { return "cues must be sorted, nonnegative seconds" }
+        previous = cue
+    }
+    let n = project.layers.len()
+    if n > 1024 { return "maximum 1024 layers" }
+    // A one-time bounded search keeps user IDs out of unseeded hash tables.
+    // The sentinel n means no parent and can never be a valid layer.
+    let parents = Vec.filled<u64>(n, n)
+    for i in 0..n {
+        let issue = layer_issue(project.layers[i])
+        if issue != "" { return "layers[$i].$issue" }
+        if project.layers[i].shape == "mesh" || project.layers[i].shape == "image" {
+            let kind = if project.layers[i].shape == "mesh" { "obj" } else { "image" }
+            let found = for asset in project.assets {
+                if asset.id == project.layers[i].asset && asset.kind == kind { break true }
+            } else { false }
+            if !found { return "layers[$i].asset must name an embedded $kind asset" }
+        }
+        if project.layers[i].id != "" {
+            for j in 0..i {
+                if project.layers[i].id == project.layers[j].id {
+                    return "layers[$i].id duplicates layers[$j].id"
+                }
+            }
+        }
+        if project.layers[i].parent == "" { continue }
+        for j in 0..n {
+            if project.layers[i].parent == project.layers[j].id {
+                parents[i] = j
+                break
+            }
+        }
+        if parents[i] == n { return "layers[$i].parent must name an existing layer id" }
+    }
+    // Traverse without recursion, including long legal chains pointing forward.
+    let visited = Vec.filled<u64>(n, n)
+    for i in 0..n {
+        let at = i
+        while at != n && visited[at] == n {
+            visited[at] = i
+            at = parents[at]
+        }
+        if at != n && visited[at] == i { return "layers[$at].parent creates a cycle" }
+    }
+    ""
+}
+
+priv fn layer_issue(layer: Layer) -> str {
+    let bad = validate_options(layer)
+    if bad != "" { return "$bad has an unknown or out-of-range value" }
+    if rgb(layer.color).is_none() { return "color must be #RRGGBB" }
+    if rgb(layer.end_color).is_none() { return "end_color must be #RRGGBB" }
+    if !fits(layer.name, 512) { return "name exceeds 512 characters" }
+    if !fits(layer.id, 512) { return "id exceeds 512 characters" }
+    if !fits(layer.parent, 512) { return "parent exceeds 512 characters" }
+    if !fits(layer.asset, 512) { return "asset exceeds 512 characters" }
+    if !fits(layer.shader, 512) { return "shader exceeds 512 characters" }
+    if !fits(layer.font, 512) { return "font exceeds 512 characters" }
+    if !fits(layer.text, 16384) { return "text exceeds 16,384 characters" }
+    if !fits(layer.source, 262144) { return "source exceeds 262,144 characters" }
+    if !layer.start.is_finite() || layer.start < 0.0 || layer.start > 1000000000.0 {
+        return "start must be 0 to 1,000,000,000 seconds"
+    }
+    if !layer.end.is_finite() || layer.end > 1000000000.0 || (layer.end != 0.0 && layer.end <= layer.start) {
+        return "end must be 0 or later than start"
+    }
+    if layer.path.len() % 3 != 0 || layer.path.len() > 3 * 65536u64 {
+        return "path must contain up to 65,536 xyz triples"
+    }
+    for value in layer.path {
+        if !value.is_finite() || value.abs() > 1000000.0 { return "path coordinate out of range" }
+    }
+    if layer.path2.len() % 3 != 0 || layer.path2.len() > 3 * 65536u64 {
+        return "path2 must contain up to 65,536 xyz triples"
+    }
+    for value in layer.path2 {
+        if !value.is_finite() || value.abs() > 1000000.0 { return "path2 coordinate out of range" }
+    }
+    if layer.keys.len() > 262144 { return "keys exceeds 262,144 entries" }
+    if layer.bindings.len() > 1024 { return "bindings exceeds 1024 entries" }
+    for i in 0..layer.keys.len() {
+        let issue = key_issue(layer.keys[i])
+        if issue != "" { return "keys[$i].$issue" }
+    }
+    for i in 0..layer.bindings.len() {
+        let issue = binding_issue(layer.bindings[i])
+        if issue != "" { return "bindings[$i].$issue" }
+    }
+    ""
+}
+
+priv fn key_issue(key: Key) -> str {
+    let field = channels_id(key.field)
+    if field < 0 { return "field must name an animatable channel" }
+    if eases_id(key.ease) < 0 { return "ease is unknown" }
+    if !key.time.is_finite() || key.time < 0.0 || key.time > 1000000000.0 {
+        return "time must be 0 to 1,000,000,000 seconds"
+    }
+    if !key.value.is_finite() || key.value.abs() > 1000000.0 { return "value outside the channel range" }
+    let value = key.value.to_f32()
+    if !value.is_finite() || clamp_control(field.to_u64(), value) != value {
+        return "value outside the channel range"
+    }
+    ""
+}
+
+priv fn binding_issue(binding: Binding) -> str {
+    if channels_id(binding.field) < 0 { return "field must name an animatable channel" }
+    if signals_id(binding.source) < 0 { return "source is unknown" }
+    if !binding.amount.is_finite() || binding.amount.abs() > 1000000.0 { return "amount out of range" }
+    if !binding.phase.is_finite() || binding.phase.abs() > 1000000.0 { return "phase out of range" }
+    if !binding.rate.is_finite() || binding.rate.abs() > 1000000.0 { return "rate out of range" }
+    ""
+}
+
+// Match the editor's limit in UTF-16 code units without allocating strings.
+// A UTF-8 byte limit alone would reject names written in other scripts.
+priv fn fits(s: str, max_units: u64) -> bool {
+    if s.len() <= max_units { return true }
+    let units: u64 = 0
+    for ch in s.chars() {
+        units += if ch <= 65535 { 1 } else { 2 }
+        if units > max_units { return false }
+    }
+    true
+}
+
+priv fn asset_issue(asset: Asset) -> str {
+    if asset.id == "" || !fits(asset.id, 512) { return "id must contain 1 to 512 characters" }
+    if !fits(asset.name, 512) { return "name exceeds 512 characters" }
+    if !fits(asset.data, 32000000) { return "data exceeds 32,000,000 characters" }
+    if asset.kind == "obj" { return "" }
+    if asset.kind != "image" { return "kind must be image or obj" }
+    if !image_uri(asset.data) { return "data must contain embedded base64 PNG, JPEG or WebP" }
+    ""
+}
+
+// Only validate the envelope here. Actual image decoding belongs to Studio.
+priv fn image_uri(data: str) -> bool {
+    let first: u64 = if data.starts_with("data:image/png;base64,") { 22 }
+        else if data.starts_with("data:image/jpeg;base64,") || data.starts_with("data:image/webp;base64,") { 23 }
+        else { return false }
+    let end = data.len()
+    if end > first && data.byte(end-1) == 61 { end -= 1 }
+    if end > first && data.byte(end-1) == 61 { end -= 1 }
+    if end <= first { return false }
+    for i in first..end {
+        let b = data.byte(i)
+        if b == 43 || b == 47 || (b >= 48 && b <= 57) { continue }
+        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) { continue }
+        return false
+    }
+    true
+}

@@ -16,10 +16,10 @@ priv fn disc(cam: View, s: Style, color: Color, cx: f32, cy: f32, z: f32, r: f32
     if r <= inner { return }
     let subpixel = r < 0.5
     let pad = if subpixel { 1.0f32 } else { r + 0.5 }
-    let min_y = low(cy-pad, cam.height)
-    let max_y = high(cy+pad, cam.height)
-    let min_x = low(cx-pad, cam.width)
-    let max_x = high(cx+pad, cam.width)
+    let min_y = low(cy-pad+0.5, cam.height)
+    let max_y = high(cy+pad-0.5, cam.height)
+    let min_x = low(cx-pad+0.5, cam.width)
+    let max_x = high(cx+pad-0.5, cam.width)
     if max_x <= min_x || max_y <= min_y { return }
     let area = std.f32.PI*(r*r-inner*inner)
     let full = square((r-0.5).max(0.0))
@@ -30,24 +30,40 @@ priv fn disc(cam: View, s: Style, color: Color, cx: f32, cy: f32, z: f32, r: f32
         let v = y.to_f32()+0.5-cy
         let vy = v*v
         let row = y*cam.width
-        for x in min_x..max_x {
-            let at = row+x
-            if z < depth[at] { continue }
-            let u = x.to_f32()+0.5-cx
-            let d2 = u*u+vy
-            let alpha: f32 = 1.0
-            if subpixel {
-                alpha = area * (1.0-u.abs()).max(0.0) * (1.0-v.abs()).max(0.0)
-            } else if d2 >= edge || d2 < open {
-                continue
-            } else if d2 > full || (inner > 0.0 && d2 < close) {
-                let d = d2.sqrt()
-                alpha = inside(r,d)
-                if inner > 0.0 { alpha -= inside(inner,d) }
+        // A wide annulus can visit only its two visible arcs on a row.
+        let skip = inner > 5.0 && vy < open
+        let outer_x = if skip { (edge-vy).max(0.0).sqrt() } else { pad }
+        let inner_x = if skip { (open-vy).sqrt() } else { 0.0f32 }
+        let spans: u64 = if skip { 2 } else { 1 }
+        for side in 0..spans {
+            let first = min_x
+            let last = max_x
+            if skip {
+                let left = if side == 0 { -outer_x } else { inner_x }
+                let right = if side == 0 { -inner_x } else { outer_x }
+                first = low(cx+left+0.5, cam.width)
+                last = high(cx+right-0.5, cam.width)
+                if first >= last { continue }
             }
-            if alpha <= 0.0 { continue }
-            depth[at] = z
-            composite(mut pixels, at*cam.stride, color, alpha, s.blend)
+            for x in first..last {
+                let at = row+x
+                if z < depth[at] { continue }
+                let u = x.to_f32()+0.5-cx
+                let d2 = u*u+vy
+                let alpha: f32 = 1.0
+                if subpixel {
+                    alpha = area * (1.0-u.abs()).max(0.0) * (1.0-v.abs()).max(0.0)
+                } else if d2 >= edge || d2 < open {
+                    continue
+                } else if d2 > full || (inner > 0.0 && d2 < close) {
+                    let d = d2.sqrt()
+                    alpha = inside(r,d)
+                    if inner > 0.0 { alpha -= inside(inner,d) }
+                }
+                if alpha*color.a < 0.001 { continue }
+                depth[at] = z
+                composite(mut pixels, at*cam.stride, color, alpha, s.blend)
+            }
         }
     }
 }
@@ -108,7 +124,7 @@ priv fn mask(s: Style, u: f32, v: f32, row_u: Point, row_v: Point, row_w: Point,
     let gy = nx*row_u.y + ny*row_v.y - z*row_w.y
     let f = 1.0 / ((gx*gx+gy*gy).sqrt()*w).max(0.000000001)
     let a = (0.5-d*f).clamp(0.0,1.0)
-    if (s.shape == 2 || s.material == 4) && s.thickness < 0.5 {
+    if s.texture_width == 0 && (s.shape == 2 || s.material == 4) && s.thickness < 0.5 {
         return a - (0.5-(d+s.thickness)*f).clamp(0.0,1.0)
     }
     a
@@ -132,6 +148,7 @@ priv fn extend(mut b: Bounds, cam: View, p: Point) {
     b.bottom = b.bottom.max(y)
 }
 
+@inline(never)
 priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [u8],
     mut pixels: [u8], mut depth: [f32]) {
     let a = point(inst[i]*cam.scale, inst[i+4]*cam.scale, -inst[i+8]*cam.inv)
@@ -139,6 +156,8 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
     let q = point(inst[i+3]*cam.scale, inst[i+7]*cam.scale, 1.0-inst[i+11]*cam.inv)
     let extent = 0.5*(a.z.abs()+b.z.abs())
     if q.z + extent < 0.001 { return }
+    let z_limit = if cam.inv == 0.0 { cam.distance * 128.0 } else { std.f32.MAX }
+    if inst[i+11].abs()-0.5*(inst[i+8].abs()+inst[i+9].abs()) > z_limit { return }
     if s.texture_width == 0 && s.shape != 0 && (s.material == 0 || s.material == 4)
         && inst[i+8] == 0.0 && inst[i+9] == 0.0 {
         let size = a.x*a.x + a.y*a.y
@@ -172,6 +191,14 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
     let max_y = high(bounds.bottom+0.5,cam.height)
     if max_x <= min_x || max_y <= min_y { return }
     let normal = cross(point(inst[i],inst[i+4],inst[i+8]),point(inst[i+1],inst[i+5],inst[i+9]))
+    let flat = s.material == 0 || s.material == 4
+    let orthographic = cam.inv == 0.0
+    let affine = a.z == 0.0 && b.z == 0.0
+    let rect = affine && (s.shape == 0 || s.texture_width != 0)
+    let pad = 0.5*q.z*((row_u.x*row_u.x+row_u.y*row_u.y).sqrt()+(row_v.x*row_v.x+row_v.y*row_v.y).sqrt())
+    let solid = if !flat && orthographic {
+        light(color,normal,cam.cx,cam.cy,cam,s)
+    } else { color }
     for y in min_y..max_y {
         let py = y.to_f32()+0.5-cam.cy
         let a_u = row_u.y*py + row_u.z
@@ -186,15 +213,25 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
             let v = (row_v.x*px + a_v)*w
             let z = inst[i+11]+u*inst[i+8]+v*inst[i+9]
             let at = y*cam.width + x
-            if z < depth[at] { continue }
-            let alpha = mask(s,u,v,row_u,row_v,row_w,w)
+            if z.abs() > z_limit || z < depth[at] { continue }
+            let solid_interior = false
+            if rect {
+                let max_d = u.abs().max(v.abs())-0.5
+                if max_d >= pad { continue }
+                if max_d < -pad && u.abs().min(v.abs()) < 0.5-s.bevel {
+                    if s.material == 4 && s.texture_width == 0 {
+                        if max_d <= -s.thickness-pad { continue }
+                    } else { solid_interior = true }
+                }
+            }
+            let alpha = if solid_interior { 1.0f32 } else { mask(s,u,v,row_u,row_v,row_w,w) }
             if alpha <= 0.0 { continue }
-            let c = color
-            if s.texture_width != 0 { c = mapped(texture,s,u,v,c) }
-            if c.a <= 0.0 { continue }
-            if s.material != 0 && s.material != 4 {
+            let c = solid
+            if !flat && !orthographic {
                 c = light(c,normal,x.to_f32()+0.5,y.to_f32()+0.5,cam,s)
             }
+            if s.texture_width != 0 { c = mapped(texture,s,u,v,c) }
+            if alpha*c.a < 0.001 { continue }
             depth[at] = z
             composite(mut pixels, at*cam.stride, c, alpha, s.blend)
         }

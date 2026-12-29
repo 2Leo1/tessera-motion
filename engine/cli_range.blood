@@ -1,0 +1,41 @@
+namespace tessera.native
+
+// On a frame-aligned range the same source frame must receive the very same
+// f64 timestamp, even when a movie is split across separate invocations.
+@derive(Copy)
+priv struct Span {
+    start: f64
+    fps: f64
+    first: f64
+    aligned: bool
+    count: u64
+}
+
+priv fn frame_time(span: Span, index: u64) -> f64 {
+    if span.aligned { return (span.first + index.to_f64()) / span.fps }
+    span.start + index.to_f64() / span.fps
+}
+
+priv fn timeline(start: f64, end: f64, duration: f64, fps: u32) -> Span fails { Invalid } {
+    if fps == 0 || fps > 240 { fail Invalid { message: "fps must be 1 to 240" } }
+    if !start.is_finite() || !end.is_finite() || start < 0.0 || end <= start || end > duration {
+        fail Invalid { message: "expected 0 <= start < end <= $duration seconds" }
+    }
+    let rate = fps.to_f64()
+    let first = (start * rate).round()
+    let span = Span {
+        start, fps: rate, first, aligned: first / rate == start,
+        count: ((end - start) * rate).ceil().to_u64(),
+    }
+    // Correct roundoff in (end - start) * fps against the actual sampling rule.
+    while span.count > 0 && frame_time(span, span.count - 1) >= end { span.count -= 1 }
+    while frame_time(span, span.count) < end { span.count += 1 }
+    span
+}
+
+priv fn frame_name(dir: str, i: u64) -> str {
+    let n = "$i"
+    let zeros = "000000"
+    let suffix = if n.len() < 6 { zeros[n.len()..6].clone() } else { "" }
+    std.path.join_in(std.path.host_flavor(), dir, "frame-$suffix$n.png")
+}

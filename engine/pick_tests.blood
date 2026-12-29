@@ -1,0 +1,19 @@
+namespace tessera.pick
+test "select nested contours through holes and with depth" {
+    let v = tessera.initial(tessera.Layer { shape:"ring", stroke:4.0, count:2.0, size:100.0 })
+    let objects = Vec.filled<f32>(32,0.0)
+    assert tessera.sample(v,[],mut objects) == 2
+    assert hit(v,objects,[],0.0,0.0,3000.0,0.0) == 0
+    assert hit(v,objects,[],48.0,0.0,3000.0,0.0) == 2
+    objects[11] = 100.0
+    assert hit(v,objects,[],48.0,0.0,3000.0,0.0) == 1
+}
+test "ray tests real triangles under a nonuniform scale" {
+    let v = tessera.initial(tessera.Layer { shape:"torus", tilt:90.0, sx:2.0, size:200.0 })
+    let objects = Vec.filled<f32>(16,0.0)
+    let mesh = Vec.filled<f32>(8*12*6*6,0.0)
+    assert tessera.sample(v,[],mut objects) == 1
+    assert tessera.mesh.emit(12,0,mut mesh) == 12*6*6
+    assert hit(v,objects,mesh,0.0,0.0,2000.0,0.0) == 0
+    assert hit(v,objects,mesh,150.0,0.0,2000.0,0.0) == 1
+}

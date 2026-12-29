@@ -1,0 +1,65 @@
+namespace tessera.native
+
+// Bound collections before deriving Vec<Layer> and its nested allocations.
+// The zero-copy cursor also distinguishes a missing layer list from [].
+priv fn cap_items(move values: std.json.Cursor, limit: u64, message: str)
+                fails { Invalid, std.json.Bad } {
+    let count: u64 = 0
+    while values.next_elem()?.is_some() {
+        count += 1
+        if count > limit { fail Invalid { message: message.clone() } }
+    }
+}
+
+priv fn preflight(bytes: [u8]) fails { Invalid, std.json.Bad } {
+    let root = std.json.Cursor.new(bytes)
+    let listed = false
+    while root.next_field()? is .Some(field) {
+        if field.key_eq("layers") {
+            if listed { fail Invalid { message: "duplicate layers array" } }
+            listed = true
+            let layers = field.value
+            let n: u64 = 0
+            while layers.next_elem()? is .Some(item) {
+                n += 1
+                if n > 1024 { fail Invalid { message: "maximum 1024 layers" } }
+                let obj = item
+                while obj.next_field()? is .Some(f) {
+                    if f.key_eq("keys") { cap_items(move f.value, 262144, "too many keys")? }
+                    else if f.key_eq("bindings") { cap_items(move f.value, 1024, "too many bindings")? }
+                    else if f.key_eq("path") || f.key_eq("path2") { cap_items(move f.value, 196608, "path exceeds 65,536 points")? }
+                }
+            }
+        } else if field.key_eq("analyzer") {
+            cap_items(move field.value, 864000, "analyzer exceeds one hour")?
+        } else if field.key_eq("cues") {
+            cap_items(move field.value, 262144, "maximum 262,144 cues")?
+        } else if field.key_eq("assets") {
+            cap_items(move field.value, 256, "maximum 256 assets")?
+        }
+    }
+    if !listed { fail Invalid { message: "expected a layers array" } }
+}
+
+/// Read .tessera UTF-8 bytes with a 128 MiB input budget. Use tessera.validate
+/// for scene constraints, or pass the result to init which validates it first.
+pub fn parse(bytes: [u8]) -> tessera.Project fails { Invalid } {
+    if bytes.len() > 134217728 { fail Invalid { message: "project exceeds 128 MiB" } }
+    try {
+        preflight(bytes)?
+        std.json.decode_bytes<tessera.Project>(bytes)?
+    } catch {
+        std.json.Bad { at, expected, field, .. } => {
+            let where = if field is .Some(key) { " in $key" } else { "" }
+            fail Invalid { message: "bad JSON$where at byte $at, expected $expected" }
+        },
+        _ => ?,
+    }
+}
+
+/// Read a regular project file. No assets or shaders are loaded from disk.
+pub fn open_project(path: str) -> tessera.Project needs { std.sys.Fs }
+                    fails { Invalid, std.sys.IoError } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, 134217728)?
+    parse(bytes)?
+}

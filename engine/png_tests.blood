@@ -1,0 +1,33 @@
+namespace tessera.native
+
+test "PNG header, CRCs, data and reuse" {
+    let enc = Encoder {}
+    let rgb: Vec<u8> = [0,1,2, 77,88,99, 112,114,116, 255,99,1]
+    for i in 0..3u64 {
+        rgb[0] = i.to_u8()
+        encode(mut enc, 2, 2, rgb)
+        let bytes = enc.bytes.view_of()
+        assert std.bytes.load_u64_be(bytes, 0) == 0x89504E470D0A1A0A
+        assert std.bytes.load_u32_be(bytes, 16) == 2
+        assert std.bytes.load_u32_be(bytes, 20) == 2
+        let pos: u64 = 8
+        for tag in ["IHDR","IDAT","IEND"] {
+            let count = std.bytes.load_u32_be(bytes, pos).to_u64()
+            let end = pos+8+count
+            assert std.text.from_utf8_slice(bytes[pos+4..pos+8])? == tag
+            assert std.hash.crc32(bytes[pos+4..end]) == std.bytes.load_u32_be(bytes,end)
+            if tag == "IDAT" {
+                let data = std.compress.deflate.inflate_zlib(bytes[pos+8..end], std.compress.deflate.Options.default())?
+                assert data.len() == 14
+                for y in 0..2u64 {
+                    assert data[y*7] == 0
+                    for x in 0..6u64 {
+                        assert data[y*7+1+x] == rgb[y*6+x]
+                    }
+                }
+            }
+            pos = end+4
+        }
+        assert pos == bytes.len()
+    }
+}

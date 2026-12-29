@@ -1,0 +1,25 @@
+namespace tessera.ink
+
+test "ink samples survive sparse, clear, and non-square glyphs" {
+    let rgba = Vec.filled<u8>(8*11*4,0)
+    let v = Vec.filled<f32>(4096*3,0.0)
+    assert stamp(8,11,0,42,rgba,mut v) == 0
+    rgba[3] = 255
+    assert stamp(8,11,1,42,rgba,mut v) == 0
+    assert stamp(8,11,2,42,rgba,mut v) == 4096
+    for i in 0..4096u64 {
+        assert v[3*i] < -0.54 && v[3*i+1] < -0.81
+    }
+    rgba[4*8*11-1] = 255
+    assert stamp(8,11,0,42,rgba,mut v) == 4096
+    assert v[3*2047] < -0.54 && v[3*2048] > 0.54
+}
+
+test "equal arc length keeps corners and ignores repeated events" {
+    let stroke: Vec<f32> = [0.0,0.0,0.0,0.0,0.0,0.0,3.0,0.0,0.0,3.0,1.0,0.0]
+    let v = Vec.filled<f32>(15,0.0)
+    assert resample(stroke,mut v) == 5
+    assert v[0] == 0.0 && v[3] == 1.0 && v[6] == 2.0
+    assert v[9] == 3.0 && v[12] == 3.0 && v[13] == 1.0
+    assert resample(stroke[0..6],mut v) == 0
+}

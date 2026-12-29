@@ -1,0 +1,198 @@
+namespace tessera.native
+
+priv fn make_parent(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = std.path.parent_in(std.path.host_flavor(), path) ?? ""
+    if parent != "" { std.sys.Fs.make_dir_all(parent)? }
+}
+
+// Ordinary exports exclusively create a new file. Explicit replacements use
+// a staged atomic rename, preserving the previous result on a short write.
+priv fn save(path: str, data: [u8], force: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if force {
+        std.sys.Fs.write_atomic(path, data)?
+        return
+    }
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    std.sys.Fs.write_all(fd, data) catch {
+        error => {
+            std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.remove(path) ?? ()
+            fail error
+        },
+    }
+    std.sys.Fs.close(move fd)?
+}
+
+priv fn check_destination(input: str, output: str, force: bool) needs { std.sys.Fs, std.sys.Stdio }
+                         fails { Invalid, std.sys.IoError } {
+    if output == "-" {
+        if std.sys.Stdio.is_tty(1) {
+            fail Invalid { message: "redirect binary output to a file or pipe" }
+        }
+        return
+    }
+    if output.is_empty() { fail Invalid { message: "expected an output path" } }
+    if !std.sys.Fs.exists(output)? { return }
+    if !force { fail std.sys.IoError { path: output.clone(), kind: .Exists } }
+    if std.sys.Fs.resolve(input)? == std.sys.Fs.resolve(output)? {
+        fail Invalid { message: "input and output refer to the same file" }
+    }
+}
+
+priv fn warn(project: tessera.Project) needs { std.sys.Stdio } {
+    let effects = project.bloom > 0.0 || project.fringe > 0.0 || project.grain > 0.0 ||
+                  project.vignette > 0.0 || project.mirror > 0
+    for layer in project.layers {
+        if layer.enabled && layer.glow > 0.0 { effects = true }
+    }
+    if effects {
+        std.sys.Stdio.eprintln("Note: GPU post effects are omitted in the CPU renderer. Export in Studio for the full look.")
+    }
+}
+
+priv fn inspect(project: tessera.Project) needs { std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let issue = tessera.validate(project)
+    if issue != "" { fail Invalid { message: move issue } }
+    let count = project.layers.len()
+    let description = "${project.width} x ${project.height}   ${project.fps} fps   ${project.duration} s   $count layers"
+    std.sys.Stdio.write_out("Valid Tessera scene   $description\n")?
+    warn(project)
+    if project.transparent { std.sys.Stdio.eprintln("Studio required for transparent output.") }
+    for i in 0..count {
+        if project.layers[i].enabled && tessera.shapes_id(project.layers[i].shape) >= 18 {
+            std.sys.Stdio.eprintln("Studio required for layers[$i] (${project.layers[i].shape}).")
+        }
+    }
+}
+
+priv fn scene_renderer(path: str, options: Options) -> Renderer needs { std.sys.Fs, std.sys.Stdio }
+                       fails { Invalid, std.sys.IoError } {
+    let project = open_project(path)?
+    warn(project)
+    init(move project, options)?
+}
+
+priv fn sample_frame(mut r: Renderer, time: f64) fails { Invalid } {
+    if !time.is_finite() || time < 0.0 || time >= r.duration() {
+        fail Invalid { message: "expected 0 <= time < ${r.duration()} seconds" }
+    }
+    if !draw(mut r, time) { fail Invalid { message: "unable to sample at $time seconds" } }
+}
+
+priv fn still(input: str, output: str, options: Options, time: f64, force: bool)
+             needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    check_destination(input, output, force)?
+    let r = scene_renderer(input, options)?
+    sample_frame(mut r, time)?
+    let image = png(r)
+    if output == "-" { std.sys.Stdio.write_out_no_sigpipe(image)? }
+    else {
+        make_parent(output)?
+        save(output, image, force)?
+        std.sys.Stdio.write_out("Saved ${r.width()} x ${r.height()} PNG to $output\n")?
+    }
+}
+
+priv fn sequence(input: str, output: str, options: Options, start: f64, end: Option<f64>,
+                 fps: Option<u32>, force: bool) needs { std.sys.Fs, std.sys.Stdio }
+                 fails { Invalid, std.sys.IoError } {
+    let r = scene_renderer(input, options)?
+    let rate = fps ?? r.fps()
+    let span = timeline(start, end ?? r.duration(), r.duration(), rate)?
+    let raw = output == "-"
+    if raw { check_destination(input, output, force)? }
+    else {
+        if output.is_empty() { fail Invalid { message: "expected a directory" } }
+        std.sys.Fs.make_dir_all(output)?
+        // Refuse existing outputs before drawing the first frame. Preserve
+        // CreateNew in save() as another writer may start after this pass.
+        for i in 0..span.count {
+            check_destination(input, frame_name(output, i), force)?
+        }
+    }
+    let enc = Encoder {}
+    for i in 0..span.count {
+        sample_frame(mut r, frame_time(span, i))?
+        if raw {
+            std.sys.Stdio.write_out_no_sigpipe(pixels(r))?
+        } else {
+            encode(mut enc, r.width(), r.height(), pixels(r))
+            save(frame_name(output, i), enc.bytes, force)?
+            if (i + 1) % rate.to_u64() == 0 && i + 1 < span.count {
+                std.sys.Stdio.eprintln("Frame ${i+1} / ${span.count}")
+            }
+        }
+    }
+    if !raw {
+        std.sys.Stdio.write_out("Saved ${span.count} frames at $rate fps, ${r.width()} x ${r.height()} to $output\n")?
+    }
+}
+
+priv fn measure(input: Option<str>, frames: u32, options: Options)
+               needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Invalid, std.sys.IoError } {
+    if frames < 1 || frames > 100000 { fail Invalid { message: "frames must be 1 to 100000" } }
+    let r = if input is .Some(path) { scene_renderer(path, options)? }
+        else { init(parse(example())?, options)? }
+    let span = timeline(0.0, r.duration(), r.duration(), r.fps())?
+    sample_frame(mut r, 0.0)?
+    let begin = std.sys.Clock.now()
+    for i in 0..frames.to_u64() {
+        sample_frame(mut r, frame_time(span, i % span.count))?
+    }
+    let elapsed = std.num.max(1u64, std.sys.Clock.now() - begin)
+    let ms = elapsed.to_f64() / 1000000.0 / frames.to_f64()
+    let speed = std.text.fmt_f64_fixed(1000.0 / ms, 2)
+    let per_frame = std.text.fmt_f64_fixed(ms, 3)
+    let checksum = std.hash.crc32(pixels(r))
+    std.sys.Stdio.write_out("CPU   ${r.width()} x ${r.height()}   $frames frames   $per_frame ms/frame   $speed fps   RGB CRC32 $checksum\n")?
+}
+
+priv fn dispatch(job: Job) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+                 fails { Invalid, std.sys.IoError } {
+    match job {
+        .Example { output, force } => {
+            let path = output ?? "-"
+            let data = "${example()}\n"
+            if path == "-" { std.sys.Stdio.write_out_no_sigpipe(data)? }
+            else {
+                make_parent(path)?
+                save(path, data, force)?
+                std.sys.Stdio.write_out("Saved $path\n")?
+            }
+        },
+        .Validate(input) => inspect(open_project(input)?)?,
+        .Frame { input, output, time, quality, scale, samples, force } =>
+            still(input, output, settings(quality, scale, samples), time, force)?,
+        .Render { input, output, start, end, fps, quality, scale, samples, force } =>
+            sequence(input, output, settings(quality, scale, samples), start, end, fps, force)?,
+        .Bench { input, frames, quality, scale, samples } =>
+            measure(input, frames, settings(quality, scale, samples))?,
+    }
+}
+
+/// Exit codes: 1 for I/O, 2 for invalid arguments or project, 3 for Studio-only output.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let job = arguments(args) catch { u => { return cli.report(move u) } }
+    dispatch(job) catch {
+        Invalid { message, unsupported } => {
+            std.sys.Stdio.eprintln("tessera: $message")
+            if unsupported { return 3 }
+            return 2
+        },
+        std.sys.IoError { kind, path } => {
+            let issue = match kind {
+                .Exists => "already exists. Choose another destination or use --force to replace output",
+                .NotFound => "file or directory not found",
+                .Denied | .NotPermitted => "permission denied",
+                .IsDir => "expected a file",
+                .NotDir => "expected a directory",
+                .Invalid => "invalid path or input. Use a regular project file up to 128 MiB",
+                .BrokenPipe => "output pipe closed",
+                _ => "I/O failed ($kind)",
+            }
+            std.sys.Stdio.eprintln("tessera: $path: $issue")
+            return 1
+        },
+    }
+    0
+}

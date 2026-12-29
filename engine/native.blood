@@ -1,0 +1,323 @@
+namespace tessera.native
+
+/// Single-use settings for a CPU renderer. Samples per side are resolved
+/// to the scaled dimensions. Detail 4 adapts to instance count.
+/// Values 0 through 3 are passed directly to tessera.mesh.emit.
+@derive(Copy)
+pub struct Options {
+    pub scale: f64 = 1.0
+    pub samples: u32 = 1
+    pub detail: u32 = 4
+}
+
+pub struct Invalid {
+    pub message: str
+    pub unsupported: bool = false
+}
+
+priv struct Plan {
+    enabled: bool
+    start: f64
+    end: f64
+    visible_from: f64
+    visible_to: f64
+    parent: u64
+    pin: u32
+    base: Vec<f32>
+    tracks: Vec<f64>
+    path: Vec<f32>
+    path2: Vec<f32>
+}
+
+priv struct Scene {
+    background: u32
+    duration: f64
+    fps: u32
+    bpm: f32
+    analyzer: Vec<f32>
+    cues: Vec<f64>
+    plans: Vec<Plan>
+}
+
+priv struct Batch {
+    signals: Vec<f32> = Vec.filled<f32>(8, 0.0)
+    values: Vec<f32> = Vec.filled<f32>(tessera.WIDTH, 0.0)
+    inherited: Vec<f32> = Vec.filled<f32>(tessera.WIDTH, 0.0)
+    carrier: Vec<f32> = Vec.filled<f32>(16, 0.0)
+    ancestor: Vec<f32> = Vec.filled<f32>(16, 0.0)
+    instances: Vec<f32>
+    links: Vec<f32>
+}
+
+/// Reusable movie. Every draw is independent and can be requested out of order.
+/// Live inputs are normalized x/y in -1..1 and pressure in 0..1.
+pub struct Renderer {
+    pub pointer_x: f32 = 0.0
+    pub pointer_y: f32 = 0.0
+    pub press: f32 = 0.0
+    options: Options
+    width: u32
+    height: u32
+    scene: Scene
+    image: tessera.raster.Image
+    batch: Batch
+    resolved: Vec<u8>
+}
+
+pub fn Renderer.width(r: Renderer) -> u32 { r.width }
+pub fn Renderer.height(r: Renderer) -> u32 { r.height }
+pub fn Renderer.duration(r: Renderer) -> f64 { r.scene.duration }
+pub fn Renderer.fps(r: Renderer) -> u32 { r.scene.fps }
+
+@derive(Copy)
+priv struct Event {
+    channel: u64
+    time: f64
+    value: f64
+    ease: f64
+}
+
+// The stable order of keys at the same time is important for stepped motion.
+priv fn compile_tracks(layer: tessera.Layer) -> Vec<f64> {
+    let events = Vec.with_capacity<Event>(layer.keys.len())
+    for key in layer.keys {
+        events.push(Event {
+            channel: tessera.channels_id(key.field).to_u64(), time: key.time,
+            value: key.value, ease: tessera.eases_id(key.ease).to_f64(),
+        })
+    }
+    events.sort_by { a, b =>
+        if a.channel == b.channel { a.time.cmp(b.time) } else { a.channel.cmp(b.channel) }
+    }
+    let out = Vec.with_capacity<f64>(events.len() * 5 + layer.bindings.len() * 6)
+    let i: u64 = 0
+    while i < events.len() {
+        let start = i
+        let channel = events[i].channel
+        while i < events.len() && events[i].channel == channel { i += 1 }
+        out.push(channel.to_f64())
+        out.push((i - start).to_f64())
+        for j in start..i {
+            out.push(events[j].time)
+            out.push(events[j].value)
+            out.push(events[j].ease)
+        }
+    }
+    for binding in layer.bindings {
+        out.push(tessera.channels_id(binding.field).to_f64())
+        out.push(0.0)
+        out.push(tessera.signals_id(binding.source).to_f64())
+        out.push(binding.amount.to_f64())
+        out.push(binding.rate.to_f64())
+        out.push(binding.phase.to_f64())
+    }
+    out
+}
+
+priv fn parents_of(layers: [tessera.Layer]) -> Vec<u64> {
+    let parents = Vec.filled<u64>(layers.len(), layers.len())
+    for i in 0..layers.len() {
+        if layers[i].parent == "" { continue }
+        for j in 0..layers.len() {
+            if layers[i].parent == layers[j].id {
+                parents[i] = j
+                break
+            }
+        }
+    }
+    parents
+}
+
+// Allocate one workspace for the largest batch, independent of layer count.
+// Curves and procedural bindings can grow an instance count after frame 0.
+priv fn capacity(layer: tessera.Layer) -> u64 {
+    for k in layer.keys { if k.field == "count" { return 65536 } }
+    for b in layer.bindings { if b.field == "count" { return 65536 } }
+    layer.count.to_u64()
+}
+
+priv fn dimensions(p: tessera.Project, opts: Options) -> (u32, u32) fails { Invalid } {
+    if !opts.scale.is_finite() || opts.scale < 0.1 || opts.scale > 4.0 {
+        fail Invalid { message: "scale must be 0.1 to 4" }
+    }
+    if opts.samples < 1 || opts.samples > 4 {
+        fail Invalid { message: "samples must be 1 to 4 per side" }
+    }
+    if opts.detail > 4 { fail Invalid { message: "detail must be 0 to 4" } }
+    let w = (p.width.to_f64() * opts.scale).round().to_u32()
+    let h = (p.height.to_f64() * opts.scale).round().to_u32()
+    if w > 8192 || h > 8192 || w * h > 33554432 {
+        fail Invalid { message: "scaled size exceeds 8192 per side or 33,554,432 pixels" }
+    }
+    if w * h * opts.samples * opts.samples > 134217728 {
+        fail Invalid { message: "reduce scale or samples to stay within 134,217,728 internal pixels" }
+    }
+    (w, h)
+}
+
+/// Compile a validated project to an offline renderer. All tracks, bindings
+/// and parent indices are resolved once, before the first frame.
+pub fn init(move project: tessera.Project, options: Options) -> Renderer fails { Invalid } {
+    let reason = tessera.validate(project)
+    if reason != "" { fail Invalid { message: move reason } }
+    if project.transparent {
+        fail Invalid { message: "transparent output requires Tessera Studio", unsupported: true }
+    }
+    let (width, height) = dimensions(project, options)?
+    let background = tessera.rgb(project.background) ?? 0
+    let size = project.layers.len()
+    let parents = parents_of(project.layers)
+    let plans = Vec.with_capacity<Plan>(size)
+    let count: u64 = 0
+    let lines: u64 = 0
+    let i: u64 = 0
+    for layer in move project.layers {
+        if layer.enabled {
+            if tessera.shapes_id(layer.shape) >= 18 {
+                fail Invalid {
+                    message: "layers[$i] uses ${layer.shape}. Render it in Tessera Studio",
+                    unsupported: true,
+                }
+            }
+            let n = capacity(layer)
+            count = std.num.max(count, n)
+            if layer.links != "none" { lines = std.num.max(lines, n * 2) }
+        }
+        let end = if layer.end == 0.0 { project.duration } else { layer.end }
+        plans.push(Plan {
+            enabled: layer.enabled, start: layer.start, end,
+            visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
+            base: tessera.initial(layer), tracks: compile_tracks(layer),
+            path: move layer.path, path2: move layer.path2,
+        })
+        i += 1
+    }
+    for index in 0..size {
+        let from = plans[index].start
+        let to = plans[index].end
+        let at = plans[index].parent
+        while at < size {
+            from = from.max(plans[at].start)
+            to = to.min(plans[at].end)
+            at = plans[at].parent
+        }
+        plans[index].visible_from = from
+        plans[index].visible_to = to
+    }
+    let surface = tessera.raster.init(width * options.samples, height * options.samples,
+                                        background, project.projection == "ortho")
+    tessera.raster.viewport(mut surface, project.width, project.height)
+    let resolved = if options.samples == 1 { [] } else {
+        Vec.filled<u8>(3 * width.to_u64() * height.to_u64(), 0)
+    }
+    Renderer {
+        options, width, height,
+        scene: Scene {
+            background, fps: project.fps, duration: project.duration, bpm: project.bpm,
+            analyzer: move project.analyzer, cues: move project.cues, plans: move plans,
+        },
+        image: move surface, resolved: move resolved,
+        batch: Batch {
+            instances: Vec.filled<f32>(count * 16, 0.0),
+            links: Vec.filled<f32>(lines * 16, 0.0),
+        },
+    }
+}
+
+// One particle per ancestor, even when its layer has 65,536 instances. Walk
+// toward the root and concatenate into a single pose before pinning the batch.
+priv fn inherit(scene: Scene, plan: Plan, time: f64, mut b: Batch, used: u64) -> bool {
+    let at = plan.parent
+    let pin = plan.pin
+    let first = true
+    while at < scene.plans.len() {
+        let parent = scene.plans[at]
+        if tessera.animate(time, parent.start, parent.end, scene.bpm, parent.base,
+                           parent.tracks, b.signals, mut b.inherited) == 0 { return false }
+        if first {
+            if tessera.carrier_paths(b.inherited, parent.path, parent.path2, pin, mut b.carrier) == 0 { return false }
+            first = false
+        } else {
+            if tessera.carrier_paths(b.inherited, parent.path, parent.path2, pin, mut b.ancestor) == 0 { return false }
+            if tessera.attach(b.ancestor, mut b.carrier) == 0 { return false }
+        }
+        pin = parent.pin
+        at = parent.parent
+    }
+    tessera.pin_batch(b.carrier, mut b.values, mut b.instances.slice_mut(0, used)) == 1
+}
+
+priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
+    tessera.inputs(time, scene.analyzer, scene.cues, mut b.signals)
+    tessera.animate(time, plan.start, plan.end, scene.bpm, plan.base,
+                     plan.tracks, b.signals, mut b.values) == 1
+}
+
+priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u32,
+                    mut b: Batch, mut image: tessera.raster.Image) -> bool {
+    if b.values[tessera.P_OPACITY] <= 0.0 || b.values[tessera.P_REVEAL] <= 0.0 { return true }
+    let used = 16 * tessera.sample_paths(b.values, plan.path, plan.path2, mut b.instances).to_u64()
+    if used == 0 { return false }
+    if plan.parent < scene.plans.len() && !inherit(scene, plan, time, mut b, used) { return false }
+    let instances = b.instances.view_of()[0..used]
+    let length = 16 * tessera.connect(b.values, instances, mut b.links).to_u64()
+    let level: u32 = if detail != 4 { detail }
+        else if used > 16 * 1024 { 3 }
+        else if used > 16 * 96 { 0 }
+        else { 1 }
+    tessera.raster.layer(mut image, b.values, instances, b.links.view_of()[0..length], opacity, level)
+    true
+}
+
+priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
+                  mut b: Batch, mut image: tessera.raster.Image) -> bool {
+    if !plan.enabled || time < plan.visible_from || time >= plan.end { return true }
+    if !evaluate(scene, plan, time, mut b) { return false }
+    let n = b.values[tessera.P_ECHOES].to_u32()
+    let shutter = b.values[tessera.P_SHUTTER].to_f64()
+    let falloff = b.values[tessera.P_FALLOFF]
+    if n > 0 && falloff > 0.0 && shutter > 0.0 {
+        let i = n
+        while i > 0 {
+            let at = time - shutter * i.to_f64() / n.to_f64()
+            if at >= plan.visible_from && at < plan.visible_to {
+                let w = 1.0f32 - i.to_f32() / (n + 1).to_f32()
+                if !evaluate(scene, plan, at, mut b) { return false }
+                if !paint_layer(scene, plan, at, falloff * w * w, detail, mut b, mut image) {
+                    return false
+                }
+            }
+            i -= 1
+        }
+        if !evaluate(scene, plan, time, mut b) { return false }
+    }
+    if time >= plan.visible_to { return true }
+    paint_layer(scene, plan, time, 1.0, detail, mut b, mut image)
+}
+
+/// Draw at an absolute time in [0, duration). Invalid times leave the last frame intact.
+pub fn draw(mut r: Renderer, time: f64) -> bool {
+    if !time.is_finite() || time < 0.0 || time >= r.scene.duration { return false }
+    tessera.raster.clear(mut r.image, r.scene.background)
+    r.batch.signals[4] = r.pointer_x
+    r.batch.signals[5] = r.pointer_y
+    r.batch.signals[6] = r.press
+    for plan in r.scene.plans {
+        if !composite(r.scene, plan, time, r.options.detail, mut r.batch, mut r.image) { return false }
+    }
+    if r.options.samples == 1 { return true }
+    tessera.raster.resolve(r.image, r.options.samples, mut r.resolved)
+}
+
+/// The most recent frame as top-down packed RGB24. Valid until the next draw.
+pub fn pixels(r: Renderer) -> [u8] {
+    if r.options.samples == 1 { return r.image.pixels.view_of() }
+    r.resolved.view_of()
+}
+
+/// Encode the latest frame as PNG. For many frames, reuse the renderer.
+pub fn png(r: Renderer) -> Vec<u8> {
+    let enc = Encoder {}
+    encode(mut enc, r.width, r.height, pixels(r))
+    enc.bytes
+}

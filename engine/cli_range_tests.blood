@@ -1,0 +1,18 @@
+namespace tessera.native
+
+test "ranges preserve frame-exact times and exclude the endpoint" {
+    let whole = timeline(0.0, 3600.0, 3600.0, 240)?
+    assert whole.count == 864000
+    let range = timeline(0.1, 0.4, 6.0, 30)?
+    assert range.count == 9
+    let tail = timeline(2.0, 3.0, 3.0, 60)?
+    assert tail.count == 60
+    assert frame_time(tail, 49) == 169.0f64 / 60.0
+    let odd = timeline(0.031, 0.048, 8.0, 60)?
+    assert odd.count == 2
+    assert frame_time(odd, 0) == 0.031
+    assert (try timeline(0.0, 0.0, 6.0, 1)).is_err()
+    assert (try timeline(0.0, 7.0, 6.0, 30)).is_err()
+    assert frame_name("frames", 10).ends_with("frame-000010.png")
+    assert frame_name("frames", 863999).ends_with("frame-863999.png")
+}
