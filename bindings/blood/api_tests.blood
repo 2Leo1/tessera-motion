@@ -1,0 +1,52 @@
+namespace tessera_c
+
+test "a small diagnostic buffer keeps complete UTF-8 characters and a terminator" {
+    let dst = Vec.filled<u8>(7, 42)
+    message("猫🐟", mut dst)
+    assert dst[0] == 0xe7 && dst[1] == 0x8c && dst[2] == 0xab && dst[3] == 0
+    assert dst[4] == 42
+    message("猫", mut dst[0..3])
+    assert dst[0] == 0
+    message("test", mut dst[0..0])
+}
+
+test "a frame can be repeated or resampled with no changes to adjacent bytes" {
+    let film = Film {}
+    let err = Vec.filled<u8>(64, 42)
+    let scene = """
+        {"width":16,"height":16,"fps":30,"duration":2,"background":"#7bc5ef","layers":[]}
+        """
+    assert version() == 1
+    assert load(scene, 1.0, 1, 4, mut film, mut err) == OK
+    defer { let _closed = close(film.handle) }
+    assert err[0] == 0 && err[1] == 42
+    assert film.bytes == 768 && film.width == 16 && film.height == 16 && film.channels == 3
+    assert film.fps == 30 && film.duration == 2.0
+    let dst = Vec.filled<u8>(769, 42)
+    assert render(film.handle, 0.5, mut dst[0..767]) == BUFFER
+    assert render_frame(film.handle, 60, 30, mut dst) == TIME
+    assert dst[0] == 42 && dst[767] == 42
+    assert render(film.handle, 0.5, mut dst) == OK
+    assert dst[0] == 0x7b && dst[1] == 0xc5 && dst[2] == 0xef
+    assert dst[767] == 0xef && dst[768] == 42
+    let copy = dst.clone()
+    assert render_frame(film.handle, 12, 24, mut dst) == OK
+    assert dst == copy
+}
+
+test "an old handle cannot render into a new film" {
+    let film = Film {}
+    let err = Vec.filled<u8>(64, 42)
+    let scene = """
+        {"width":16,"height":16,"layers":[]}
+        """
+    assert load(scene, 1.0, 1, 4, mut film, mut err) == OK
+    let previous = film.handle
+    assert close(previous) == OK
+    assert load(scene, 1.0, 1, 4, mut film, mut err) == OK
+    assert render(previous, 0.0, mut err) == HANDLE
+    assert close(previous) == HANDLE
+    assert close(film.handle) == OK
+    assert load("bad", 1.0, 1, 4, mut film, mut err) == INVALID
+    assert film.handle == 0 && film.bytes == 0 && err[0] != 0
+}

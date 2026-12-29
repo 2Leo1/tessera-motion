@@ -1,0 +1,100 @@
+namespace tessera_c
+
+// Zero belongs to the Blood entry wrapper, which records a thread-local
+// diagnostic for a refused call. See bindings/c/tessera.h for the public ABI.
+priv const OK: i32 = 1
+priv const INVALID: i32 = -1
+priv const UNSUPPORTED: i32 = -2
+priv const HANDLE: i32 = -3
+priv const TIME: i32 = -4
+priv const BUFFER: i32 = -5
+priv const ALLOCATION: i32 = -6
+
+/// Stored by the caller. The only reference into the runtime is an opaque,
+/// generation-tagged handle. No Blood allocations cross the library boundary.
+@repr(C) @derive(Copy)
+pub struct Film {
+    pub handle: u64 = 0
+    pub duration: f64 = 0.0
+    pub bytes: u64 = 0
+    pub width: u32 = 0
+    pub height: u32 = 0
+    pub fps: u32 = 0
+    pub channels: u32 = 0
+}
+
+@export("tessera_abi_version")
+pub fn version() -> u32 { 1 }
+
+priv fn message(text: str, mut error: [u8]) {
+    if error.is_empty() { return }
+    let n = text.floor_char_boundary(std.num.min(text.len(), error.len() - 1))
+    let used = std.slice.copy_from<u8>(mut error, text[..n])
+    error[used] = 0
+}
+
+priv fn byte_count(r: tessera.native.Renderer) -> u64 {
+    r.width().to_u64() * r.height().to_u64() * r.channels().to_u64()
+}
+
+@export("tessera_open")
+pub fn load(json: [u8], scale: f64, samples: u32, detail: u32,
+            mut film: Film, mut error: [u8]) -> i32 {
+    film = Film {}
+    if !error.is_empty() { error[0] = 0 }
+    let options = tessera.native.Options { scale, samples, detail }
+    let renderer = tessera.native.parse_renderer(json, options) catch {
+        tessera.native.Invalid { message: reason, unsupported } => {
+            message(reason, mut error)
+            return if unsupported { UNSUPPORTED } else { INVALID }
+        }
+    }
+    let info = Film {
+        duration: renderer.duration(),
+        bytes: byte_count(renderer),
+        width: renderer.width(),
+        height: renderer.height(),
+        fps: renderer.fps(),
+        channels: renderer.channels(),
+    }
+    // A renderer can move between host threads. Each call claims it exclusively.
+    let .Ok(handle) = std.hot.try_box_new_shared(move renderer) else {
+        message("Handle allocation failed", mut error)
+        return ALLOCATION
+    }
+    info.handle = handle
+    film = info
+    OK
+}
+
+priv fn draw(handle: u64, seconds: f64, index: u64, rate: u32, mut out: [u8]) -> i32 {
+    std.hot.try_with_box_mut<tessera.native.Renderer, i32>(handle, |mut renderer| {
+        let bytes = byte_count(renderer)
+        if out.len() < bytes { return BUFFER }
+        let ready = if rate == 0 {
+            tessera.native.draw(mut renderer, seconds)
+        } else {
+            tessera.native.draw_frame(mut renderer, index, rate)
+        }
+        if !ready { return TIME }
+        let pixels = tessera.native.pixels(renderer)
+        for i in 0..bytes { out[i] = pixels[i] }
+        OK
+    }) ?? HANDLE
+}
+
+@export("tessera_render")
+pub fn render(handle: u64, seconds: f64, mut out: [u8]) -> i32 {
+    draw(handle, seconds, 0, 0, mut out)
+}
+
+@export("tessera_render_frame")
+pub fn render_frame(handle: u64, index: u64, rate: u32, mut out: [u8]) -> i32 {
+    if rate == 0 || rate > 240 { return TIME }
+    draw(handle, 0.0, index, rate, mut out)
+}
+
+@export("tessera_close")
+pub fn close(handle: u64) -> i32 {
+    if std.hot.try_box_drop<tessera.native.Renderer>(handle) { OK } else { HANDLE }
+}

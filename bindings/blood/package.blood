@@ -1,0 +1,6 @@
+Package {
+    name: "tessera_c"
+    version: "0.1.0"
+    deps: [Dep { name: "tessera" }]
+    ffi: Ffi { symbols: ["tessera_*"] }
+}
