@@ -6,14 +6,14 @@
       "sy":100,"sx":0.45,"scale":1,"color":"#315347","opacity":0.46,"motion":"conveyor","speed":1},
     {"name":"Carrier A","shape":"disc","size":1.6,"count":541,"layout":"line","radius":1110,
       "color":"#53ffab","end_color":"#c7ff9a","links":"chain","stroke":3,"motion":"wave","turns":3,
-      "speed":4,"amount":0.46,"blend":"add","echoes":8,"shutter":0.22,"glow":0.75,
+      "speed":4,"amount":0.46,"blend":"add","wrap_trails":true,"echoes":8,"shutter":0.22,"glow":0.75,
       "bindings":[{"field":"amount","source":"beat","amount":0.23},{"field":"amount","source":"low","amount":0.4}]},
     {"name":"Switch","shape":"rect","size":10,"sx":0.45,"sy":14,"count":131,"layout":"line",
      "radius":820,"color":"#ff884a","end_color":"#93ffd3","palette":"bands","turns":3,"motion":"wave",
      "speed":-2,"amount":0.38,"opacity":0.86,"blend":"screen","pulse":0.8,"spread":4.4,
      "bindings":[{"field":"sy","source":"high","amount":16}]},
     {"name":"SIGNAL","shape":"text","size":230,"font":"monospace","text":"SIGNAL","color":"#e1fff1",
-     "echoes":3,"shutter":0.18,"falloff":0.6,
+     "wrap_trails":true,"echoes":3,"shutter":0.18,"falloff":0.6,
      "bindings":[{"field":"scale","source":"beat","amount":0.08},{"field":"y","source":"sine","amount":32,"rate":2}]}
   ]
 }

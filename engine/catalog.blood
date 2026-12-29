@@ -32,6 +32,7 @@ pub struct Layer {
     pub asset: str = ""
     pub track: bool = false
     pub screen: bool = false
+    pub wrap_trails: bool = false
     pub path: Vec<f32> = []
     pub path2: Vec<f32> = []
     pub keys: Vec<Key> = []

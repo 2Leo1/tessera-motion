@@ -139,7 +139,8 @@ function inspect() {
     group('advanced',sliders('turns','flatness','depth','scatter','phase','spread','pulse','taper','mix')+
       row('Seed','<input type="number" class="value full" data-meta="seed" min="0" max="4294967295" aria-label="Seed" value="'+l.seed+'">')),
     group('pose',sliders('sx','sy','sz','tilt','turn','roll','spin','fan','twist')),
-    group('trailTitle',sliders('shutter','falloff','magnet','reach','focus_x','focus_y')),
+    group('trailTitle',row('loop','<label class="screen-check"><input type="checkbox" data-meta="wrap_trails" '+(l.wrap_trails?'checked':'')+'>'+
+      esc(L('Wrap trails','Замкнуть следы'))+'</label>')+sliders('shutter','falloff','magnet','reach','focus_x','focus_y')),
     group('path',command('pen','pen',tr('draw'))+command('sculpt','spark')+
       (l.path.length?row('track','<input type="checkbox" aria-label="'+tr('track')+'" data-meta="track" '+(l.track?'checked':'')+'>')+
         slider('path_t')+command('clearPath','trash',tr('clearPath'), 'soft destructive'):'')+slider('reveal')),
@@ -305,7 +306,7 @@ panel.addEventListener('change',e=>{
     if (a.type==='number'&&!Number.isFinite(a.valueAsNumber)) { inspect();return; }
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
-      if (k==='track'||k==='screen')l[k]=a.checked;
+      if (k==='track'||k==='screen'||k==='wrap_trails')l[k]=a.checked;
       if (k==='seed')l.seed=clamp(Math.round(v),0,4294967295);
       if (k==='pin') l.pin=clamp(Math.round(v)-1,0,65535);
       if (k==='start')l.start=clamp(v,0,Math.max(0,Math.min(scene.duration,l.end||scene.duration)-1/scene.fps));

@@ -84,7 +84,7 @@ function waveform(){
     g.fillRect(i,c.height,1,-c.height*max);
   }
 }
-function position(){
+function position(reveal=false){
   const t=cursorTime();
   el('clock').textContent=timeAtFrame(Math.round(t*scene.fps));
   el('clock').title=tr('time')+' · '+Number(t.toFixed(6))+' s';
@@ -92,16 +92,18 @@ function position(){
   const ruler=el('ruler');
   const x=ruler.offsetLeft + ruler.offsetWidth*t/scene.duration;
   el('playhead').style.left=x+'px';
-  if((playing || selectedKey) && timelineZoom>1) {
-    if (x-sheet.scrollLeft>=sheet.clientWidth-4) sheet.scrollLeft=x-ruler.offsetLeft;
-    if (x-sheet.scrollLeft<ruler.offsetLeft) sheet.scrollLeft=x-ruler.offsetLeft;
+  if((playing || selectedKey || reveal) && timelineZoom>1) {
+    const padding=Math.min(32,(sheet.clientWidth-ruler.offsetLeft)/5);
+    if (x-sheet.scrollLeft>=sheet.clientWidth-4 || x-sheet.scrollLeft<ruler.offsetLeft-1)
+      sheet.scrollLeft=Math.max(0,x-ruler.offsetLeft-padding);
   }
 }
 function zoomTime(factor){
   const before=el('ruler').clientWidth;
   timelineZoom=clamp(timelineZoom*factor,1,32);
   arrange();
-  sheet.scrollLeft+=(el('ruler').clientWidth-before)*seconds()/scene.duration;
+  sheet.scrollLeft+=(el('ruler').clientWidth-before)*cursorTime()/scene.duration;
+  position(true);
 }
 function timelineAt(x) {
   const r=el('ruler').getBoundingClientRect();

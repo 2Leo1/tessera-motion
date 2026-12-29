@@ -12,6 +12,6 @@
      "rx":52,"rz":-21,"motion":"orbit","taper":0.82,"bindings":[{"field":"z","source":"sine","amount":160}]},
     {"id":"pen2","name":"Porcelain","layout":"ring","shape":"torus","count":38,"size":316,"radius":255,
      "color":"#233fd1","end_color":"#e6f1ff","material":"satin","shine":1.2,"ry":19,"rx":21,"rz":-12,
-     "fan":1,"tilt":23,"turn":15,"spread":1,"motion":"tumble","palette":"gradient","shift":1}
+     "fan":1,"tilt":23,"turn":15,"spread":1,"motion":"tumble","palette":"gradient","shift":2}
   ]
 }

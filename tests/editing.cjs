@@ -43,6 +43,24 @@ async function test(name) {
     const base={name:'Trial <&> / frame',width:960,height:540,duration:3,fps:30,layers:[
       {id:'dot',shape:'disc',size:102,color:'#ffffcc'}]};
     await open(base);
+    step='Russian shortcuts and save recovery';
+    await p.evaluate(()=>document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyT',key:'е',bubbles:true})));
+    await get('#text-entry').fill('version A');
+    await get('#text-entry').blur();
+    await p.waitForTimeout(1000);
+    await get('#text-entry').fill('version B');
+    await get('#text-entry').blur();
+    const [file]=await Promise.all([p.waitForEvent('download'),go('save')]);
+    assert.ok(file.suggestedFilename().endsWith('.tessera'));
+    // Local file URLs have implementation-defined storage policies.
+    if(await p.evaluate(()=>{try{return !!localStorage.getItem('tessera.draft.v1');}catch{return false;}})){
+      await p.reload();
+      await p.waitForFunction(()=>window.Tessera?.studio);
+      await go('restore');
+      await p.waitForFunction(()=>JSON.parse(Tessera.studio.save()).layers.at(-1)?.text==='version B');
+      assert.equal(await get('#status').evaluate(e=>e.classList.contains('visible')),false);
+    }
+    await open(base);
     step='fractional precision';
     await set('input.value[data-field="size"]',1.73);
     assert.ok(Math.abs((await get('input.range[data-field="size"]').inputValue())-1.73)<.0001);
@@ -70,7 +88,8 @@ async function test(name) {
     step='last key and shared-key drafts';
     await open({...base,layers:[{...base.layers[0],keys:[{field:'size',time:0,value:100},
       {field:'size',time:3,value:280},{field:'x',time:3,value:80}]}]});
-    await get('.key[data-keyindex="1"]').click();
+    await get('.key[data-keyindex="1"]').press('Enter');
+    await p.waitForSelector('#key-plot');
     await p.keyboard.press('Escape');
     assert.equal(await get('#clock').innerText(),'00:03:00');
     assert.equal(await get('.value[data-field="size"]').inputValue(),'280');
@@ -84,6 +103,17 @@ async function test(name) {
     assert.equal(await get('#key-number').inputValue(),'69');
     await get('#form button[type=submit]').click();
     assert.deepEqual((await current()).keys.map(k=>[k.time,k.value]),[[0,100],[3,69],[3,85]]);
+    step='zoomed timeline follows keyboard';
+    await go('moreTime');await go('moreTime');
+    for (const key of ['Home','End','Home']) {
+      await p.keyboard.press(key);
+      const isVisible=await p.evaluate(()=>{
+        const x=document.querySelector('#playhead').getBoundingClientRect().x;
+        return x>=document.querySelector('#tracks').getBoundingClientRect().right-1 &&
+          x<document.querySelector('#sheet').getBoundingClientRect().right;
+      });
+      assert.ok(isVisible,key+' playhead');
+    }
     step='delete keeps authored value';
     await open(base);
     await get('button[data-key="size"]').click();

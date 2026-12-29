@@ -91,8 +91,8 @@ function updateDirty() {
   dirty=rev!==knownClean;
   topState();
 }
-function stash() {
-  if (!dirty) return;
+function stash(force=false) {
+  if ((!dirty&&!force) || gesture?.mode==='take') return;
   const data=T.serialize(scene);
   if (data.length<=3200000 && pref(storageKey,data)) return;
   if (!el('dirty').dataset.warned) {
@@ -270,7 +270,7 @@ function jump(target,stop=true,preserveKey=false) {
   if(stop) pause();
   if (!preserveKey)clearKey();
   frame=clamp(Math.round(target),0,frames()-1);
-  position();
+  position(true);
   updateControls();
   invalidate();
 }
@@ -321,8 +321,9 @@ function download(name,data,type='application/octet-stream') {
 function save() {
   commit();
   download((scene.name||'Untitled')+'.tessera',T.serialize(scene,true),'application/json');
+  clearTimeout(saveTimer);
+  stash(true);
   knownClean=rev;
   updateDirty();
-  clearTimeout(saveTimer);
   status(tr('saved'));
 }

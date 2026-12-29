@@ -228,8 +228,13 @@
         const shutter = this.values[P.shutter], falloff = this.values[P.falloff];
         if (n && shutter > 0 && falloff > 0) {
           for (let i=n; i>0; --i) {
-            const past = t - shutter*i/n;
-            if (past < row.layer.start) continue;
+            let past = t - shutter*i/n;
+            if (past < row.layer.start) {
+              if (!row.layer.wrap_trails) continue;
+              const end=row.layer.end||this.scene.duration, span=end-row.layer.start;
+              past+=span*Math.ceil((row.layer.start-past)/span);
+              if(past>=end)past=row.layer.start;
+            }
             const sample = this.sample(row.layer.id,past,true,true);
             if (!sample) continue;
             sample.opacity = falloff * (1-i/(n+1))**2;

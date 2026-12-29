@@ -20,6 +20,7 @@ priv struct Plan {
     enabled: bool
     camera: bool
     screen: bool
+    wrap_trails: bool
     start: f64
     end: f64
     visible_from: f64
@@ -232,7 +233,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         } else { project.assets.len() }
         plans.push(Plan {
             model,
-            enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, start: layer.start, end,
+            enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, wrap_trails: layer.wrap_trails, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: compile_tracks(layer), mods: tessera.compile_modifiers(layer.mods),
             path: move layer.path, path2: move layer.path2,
@@ -358,6 +359,11 @@ priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
         let i = n
         while i > 0 {
             let at = time - shutter * i.to_f64() / n.to_f64()
+            if plan.wrap_trails && at < plan.start {
+                let span = plan.end - plan.start
+                at += span * ((plan.start - at) / span).ceil()
+                if at >= plan.end { at = plan.start }
+            }
             if at >= plan.visible_from && at < plan.visible_to {
                 let w = 1.0f32 - i.to_f32() / (n + 1).to_f32()
                 if !evaluate(scene, plan, at, mut b) { return false }

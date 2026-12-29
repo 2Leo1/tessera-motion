@@ -124,7 +124,20 @@ dialog.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.isComposing || dialog.open || busy)return;
-  const key=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  let key=e.key.toLowerCase();
+  const mod=e.ctrlKey||e.metaKey;
+  if(!/^[a-z]$/.test(key) && /^Key[A-Z]$/.test(e.code))key=e.code.slice(-1).toLowerCase();
+  if((key==='enter'||key===' ') && e.target.matches('button.key')) {
+    e.preventDefault();
+    select(e.target.closest('[data-id]').dataset.id);
+    const l=selected();
+    if(l&&!l.locked) {
+      selectedKey=l.keys[+e.target.dataset.keyindex];
+      jump(frameFor(selectedKey.time),true,true);
+      editKey(selectedKey);
+    }
+    return;
+  }
   if(gesture?.mode==='take'){
     e.preventDefault();
     if(key==='escape')endGesture(true);
@@ -187,7 +200,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){returnFromHidden=playing;pause();stash();}
   else if(returnFromHidden&&!dialog.open) {returnFromHidden=false;start();}
 });
-window.addEventListener('pagehide',stash);
+window.addEventListener('pagehide',()=>stash());
 window.addEventListener('beforeunload',event=>{
   if(!dirty || location.hash.includes('test'))return;
   stash();event.preventDefault();event.returnValue='';
