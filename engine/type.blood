@@ -178,3 +178,48 @@ pub fn type_api(data: [u8], depth: f32, tracking: f32, leading: f32,
     }
     job.count.to_i32()
 }
+
+// Use the same stamps as bake. A column gap records a space or tab even when
+// the source has decomposed Cyrillic or a fallback glyph with multiple bytes.
+priv fn write_ranges(job: Layout, mut dst: [f32]) {
+    let end = 0u64
+    let word = 0u32
+    let row_index = 0u64
+    let next_col = 0u32
+    let i = 0u64
+    for s in job.stamps {
+        if i > 0 && (s.row != row_index || s.col != next_col) { word += 1 }
+        row_index = s.row
+        next_col = s.col+1
+        end += job.letters[s.index].count
+        let width = WIDTH + (job.lines[s.row]-1).to_f32()*job.advance
+        dst[i] = end.to_f32()
+        dst[i+1] = (s.col.to_f32()*job.advance - width*0.5) + WIDTH*0.5
+        dst[i+2] = (s.row.to_f32()*job.leading - job.height*0.5) + 0.5
+        dst[i+3] = word.to_f32()
+        dst[i+4] = s.row.to_f32()
+        i += 5
+    }
+}
+
+/// One record per visible glyph in mesh order. Values are the exclusive end
+/// vertex, cell center X and Y in cap heights, zero-based word and line.
+/// Words run through the whole block. Blank lines retain their line numbers.
+pub fn ranges(text: str, depth: f32, tracking: f32, leading: f32) -> Vec<f32> fails { InvalidType } {
+    let job = measure(text,depth,tracking,leading)?
+    let dst = Vec.filled<f32>(job.stamps.len()*5,0.0)
+    write_ranges(job,mut dst)
+    dst
+}
+
+/// Return the glyph count or the same negative error code as tm_type.
+/// Query with an empty buffer. A short destination stays untouched.
+@export("tm_type_ranges")
+pub fn ranges_api(data: [u8], depth: f32, tracking: f32, leading: f32, mut dst: [f32]) -> i32 {
+    let job = measure(data,depth,tracking,leading) catch {
+        InvalidType { code } => { return -code }
+    }
+    let count = job.stamps.len()
+    if dst.len() >= count*5 { write_ranges(job,mut dst) }
+    count.to_i32()
+}

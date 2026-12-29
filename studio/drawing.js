@@ -53,7 +53,9 @@
         return motion.e.tm_hit(motion.ptr+motion.valuesAt,T.WIDTH,motion.ptr+motion.dstAt,shot.count*16,
           ptr,geo.length,x,y,lens,slop);
       };
-      const index=geo.length<=65536*8 ? hit(motion.ptr+motion.meshAt,motion.e.memory.buffer)
+      const index=geo.buffer===motion.e.memory.buffer?motion.e.tm_hit(motion.ptr+motion.valuesAt,T.WIDTH,
+          motion.ptr+motion.dstAt,shot.count*16,geo.byteOffset,geo.length,x,y,lens,slop):
+          geo.length<=65536*8 ? hit(motion.ptr+motion.meshAt,motion.e.memory.buffer)
                                       : work(motion,geo.byteLength,hit);
       if (index) {
         const pos=motion.dstAt/4+(index-1)*16;

@@ -14,6 +14,7 @@ function commandSearch() {
     ops.push('copy',layer.locked?'unlock':'lock','visibility');
     if(!layer.locked)ops.push('rename','bind','accent','forward','back');
     if(layer.shape==='shader' && !layer.locked)ops.push('editShader');
+    if(['text','letters'].includes(layer.shape)&&!layer.locked)ops.push('typeIdeas');
   }
   const glyphs={newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};

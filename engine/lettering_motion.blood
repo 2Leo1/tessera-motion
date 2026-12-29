@@ -1,0 +1,101 @@
+namespace tessera.lettering
+
+@derive(Copy)
+priv struct Entrance {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    pitch: f32 = 0.0
+    yaw: f32 = 0.0
+    bank: f32 = 0.0
+    size: f32 = 1.0
+    pivot: f32 = 0.0
+}
+
+@inline(always)
+priv fn smooth(t: f32) -> f32 {
+    let v = t.clamp(0.0,1.0)
+    v*v*(3.0-2.0*v)
+}
+
+// Every curve has a resting tangent at the end. Translational distance
+// scales with lift. Rotations saturate gently to keep a tall title readable.
+priv fn entrance(style: u32, i: u32, half: f32, t: f32, lift: f32) -> Entrance {
+    let q = 1.0-t
+    let ease = q*q
+    let gain = 2.0*lift/(1.0+lift)
+    let bank = gain/(1.0+0.62*half)
+    match style {
+        2 => {
+            // Rise from below with a small overshoot and a pitch into focus.
+            let settle = ease*(1.0-0.5*t-2.25*t*t)
+            Entrance { y: 1.24*lift*settle, z: -0.32*lift*ease,
+                       pitch: -0.42*gain*settle, size: smooth(t*2.7) }
+        },
+        3 => {
+            // A rigid stage flap. Its lower edge stays pinned to the baseline.
+            let tilt = (1.0-smooth(t*1.36))*(0.6+0.4*ease)
+            let catch_up = t*t*ease*1.24
+            Entrance { pitch: -1.54*(gain*tilt).min(1.0)+gain*catch_up,
+                       size: smooth(t*4.2), pivot: 0.5 }
+        },
+        4 => {
+            // Follow an elliptical orbit with depth and a tangent bank.
+            let phase = 0.67*((i%11).to_f32()*(std.f32.TAU/11.0)).sin()-1.85
+            let (s,c) = (phase+4.65*t).sin_cos()
+            let radius = ease*(1.0+1.6*t)
+            let r = lift*radius
+            Entrance { x: 1.26*r*c, y: 0.82*r*s, z: -0.85*r*s,
+                       yaw: -0.72*gain*radius*c, bank: 0.37*bank*radius*s,
+                       size: smooth(t*1.9) }
+        },
+        5 => scatter(i,t,lift,gain,bank),
+        6 => {
+            // A transverse crest travels along the line even in unison.
+            let phase = (i%8).to_f32()*(std.f32.TAU/8.0)
+            let (s,c) = (phase-std.f32.TAU*t+1.0).sin_cos()
+            let wave = 1.0-smooth(t)
+            Entrance { y: -0.68*lift*wave*s, z: 0.6*lift*wave*c,
+                       pitch: -0.52*gain*wave*s, bank: -0.34*bank*wave*c,
+                       size: smooth(t*2.3) }
+        },
+        7 => {
+            // Opposing banks engage like the teeth of a zipper.
+            let side = if i%2 == 0 { -1.0f32 } else { 1.0f32 }
+            let slide = (1.0-smooth(t*1.35))*(1.0-0.58*t)
+            let lock = side*(slide-0.45*t*t*ease)
+            Entrance { x: 0.32*lift*slide, y: lift*lock,
+                       pitch: -0.34*gain*lock, bank: 0.24*bank*lock,
+                       size: smooth(t*2.8) }
+        },
+        8 => {
+            // Fly across the near plane and brake, foreshortened in yaw.
+            let glide = ease*(1.0+0.6*t)
+            Entrance { x: 1.45*lift*glide, y: -0.75*lift*glide, z: 1.72*lift*glide,
+                       yaw: -1.14*gain*glide, bank: 0.19*bank*glide,
+                       size: smooth(t*3.1)*(1.0+0.35*gain*ease) }
+        },
+        _ => {
+            // Roll toward the left. A wider word needs less rotation for
+            // the same travel, keeping long lines close to their baselines.
+            let roll = ease*(1.0+0.5*t)
+            let travel = 1.86*lift*roll
+            let angle = 1.86*gain*roll/(0.48+half)
+            let contact = (std.f32.PI*roll).sin()
+            Entrance { x: travel, y: -0.15*bank*contact*contact, bank: angle,
+                       size: smooth(t*2.1) }
+        }
+    }
+}
+
+priv fn scatter(i: u32, t: f32, lift: f32, gain: f32, bank: f32) -> Entrance {
+    let theta = std.f32.TAU*tessera.layout.random(i,371)
+    let depth = 2.0*tessera.layout.random(i,911)-1.0
+    let spin = 2.0*tessera.layout.random(i,485)-1.0
+    let arc = (1.0-t)*(1.0-t)*(1.0+0.72*t)
+    let (s,c) = (theta+0.45*spin*t).sin_cos()
+    let r = (1.2+0.86*tessera.layout.random(i,77))*lift*arc
+    Entrance { x: r*c, y: r*s, z: 1.9*lift*arc*depth, pitch: 0.68*gain*arc*s,
+               yaw: -0.95*gain*arc*c, bank: 2.16*bank*arc*spin,
+               size: smooth(t*(1.8+0.43*depth)) }
+}

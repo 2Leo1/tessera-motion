@@ -103,6 +103,8 @@
       this.bytes = 0;
     }
     dispose() {
+      if(this.types?.ptr)this.e.blood_free(this.types.ptr,this.types.bytes);
+      this.types=null;
       this.release();
       this.meshCache.clear();
       this.byId.clear();

@@ -246,3 +246,27 @@ test "direct draw with borrowed targets requires no heap or buffer copies" {
     direct(p,inst,links,mesh,mut rgba,mut depth,texture)
     assert rgba[4*(8*16+8)] != 0
 }
+test "a glyph atlas on 3D triangles agrees with the unrotated sprite, including alpha" {
+    let p = tessera.initial(tessera.Layer { shape: "text", size: 2.0, color: "#ffffff", lettering: "hinge" })
+    let inst = Vec.filled<f32>(16,0.0)
+    let empty: Vec<f32> = []
+    let quad = Vec.filled<f32>(48,0.0)
+    assert tessera.mesh.emit(0,0,mut quad) == 6
+    let img = Vec.filled<u8>(16,255)
+    let depth = Vec.filled<f32>(4,0.0)
+    let tex: Vec<u8> = [255,50,0,255, 0,200,0,255, 0,15,155,255, 0,40,0,0]
+    assert tessera.sample(p,empty,mut inst) == 1
+    assert render_api(2,2,2,2,1,p,inst,empty,1.0,quad,mut img,mut depth,tex,2,2) == 1
+    for i in 0..12 { assert img[i] == tex[i] }
+    for i in 12..16 { assert img[i] == 255 }
+    assert depth[3] == std.f32.NEG_INFINITY
+    // Identical UVs on every vertex should fetch one texel across both triangles.
+    for i in 0..6 {
+        quad[i*8+6] = 0.25
+        quad[i*8+7] = 0.75
+    }
+    assert render_api(2,2,2,2,0,p,inst,empty,1.0,quad,mut img,mut depth,tex,2,2) == 1
+    for i in 0..4 {
+        assert img[i*4] == 0 && img[i*4+1] == 15 && img[i*4+2] == 155
+    }
+}

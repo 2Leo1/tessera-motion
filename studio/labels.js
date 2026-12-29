@@ -1,4 +1,5 @@
 const dictionary={
+  typeIdeas:'Animate text…|Оживить текст…',lettering:'Entrance|Эффект',text_unit:'Group by|Деление',
   scenes:'Scenes|Сцены',save:'Save|Сохранить',export:'Export|Экспорт',layer:'Layer|Слой',props:'Properties|Свойства',
   open:'Open project…|Открыть проект…',fresh:'New project|Новый проект',menu:'Project menu|Меню проекта',
   find:'Find commands and properties|Поиск команд и свойств',ideas:'Motion ideas|Идеи движения',
@@ -84,6 +85,8 @@ Object.assign(dictionary,{
   layers:'Layers|Слои',parentOff:'Independent|Независимо', more:'Layer actions|Действия со слоем'
 });
 const optionRU={
+  entrances:'Нет|Печать|Подъём|Створки|Орбита|Сборка|Волна|Молния|Пролёт|Рулетка',
+  units:'Буквы|Слова|Строки',
   shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера|Объёмный текст',
   layouts:'Одна точка|Кольцо|Сетка|Линия|Спираль|Филлотаксис|Сфера|Тор|Винтовая линия|Волна|Лиссажу|Сердце|Облако|По контуру|Трилистник|Роза|Тоннель|Мёбиус|Куб|Маятники|Ракушка|Двойная спираль|Кольца Хопфа|Бабочка|Галактика|Гильберт|Снежинка|Корона|Вихрь|Папоротник',
   motions:'Покой|Орбита|Пульс|Кувырок|Волна|Скручивание|Стая|Рябь|Качели|Фонтан|Взрыв|Трепет|Сгиб|Прилив|Механизм|Прыжки|Пролёт|Погоня|Лента|Рассеивание|Сердцебиение|Вихрь|Проявление|Конвейер',
@@ -93,12 +96,13 @@ const optionRU={
   blends:'Обычное|Сложение|Умножение|Экран',modes:'Вручную|Цикл|Волна|Каскад|Случайно',
   palettes:'Градиент|Чередование|Полосы|Пульс|Случайная|Спектр|Сплошной'
 };
-const optionEN={letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
+const optionEN={glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
   heartbeats:'Heartbeat',normal:'Normal',inOut:'Ease in & out',in:'Ease in',out:'Ease out',expo:'Exponential',step4:'4 steps',
   step8:'8 steps',snap:'Snap',quint:'Smoother',pointerX:'Pointer X',pointerY:'Pointer Y',low:'Bass',mid:'Mids',high:'Treble',
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};
 function optionLabel(group,v) {
   const values=C[group] || [];
+  if(group==='units'&&lang!=='ru')return {glyph:'Characters',word:'Words',line:'Lines'}[v]||v;
   const i=values.indexOf(v);
   if(lang==='ru' && i>=0 && optionRU[group]) return optionRU[group].split('|')[i];
   return optionEN[v] || (v[0]?.toUpperCase()+v.slice(1));

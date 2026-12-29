@@ -52,8 +52,13 @@
           }
           new Uint8Array(buf,extra,data.length).set(data);
         }
-        const geomPtr = (s.layer.shape==='mesh'||s.layer.shape==='letters') ? extra : b+motion.meshAt;
-        new Float32Array(buf,geomPtr,geo.length).set(geo);
+        const animated=s.layer.shape==='text'&&s.layer.lettering!=='none';
+        const geomPtr = geo.buffer===buf ? geo.byteOffset : animated ? motion.types.ptr :
+          (s.layer.shape==='mesh'||s.layer.shape==='letters') ? extra : b+motion.meshAt;
+        if(geo.buffer!==buf){
+          if(animated)motion.types.source=null;
+          new Float32Array(buf,geomPtr,geo.length).set(geo);
+        }
         if (!motion.e.tm_raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
             b+motion.valuesAt,T.WIDTH,b+motion.dstAt,16*s.count,b+motion.linksAt,16*s.segments,s.opacity,
             geomPtr,geo.length,ptr,4*pixels,ptr+pixels*4,pixels,

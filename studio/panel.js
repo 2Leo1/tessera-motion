@@ -89,11 +89,16 @@ function bindingList(l) {
   }
   return s+command('bind','plus');
 }
+function animatedType(l){
+  const show=l.lettering!=='none';
+  return command('typeIdeas','spark')+field('lettering')+field('text_unit')+
+    (show?sliders('typeset','overlap')+(l.lettering!=='typewriter'?slider('lift'):''):'');
+}
 function typeControls(l) {
   if(l.shape==='letters'){
     const params={extrusion:[.01,2],tracking:[-.06,1],leading:[1,3]};
     return '<textarea maxlength="16384" id="text-entry" aria-label="'+tr('contents')+'" rows="2">'+esc(l.text)+'</textarea>'+
-      '<p class="muted">Signal Mono · 3D</p>'+
+      animatedType(l)+'<p class="muted">Signal Mono · 3D</p>'+
       Object.entries(params).map(([field,[min,max]])=>row(field,'<input type="range" class="range" min="'+min+'" max="'+max+
         '" step=".01" value="'+l[field]+'" data-type-setting="'+field+'" aria-label="'+esc(tr(field))+'">'+
         '<input type="number" class="value" min="'+min+'" max="'+max+'" step=".01" value="'+l[field]+
@@ -102,7 +107,7 @@ function typeControls(l) {
   const fonts=['sans-serif','serif','monospace','system-ui','Georgia','Impact','Arial','Verdana','Trebuchet MS','Courier New'];
   if (!fonts.includes(l.font)) fonts.push(l.font);
   return '<textarea maxlength="16384" id="text-entry" aria-label="'+tr('contents')+'" rows="2">'+esc(l.text)+'</textarea>'+
-      row('font',dropdown('data-pick="font"',fonts.map(f=>option(f,f,f===l.font)).join(''),tr('font')))+command('stamp','spark');
+      row('font',dropdown('data-pick="font"',fonts.map(f=>option(f,f,f===l.font)).join(''),tr('font')))+animatedType(l)+command('stamp','spark');
 }
 const filterPrograms=new Set(['fluted','plates','etch']);
 const shaderTitle=k=>({
@@ -297,6 +302,20 @@ function applyChoice(k,value) {
       return;
     }
     if(k==='channel1'){l.asset=value;return;}
+    if (k==='lettering' && value!=='none') {
+      if(!l.keys.some(key=>key.field==='typeset')&&!l.bindings.some(b=>b.field==='typeset')){
+        const item=letterPreset(l,value,'in');
+        if(item){
+          Object.assign(l,item.layer);
+          selectedKey=null;
+          pause();
+          frame=frameFor(item.begin+item.span*.67);
+          return;
+        }
+      }
+      if(value==='typewriter' && l.overlap===.56)l.overlap=0;
+      else if(value!=='typewriter' && l.lettering==='typewriter' && !l.overlap)l.overlap=.56;
+    }
     if (k==='shape') {
       if(value==='shader' && l.shape==='mesh')l.asset='';
       if (value==='shader' && l.shape!=='shader') {l.size=scene.height;l.sx=scene.width/scene.height;l.sy=1;l.count=1;}
@@ -329,7 +348,7 @@ panel.addEventListener('focusin',e=>{
 panel.addEventListener('input',e=>{
   const l=selected(),a=e.target,d=a.dataset;
   if (!l || busy || (l.locked && !d.fx))return;
-  if(l.shape==='letters'&&(d.typeSetting||a.id==='text-entry')){
+  if((l.shape==='letters'||(l.shape==='text'&&l.lettering!=='none'))&&(d.typeSetting||a.id==='text-entry')){
     const field=d.typeSetting||'text';
     if(field!=='text'&&!Number.isFinite(a.valueAsNumber))return;
     if(!['text','extrusion','tracking','leading'].includes(field))return;

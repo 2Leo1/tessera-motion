@@ -17,6 +17,7 @@ pub struct Invalid {
 
 priv struct Plan {
     model: u64
+    ranges: Vec<f32>
     enabled: bool
     camera: bool
     screen: bool
@@ -55,6 +56,7 @@ priv struct Batch {
     pose: Vec<f32> = Vec.filled<f32>(16, 0.0)
     has_view: bool = false
     instances: Vec<f32>
+    animated: Vec<f32>
     links: Vec<f32>
 }
 
@@ -229,6 +231,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let parents = parents_of(project.layers)
     let plans = Vec.with_capacity<Plan>(size)
     let count: u64 = 0
+    let longest: u64 = 0
     let lines: u64 = 0
     let i: u64 = 0
     for layer in move project.layers {
@@ -244,9 +247,18 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
             if layer.links != "none" { lines = std.num.max(lines, n * 2) }
         }
         let end = if layer.end == 0.0 { project.duration } else { layer.end }
+        let ranges: Vec<f32> = []
         let model = if layer.shape == "letters" && layer.enabled {
             let at = models.len()
             let mesh = title(layer, i)?
+            if layer.lettering != "none" && !mesh.is_empty() {
+                ranges = tessera.typeface.ranges(layer.text,layer.extrusion,layer.tracking,layer.leading) catch {
+                    tessera.typeface.InvalidType { code } => {
+                        fail Invalid { message: "layers[$i] invalid title grouping (error $code)" }
+                    }
+                }
+                longest = std.num.max(longest,mesh.len())
+            }
             models.push(move mesh)
             at
         } else {
@@ -255,7 +267,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
             } else { project.assets.len() + size }
         }
         plans.push(Plan {
-            model,
+            model, ranges: move ranges,
             enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, wrap_trails: layer.wrap_trails, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: compile_tracks(layer), mods: tessera.compile_modifiers(layer.mods),
@@ -291,6 +303,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         image: move surface, resolved: move resolved,
         batch: Batch {
             instances: Vec.filled<f32>(count * 16, 0.0),
+            animated: Vec.filled<f32>(longest,0.0),
             links: Vec.filled<f32>(lines * 16, 0.0),
         },
     }
@@ -364,7 +377,13 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
         else if used > 16 * 1024 { 3 }
         else if used > 16 * 96 { 0 }
         else { 1 }
-    if plan.model < scene.models.len() {
+    if !plan.ranges.is_empty() && b.values[tessera.P_TYPESET] < 1.0 {
+        let src = scene.models[plan.model].view_of()
+        if tessera.lettering.apply(b.values[tessera.P_LETTERING].to_u32_sat(), b.values[tessera.P_TEXT_UNIT].to_u32_sat(),
+            b.values[tessera.P_TYPESET], b.values[tessera.P_OVERLAP], b.values[tessera.P_LIFT],
+            plan.ranges, src, mut b.animated.slice_mut(0,src.len())) == 0 { return false }
+        tessera.raster.custom(mut image, b.values, instances, b.links.view_of()[0..length], opacity, b.animated.view_of()[0..src.len()])
+    } else if plan.model < scene.models.len() {
         tessera.raster.custom(mut image, b.values, instances, b.links.view_of()[0..length], opacity, scene.models[plan.model])
     } else {
         tessera.raster.layer(mut image, b.values, instances, b.links.view_of()[0..length], opacity, level)

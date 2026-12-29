@@ -8,17 +8,19 @@
     c.height = h;
     return c;
   }
-  function textMask(text,font='sans-serif',height=256) {
-    const lines = text.split(/\r?\n/);
+  function fontDescription(font,em) {
     const mono = font === 'monospace' || font === 'ui-monospace';
     const name = font.replace(/[^ \p{L}\d,_-]/gu,'').trim() || 'sans-serif';
     const family = mono ? 'ui-monospace,Menlo,Consolas,monospace' : name;
+    return (mono?600:750)+' '+em+'px '+family;
+  }
+  function textMask(text,font='sans-serif',height=256) {
+    const lines = text.split(/\r\n?|\n/);
     const c = canvas(1,1);
     const g = c.getContext('2d',{willReadFrequently:true});
-    const weight = mono ? 600 : 750;
     // Baselines, not bounding-box centres, keep successive lines aligned.
     const em = Math.max(12, height*.81);
-    const desc = weight + ' ' + em + 'px ' + family;
+    const desc = fontDescription(font,em);
     g.font = desc;
     const total = lines.length*height;
     let width = height*.25;
@@ -55,6 +57,7 @@
       this.labels = new Map();
       this.labelPixels=0;
       this.titles=new Map();
+      this.atlases=new Map();
     }
     load(scene,motion) {
       const current = new Map(), pending=[];
@@ -83,23 +86,36 @@
       return pending.length ? Promise.all(pending) : Promise.resolve();
     }
     prepareType(scene,motion) {
-      const current=new Map();
-      let bytes=0;
-      for(const l of scene.layers)if(l.shape==='letters'){
-        const key=T.typeKey(l);
-        if(current.has(key))continue;
-        const mesh=this.titles.has(key)?this.titles.get(key):T.typeMesh(motion,l);
-        bytes+=mesh?.vertices.byteLength||0;
-        if(bytes>192*1024*1024)throw new RangeError('Signal Mono · 192 MiB');
-        current.set(key,mesh);
+      const current=new Map(),atlases=new Map();
+      let bytes=0,scratch=0;
+      for(const l of scene.layers){
+        const solid=l.shape==='letters';
+        if(!solid && !(l.shape==='text' && l.lettering!=='none'))continue;
+        const key=solid?T.typeKey(l):T.atlasKey(l);
+        const target=solid?current:atlases, cache=solid?this.titles:this.atlases;
+        const mesh=target.has(key)?target.get(key):cache.has(key)?cache.get(key):
+          solid?T.typeMesh(motion,l):T.atlas(l);
+        if(mesh && l.lettering!=='none'){
+          if(!mesh.ranges)mesh.ranges=T.rangeMap(motion,l);
+          scratch=Math.max(scratch,mesh.vertices.byteLength*2+mesh.ranges.byteLength);
+        }
+        if(!target.has(key)&&mesh){
+          bytes+=mesh.vertices.byteLength+(mesh.ranges?.byteLength||0);
+          if(mesh.canvas)bytes+=mesh.canvas.width*mesh.canvas.height*4;
+          if(bytes>192*1024*1024)throw new RangeError('Typography · 192 MiB');
+        }
+        target.set(key,mesh);
       }
+      T.reserveType(motion,scratch);
       this.titles=current;
+      this.atlases=atlases;
     }
     title(layer) {
       return this.titles.get(T.typeKey(layer));
     }
     sprite(layer) {
       if (layer.shape === 'text') {
+        if(layer.lettering!=='none')return this.atlases.get(T.atlasKey(layer))?.canvas;
         const displayHeight=layer.size*Math.max(layer.sx,layer.sy)*layer.scale;
         const resolution=displayHeight>540?768:displayHeight>146?512:256;
         const key = resolution+' '+layer.font + '\n' + layer.text;
@@ -131,14 +147,19 @@
   function geometry(motion,assets,sample,quality) {
     const {layer,count,values} = sample;
     const shape = values[T.P.shape];
+    if (shape===18 && values[T.P.lettering]){
+      const title=assets.atlases.get(T.atlasKey(layer));
+      if(title?.lines>1)motion.e.tm_linescale(title.lines,motion.ptr+motion.dstAt,16*count);
+      return T.animateType(motion,title,values);
+    }
     if (shape === 18 || shape === 19) {
       const canvas = assets.sprite(layer);
       if (canvas) motion.e.tm_aspect(canvas.width/canvas.height, motion.ptr+motion.dstAt,16*count);
     }
     if (shape === 21) return assets.vertices(layer.asset);
-    if (shape === 23) return assets.title(layer)?.vertices;
+    if (shape === 23) return T.animateType(motion,assets.title(layer),values);
     if (shape <= 2 || shape >= 18) return motion.mesh(0);
     return motion.mesh(shape, detail(count,quality));
   }
-  Object.assign(T,{Assets,geometry,textMask,imageData,detail});
+  Object.assign(T,{Assets,geometry,textMask,imageData,detail,fontDescription});
 })(globalThis.Tessera);

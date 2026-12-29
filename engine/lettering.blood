@@ -1,0 +1,157 @@
+namespace tessera.lettering
+
+// A group may contain many glyphs. Its first and last cells determine the
+// center of rotation so a word keeps its tracking and a line keeps its gaps.
+@inline(always)
+priv fn boundary(unit: u32, marks: [f32], i: u64) -> bool {
+    unit == 0 || marks[i+4] != marks[i-1] || (unit == 1 && marks[i+3] != marks[i-2])
+}
+
+@inline(always)
+priv fn index(v: f32) -> bool {
+    v >= 0.0 && v <= 16777216.0 && v == v.floor()
+}
+
+// Validate the complete table before writing a single vertex. The last
+// endpoint must cover the entire input, including a host's textured quads.
+priv fn count_groups(unit: u32, marks: [f32], vertices: u64) -> u32 {
+    if marks.len()%5 != 0 || marks.is_empty() || marks.len()/5 > vertices ||
+       vertices > 16777216 { return 0 }
+    let count = 0u32
+    let prev = 0.0f32
+    for j in 0..marks.len()/5 {
+        let i = j*5
+        let end = marks[i]
+        if !index(end) || end <= prev || !index(marks[i+3]) || !index(marks[i+4]) ||
+           !(marks[i+1].abs() <= 16777216.0 && marks[i+2].abs() <= 16777216.0) {
+            return 0
+        }
+        if i > 0 && (marks[i+4] < marks[i-1] ||
+           (marks[i+4] == marks[i-1] && marks[i+3] < marks[i-2])) { return 0 }
+        if i == 0 || boundary(unit,marks,i) { count += 1 }
+        prev = end
+    }
+    if prev == vertices.to_f32() { count } else { 0 }
+}
+
+@overflow(wrap)
+priv fn still(first: u64, end: u64, src: [f32], mut dst: [f32]) {
+    for i in first..end { dst[i] = src[i] }
+}
+
+// Collapse all triangles in the unit to one point. No degenerate face can
+// cover a pixel. Normal and texture coordinates stay valid for the host.
+@overflow(wrap)
+priv fn hide(first: u64, end: u64, x: f32, y: f32, src: [f32], mut dst: [f32]) {
+    let i = first
+    while i < end {
+        dst[i] = x
+        dst[i+1] = y
+        dst[i+2] = 0.0
+        for c in 3..8u64 { dst[i+c] = src[i+c] }
+        i += 8
+    }
+}
+
+// Uniform scale leaves the normal direction unchanged. Only the orthonormal
+// part of this group's transform acts on normals. No mesh copy or refit.
+@overflow(wrap)
+priv fn pose(first: u64, end: u64, x: f32, y: f32, move_by: Entrance, src: [f32], mut dst: [f32]) {
+    let a = tessera.axes(move_by.pitch,move_by.yaw,move_by.bank)
+    let k = move_by.size
+    let cy = y+move_by.pivot
+    let tx = x+move_by.x
+    let ty = cy+move_by.y
+    let i = first
+    while i < end {
+        let vx = (src[i]-x)*k
+        let vy = (src[i+1]-cy)*k
+        let vz = src[i+2]*k
+        let nx = src[i+3]
+        let ny = src[i+4]
+        let nz = src[i+5]
+        dst[i] = tx + (a.xx*vx + a.xy*vy + a.xz*vz)
+        dst[i+1] = ty + (a.yx*vx + a.yy*vy + a.yz*vz)
+        dst[i+2] = move_by.z + (a.zx*vx + a.zy*vy + a.zz*vz)
+        dst[i+3] = a.xx*nx + a.xy*ny + a.xz*nz
+        dst[i+4] = a.yx*nx + a.yy*ny + a.yz*nz
+        dst[i+5] = a.zx*nx + a.zy*ny + a.zz*nz
+        dst[i+6] = src[i+6]
+        dst[i+7] = src[i+7]
+        i += 8
+    }
+}
+
+// A browser may shape a whole word or line as one six-vertex textured
+// quad. In that case the table has only one center. Estimate its extra
+// span from the corners to limit the roll of a long phrase as on solids.
+priv fn extent(unit: u32, half: f32, src: [f32], first: u64, end: u64) -> f32 {
+    if half > 0.0 || unit == 0 || end-first != 48 { return half }
+    let left = src[first]
+    let right = left
+    for v in 1..6u64 {
+        let x = src[first+v*8]
+        left = left.min(x)
+        right = right.max(x)
+    }
+    ((right-left)*0.5-0.375).max(0.0)
+}
+
+/// Sample the original mesh at an absolute reveal progress. Unit 0 animates
+/// glyphs, 1 whole words, 2 lines. Overlap 0 plays in order and 1 in unison.
+/// Force is an excursion in cap heights. Group motion has no frame history.
+/// Use separate source, range and destination buffers. Invalid controls,
+/// range records or buffer lengths return 0 with no writes. Success is 1.
+/// Style 0 copies source vertices and accepts an empty range table.
+pub fn apply(style: u32, unit: u32, progress: f32, overlap: f32, force: f32,
+             ranges: [f32], src: [f32], mut dst: [f32]) -> u32 {
+    if style > 9 || unit > 2 || !(progress >= 0.0 && progress <= 1.0 &&
+       overlap >= 0.0 && overlap <= 1.0 && force >= 0.0 && force <= 4.0) ||
+       src.len()%8 != 0 || dst.len() < src.len() { return 0 }
+    if style == 0 && ranges.is_empty() {
+        still(0,src.len(),src,mut dst)
+        return 1
+    }
+    let count = count_groups(unit,ranges,src.len()/8)
+    if count == 0 { return 0 }
+    if style == 0 || progress == 1.0 {
+        still(0,src.len(),src,mut dst)
+        return 1
+    }
+    // Interpolate each group's duration from 1 / count to a full interval.
+    // Wide counters use f64 for the subtraction near the last group's start.
+    let n = count.to_f64()
+    let elapsed = progress.to_f64()*n
+    let spacing = 1.0-overlap.to_f64()
+    let speed = 1.0/(1.0+(n-1.0)*overlap.to_f64())
+    let j = 0u64
+    let first = 0u64
+    for group in 0..count {
+        let head = j
+        j += 5
+        while j < ranges.len() && !boundary(unit,ranges,j) { j += 5 }
+        let end = ranges[j-5].to_u64()*8
+        let t = ((elapsed-group.to_f64()*spacing)*speed).to_f32()
+        if t >= 1.0 || (style == 1 && t >= 0.5) {
+            still(first,end,src,mut dst)
+        } else {
+            let x = 0.5*(ranges[head+1]+ranges[j-4])
+            let y = 0.5*(ranges[head+2]+ranges[j-3])
+            if t <= 0.0 || style == 1 {
+                hide(first,end,x,y,src,mut dst)
+            } else {
+                let half_span = extent(unit,(ranges[j-4]-x).abs(),src,first,end)
+                let m = entrance(style,group,half_span,t,force)
+                pose(first,end,x,y,m,src,mut dst)
+            }
+        }
+        first = end
+    }
+    1
+}
+
+@export("tm_lettering")
+pub fn apply_api(style: u32, unit: u32, progress: f32, overlap: f32, force: f32,
+                 ranges: [f32], src: [f32], mut dst: [f32]) -> u32 {
+    apply(style,unit,progress,overlap,force,ranges,src,mut dst)
+}

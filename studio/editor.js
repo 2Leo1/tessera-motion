@@ -138,10 +138,10 @@ function commit() {
   queueDraft();
 }
 function apply() {
-  try {
-    engine.compile().then(invalidate).catch(report);
-    invalidate();
-  } catch(e) { report(e); }
+  // Compilation and bounds checks run synchronously. An invalid edit must
+  // reach edit() so it can reinstate the last good snapshot before saving.
+  engine.compile().then(invalidate).catch(report);
+  invalidate();
 }
 function edit(fn,{keep=false}={}) {
   if (busy) return;

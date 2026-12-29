@@ -1,0 +1,42 @@
+namespace tessera.typeface
+
+test "type ranges use the baked vertex order with column and line centers" {
+    let txt = "AB\r\n\n B"
+    let map = ranges(txt,0.2,0.09375,1.5)?
+    let a = (mesh("A",0.2,0.09375,1.5)?.len()/8).to_f32()
+    let b = (mesh("B",0.2,0.09375,1.5)?.len()/8).to_f32()
+    let expected: Vec<f32> = [
+        a,    -0.5,-1.5,0.0,0.0,
+        a+b,   0.5,-1.5,0.0,0.0,
+        a+b+b, 0.5, 1.5,1.0,2.0,
+    ]
+    assert map == expected
+    assert map[10]*8.0 == mesh(txt,0.2,0.09375,1.5)?.len().to_f32()
+}
+
+test "type ranges count visible stamps and retain word breaks" {
+    let label = "  Ёй\t☀☂  Б\rC"
+    let map = ranges(label,0.2,0.0,1.25)?
+    assert map == ranges("  ЁЙ\t☀☂  Б\nC",0.2,0.0,1.25)?
+    assert map.len() == 30
+    assert map[3] == 0.0 && map[8] == 0.0
+    assert map[13] == 1.0 && map[18] == 1.0
+    assert map[23] == 2.0 && map[28] == 3.0
+    assert map[24] == 0.0 && map[29] == 1.0
+    assert map[25]*8.0 == mesh(label,0.2,0.0,1.25)?.len().to_f32()
+}
+
+test "type range query is atomic and reports the same errors as the mesh" {
+    let dst = Vec.filled<f32>(10,-1.0)
+    assert ranges_api("AB C",0.16,0.0,1.25,mut dst) == 3
+    let invalid: Vec<u8> = [0xc0,0x80]
+    assert ranges_api(invalid,0.16,0.0,1.25,mut dst) == -1
+    assert ranges_api("x",std.f32.NAN,0.0,1.25,mut dst) == -2
+    let long = ""
+    for _i in 0..513u32 { long.push(" ") }
+    assert ranges_api(long,0.16,0.0,1.25,mut dst) == -3
+    assert ranges_api("\t\r\n",0.16,0.0,1.25,mut dst) == -4
+    for v in dst { assert v == -1.0 }
+    assert ranges_api("AB",0.16,0.0,1.25,mut dst) == 2
+    assert dst == ranges("AB",0.16,0.0,1.25)?
+}

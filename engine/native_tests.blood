@@ -133,3 +133,32 @@ test "camera cuts, follow pins and screen overlays keep exact timing" {
     seek(mut r, 0.2)
     assert r.batch.values[tessera.P_X] == 14.0
 }
+test "one compiled title can fly apart and regroup on exact seeks without allocating" {
+    let film = tessera.Project {
+        width: 320, height: 140, background: "#000000", layers: [
+            tessera.Layer {
+                shape: "letters", lettering: "hinge", text: "ДВА / TWO", text_unit: "word",
+                size: 29.0, color: "#ffffff", keys: [
+                    tessera.Key { field: "typeset", time: 0.0, value: 0.0, ease: "linear" },
+                    tessera.Key { field: "typeset", time: 1.0, value: 1.0, ease: "linear" }
+                ],
+            }
+        ]
+    }
+    let r = init(move film, Options {})?
+    assert r.scene.plans[0].ranges.len() == 7 * 5
+    seek(mut r,0.0)
+    for x in pixels(r) { assert x == 0 }
+    seek(mut r,0.67)
+    let middle: u64 = 0
+    for x in pixels(r) { middle += x.to_u64() }
+    assert middle > 0
+    seek(mut r,1.0)
+    let end: u64 = 0
+    for x in pixels(r) { end += x.to_u64() }
+    assert end > 0 && end != middle
+    seek(mut r,0.67)
+    let back: u64 = 0
+    for x in pixels(r) { back += x.to_u64() }
+    assert back == middle
+}

@@ -198,7 +198,11 @@
     }
     geometry(verts) {
       const g=this.gl;
-      let item=this.geometries.get(verts);
+      // One streaming VAO for all deformed titles. Its contents are consumed
+      // by the next instanced draw before the shared Blood scratch is reused.
+      const dynamic=verts.buffer===this.motion.e.memory.buffer;
+      const key=dynamic?null:verts;
+      let item=this.geometries.get(key);
       if (!item) {
         if (this.geometries.size >= 48) {
           const [k,v] = this.geometries.entries().next().value;
@@ -207,10 +211,10 @@
           this.geometries.delete(k);
         }
         item={vao:g.createVertexArray(),buffer:g.createBuffer()};
-        this.geometries.set(verts,item);
+        this.geometries.set(key,item);
         g.bindVertexArray(item.vao);
         g.bindBuffer(g.ARRAY_BUFFER,item.buffer);
-        g.bufferData(g.ARRAY_BUFFER,verts,g.STATIC_DRAW);
+        if(!dynamic)g.bufferData(g.ARRAY_BUFFER,verts,g.STATIC_DRAW);
         for (let i=0;i<3;i++) {
           g.enableVertexAttribArray(i);
           g.vertexAttribPointer(i,i===2?2:3,g.FLOAT,false,32,i*12);
@@ -218,6 +222,10 @@
         this.instanceLayout();
       }
       g.bindVertexArray(item.vao);
+      if(dynamic){
+        g.bindBuffer(g.ARRAY_BUFFER,item.buffer);
+        g.bufferData(g.ARRAY_BUFFER,verts,g.STREAM_DRAW);
+      }
     }
     image(source) {
       if (!source) return this.empty;

@@ -11,6 +11,7 @@ async function action(key,target) {
     ]);
     case 'find':return commandSearch();
     case 'ideas':return ideas();
+    case 'typeIdeas':return typeIdeas();
     case 'language':
       lang=lang==='en'?'ru':'en';pref('language',lang);translate();refresh();return;
     case 'help':return quickGuide();

@@ -1,0 +1,255 @@
+namespace tessera.lettering
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn sample(style: u32, unit: u32, progress: f32, overlap: f32, force: f32,
+               ranges: [f32], src: [f32], mut dst: [f32]) -> u32 {
+    apply(style,unit,progress,overlap,force,ranges,src,mut dst)
+}
+
+test "all kinetic styles sample a Signal Mono mesh with exact final positions" {
+    let src = tessera.typeface.mesh("A",0.17,0.0,1.25)?
+    let ranges = tessera.typeface.ranges("A",0.17,0.0,1.25)?
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    for i in 0..10u32 {
+        assert sample(i,0,0.35,0.51,1.1,ranges,src,mut dst) == 1
+        for v in dst { assert v.is_finite() }
+        assert sample(i,0,1.0,0.51,1.1,ranges,src,mut dst) == 1
+        assert dst == src
+    }
+}
+
+// Small triangles with known UVs, winding and normals. The last row skips
+// a blank line and restarts the host's per-line word numbering.
+priv fn cells() -> Vec<f32> {
+    [
+        3.0, -1.0, -1.0, 0.0, 0.0,
+        6.0,  0.0, -1.0, 0.0, 0.0,
+        9.0,  1.5, -1.0, 1.0, 0.0,
+       12.0,  0.0,  1.0, 0.0, 2.0,
+    ]
+}
+
+priv fn triangles(marks: [f32]) -> Vec<f32> {
+    let v = Vec.filled<f32>(marks.len()/5*24,0.0)
+    for n in 0..marks.len()/5 {
+        for j in 0..3u64 {
+            let at = n*24+j*8
+            v[at] = marks[5*n+1] + if j == 1 { 0.25f32 } else { -0.25f32 }
+            v[at+1] = marks[5*n+2] + if j == 2 { 0.5f32 } else { -0.5f32 }
+            v[at+5] = 1.0
+            v[at+6] = ((3*n+j).to_f32()+0.5)/12.0
+            v[at+7] = j.to_f32()*0.5
+        }
+    }
+    v
+}
+
+priv fn collapsed(v: [f32], at: u64) -> bool {
+    for k in at..(at+3) {
+        if v[k] != v[k+8] || v[k] != v[k+16] { return false }
+    }
+    true
+}
+
+priv fn visible(v: [f32]) -> u32 {
+    let count = 0u32
+    for j in 0..v.len()/24 {
+        if !collapsed(v,24*j) { count += 1 }
+    }
+    count
+}
+
+// Compare the transformed triangle normal to its geometric cross product.
+// This catches a rotated position paired with a stale or transposed normal.
+priv fn check_triangle(v: [f32], i: u64) {
+    let ax = v[i+8]-v[i]
+    let ay = v[i+9]-v[i+1]
+    let az = v[i+10]-v[i+2]
+    let bx = v[i+16]-v[i]
+    let by = v[i+17]-v[i+1]
+    let bz = v[i+18]-v[i+2]
+    let x = ay*bz-az*by
+    let y = az*bx-ax*bz
+    let z = ax*by-ay*bx
+    let length = (x*x+y*y+z*z).sqrt()
+    assert length > 0.00001
+    for j in 0..3u64 {
+        let n = i+j*8+3
+        assert (v[n]-x/length).abs() < 0.00001
+        assert (v[n+1]-y/length).abs() < 0.00001
+        assert (v[n+2]-z/length).abs() < 0.00001
+    }
+}
+
+test "all styles start with degenerate triangles and finish with an exact copy" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    for unit in 0..3u32 {
+        assert sample(0,unit,0.0,0.0,0.0,marks,src,mut dst) == 1
+        assert src == dst
+        for style in 1..10u32 {
+            assert sample(style,unit,0.0,0.4,1.0,marks,src,mut dst) == 1
+            assert visible(dst) == 0
+            for j in 0..src.len()/8 {
+                for c in 3..8u64 { assert dst[8*j+c] == src[8*j+c] }
+            }
+            assert sample(style,unit,1.0,1.0,4.0,marks,src,mut dst) == 1
+            assert src == dst
+        }
+    }
+}
+
+test "typewriter crosses the midpoint of each glyph word or nonempty line" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    for n in 0..5u32 {
+        assert sample(1,0,n.to_f32()*0.25,0.0,1.0,marks,src,mut dst) == 1
+        assert visible(dst) == n
+    }
+    assert sample(1,1,0.16,0.0,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 0
+    assert sample(1,1,0.2,0.0,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 2
+    assert sample(1,1,0.5,0.0,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 3
+    assert sample(1,2,0.25,0.0,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 3
+    assert sample(1,2,0.75,0.0,1.0,marks,src,mut dst) == 1
+    assert dst == src
+    assert sample(1,0,0.499,1.0,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 0
+    assert sample(1,0,0.5,1.0,1.0,marks,src,mut dst) == 1
+    assert dst == src
+}
+
+test "overlap interpolates between serial and simultaneous starts" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    assert sample(2,0,0.25,0.0,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 1
+    for i in 0..24u64 { assert dst[i] == src[i] }
+    assert sample(2,0,0.25,0.5,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 2
+    assert sample(2,0,0.25,1.0,1.0,marks,src,mut dst) == 1
+    assert visible(dst) == 4
+}
+
+test "mesh normals follow winding while every texture coordinate stays fixed" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    for style in 2..10u32 {
+        for unit in 0..3u32 {
+            assert sample(style,unit,0.31,1.0,1.38,marks,src,mut dst) == 1
+            for i in 0..4u64 { check_triangle(dst,24*i) }
+            for i in 0..12u64 {
+                assert src[i*8+6] == dst[i*8+6] && src[i*8+7] == dst[i*8+7]
+            }
+        }
+    }
+}
+
+test "a word rotates as a rigid unit and a line preserves its word spacing" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    for unit in 1..3u32 {
+        for style in 2..10u32 {
+            assert sample(style,unit,0.34,1.0,1.31,marks,src,mut dst) == 1
+            for c in 0..3u64 {
+                let half = dst[8+c]-dst[c]
+                assert (dst[24+c]-dst[c]-2.0*half).abs() < 0.00001
+                if unit == 2 {
+                    assert (dst[48+c]-dst[c]-5.0*half).abs() < 0.00001
+                }
+            }
+        }
+    }
+}
+
+test "hinge fixes the baseline and zipper alternates arrival direction" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    assert sample(3,0,0.31,1.0,1.0,marks,src,mut dst) == 1
+    assert dst[17] == src[17] && dst[18] == src[18]
+    assert dst[2] > 0.0
+    assert sample(7,0,0.31,1.0,1.0,marks,src,mut dst) == 1
+    assert dst[1] < src[1] && dst[25] > src[25]
+}
+
+test "motion can seek backwards without drift or a new random launch" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len(),-1.0)
+    let seek = Vec.filled<f32>(src.len(),-1.0)
+    for style in 2..10u32 {
+        assert sample(style,0,0.55,0.7,4.0,marks,src,mut dst) == 1
+        for v in dst { assert v.is_finite() }
+        assert sample(style,0,0.98,0.7,4.0,marks,src,mut seek) == 1
+        assert sample(style,0,0.55,0.7,4.0,marks,src,mut seek) == 1
+        assert seek == dst
+        assert sample(style,0,0.8,1.0,0.0,marks,src,mut dst) == 1
+        assert dst == src
+    }
+}
+
+test "invalid controls and inconsistent tables leave all destination floats untouched" {
+    let marks = cells()
+    let src = triangles(marks)
+    let dst = Vec.filled<f32>(src.len()+1,123.0)
+    let short = Vec.filled<f32>(src.len()-1,123.0)
+    assert apply(10,0,0.4,0.0,1.0,marks,src,mut dst) == 0
+    assert apply(1,3,0.4,0.0,1.0,marks,src,mut dst) == 0
+    assert apply(1,0,std.f32.NAN,0.0,1.0,marks,src,mut dst) == 0
+    assert apply(1,0,1.01,0.0,1.0,marks,src,mut dst) == 0
+    assert apply(1,0,0.4,-0.01,1.0,marks,src,mut dst) == 0
+    assert apply(1,0,0.4,0.0,4.01,marks,src,mut dst) == 0
+    assert apply(1,0,0.4,0.0,1.0,marks,src,mut short) == 0
+    assert apply(1,0,0.4,0.0,1.0,marks,short,mut dst) == 0
+    assert apply(1,0,0.4,0.0,1.0,marks[0..19],src,mut dst) == 0
+    assert apply(1,0,0.4,0.0,1.0,marks[0..15],src,mut dst) == 0
+    for i in 15..20u64 {
+        let saved = marks[i]
+        marks[i] = std.f32.NAN
+        assert apply(2,1,0.4,1.0,1.0,marks,src,mut dst) == 0
+        marks[i] = saved
+    }
+    for end in [0.0f32,9.0f32,11.0f32,11.5f32,13.0f32,std.f32.INFINITY] {
+        marks[15] = end
+        assert apply(2,0,0.4,1.0,1.0,marks,src,mut dst) == 0
+    }
+    marks[15] = 12.0
+    marks[18] = -1.0
+    assert apply(2,0,0.4,1.0,1.0,marks,src,mut dst) == 0
+    marks[18] = 0.0
+    marks[19] = 0.0
+    assert apply(2,0,0.4,1.0,1.0,marks,src,mut dst) == 0
+    for f in dst { assert f == 123.0 }
+    for f in short { assert f == 123.0 }
+    marks[19] = 2.0
+    assert apply(2,0,0.4,1.0,1.0,marks,src,mut dst) == 1
+    assert dst[src.len()] == 123.0
+}
+
+test "long shaped quads keep a small bank when rolling in as a whole phrase" {
+    let v = triangles(cells())
+    for i in 0..6u64 {
+        v[8*i] = if i == 0 || i == 3 || i == 5 { -6.0f32 } else { 6.0f32 }
+        v[8*i+1] = if i == 2 || i >= 4 { 0.5f32 } else { -0.5f32 }
+    }
+    let src = v[0..48]
+    let dst = Vec.filled<f32>(48,0.0)
+    let mark: Vec<f32> = [6.0,0.0,0.0,0.0,0.0]
+    let empty: Vec<f32> = []
+    assert sample(0,2,0.4,1.0,1.0,empty,src,mut dst) == 1
+    for i in 0..48u64 { assert src[i] == dst[i] }
+    assert sample(9,2,0.4,1.0,1.0,mark,src,mut dst) == 1
+    assert (dst[9]-dst[1]).abs() < 2.0
+    assert dst[8]-dst[0] > 9.0
+    check_triangle(dst,0)
+    check_triangle(dst,24)
+}

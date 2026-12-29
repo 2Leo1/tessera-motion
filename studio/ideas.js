@@ -16,7 +16,11 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
   dialog.classList.add('collection');
   const canvas=document.createElement('canvas');
   renderer=new T.Engine(canvas,{layers:[]},{software:engine.kind==='software',trusted:shadeStore});
-  if(tag==='idea')renderer.assets=engine.assets;
+  if(tag!=='example'){
+    renderer.assets.files=engine.assets.files;
+    renderer.assets.titles=engine.assets.titles;
+    renderer.assets.atlases=engine.assets.atlases;
+  }
   const buttons=$all('.cards button',dialog);
   const mark=i=>{
     if(hiddenMotion || stopped)return;
@@ -33,14 +37,15 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
       try{
         if(current!==i){
           renderer.motion.set(model);
-          if(tag==='example')renderer.assets.prepareType(model,renderer.motion);
+          renderer.assets.prepareType(model,renderer.motion);
           const f=Math.min(out.width/model.width,out.height/model.height);
           renderer.resize(Math.max(1,Math.round(model.width*f)),Math.max(1,Math.round(model.height*f)));
           current=i;
         }
         const dt=i===active?Math.max(0,now-hoveredAt)/1000:0;
         const span=item.span||model.duration;
-        renderer.render((item.begin||0)+(dt+span*(item.offset??.18))%span,{quality:'draft'});
+        const offset=i===active && tag==='typecard'?0:item.offset??.18;
+        renderer.render((item.begin||0)+(dt+span*offset)%span,{quality:'draft'});
         ctx.fillStyle='#111216';ctx.fillRect(0,0,out.width,out.height);
         ctx.drawImage(canvas,(out.width-canvas.width)/2,(out.height-canvas.height)/2);
       }catch(e){
@@ -167,4 +172,44 @@ function ideas(colors=false) {
   }});
   el('ideas-move').onclick=()=>ideas(false);
   el('ideas-looks').onclick=()=>ideas(true);
+}
+function letterPreset(l,style,direction){
+  const start=l.start,end=Math.min(scene.duration,l.end||scene.duration);
+  const duration=end-start;
+  if(duration<=0)return null;
+  const keys=l.keys.filter(k=>k.field!=='typeset');
+  const enter=direction!=='out',exit=direction!=='in';
+  const span=Math.min(duration*(enter&&exit?.41:.75),Math.max(.66,Math.min(2,l.text.length*.046+.7)));
+  const add=(time,value)=>keys.push({field:'typeset',time,value,ease:'linear'});
+  if(enter){add(start,0);add(start+span,1);}
+  if(exit){add(end-span,1);add(end,0);}
+  if(keys.length>262144)throw new Error(L('Too many keys','Слишком много ключей'));
+  keys.sort((a,b)=>a.time-b.time);
+  const overlap=style==='typewriter'?0:l.lettering==='typewriter'?.56:l.overlap;
+  const layer={...l,keys,lettering:style,overlap};
+  const model={...scene,layers:scene.layers.map(a=>a===l?{...layer,enabled:true}:a)};
+  return {name:optionLabel('entrances',style),model,layer,begin:enter?start:end-span,span,offset:enter?.46:.54};
+}
+function typeIdeas(direction='in'){
+  const l=selected();
+  if(!l || l.locked || !['letters','text'].includes(l.shape))return;
+  const items=C.entrances.slice(1).map(style=>letterPreset(l,style,direction)).filter(Boolean);
+  if(!items.length){status(L('Move the clip inside the project first','Сначала перемести клип в пределы сцены'));return;}
+  const choices=[['in',L('Entrance','Появление')],['both',L('In and out','Вход и выход')],['out',L('Exit','Уход')]];
+  const tabs='<div class="idea-tabs">'+choices.map(([key,title])=>'<button data-variant="'+key+
+    '" class="'+(direction===key?'on':'')+'">'+title+'</button>').join('')+'</div>';
+  cardsDialog(L('Animate text','Оживить текст'),items,{
+    tag:'typecard',tabs,
+    info:L('Editable text. Only Progress keys are replaced.','Текст можно менять. Заменятся только ключи «Готовность».'),
+    activate:item=>{
+      edit(()=>{
+        Object.assign(l,item.layer);l.enabled=true;
+        selectedKey=null;
+        frame=frameFor(item.begin+item.span*(hiddenMotion?.59:0));
+        expanded.add('text');
+      });
+      if(!hiddenMotion)start();
+    }
+  });
+  for(const btn of $all('[data-variant]',dialog))btn.onclick=()=>typeIdeas(btn.dataset.variant);
 }
