@@ -67,3 +67,8 @@
   #organizer footer .row{min-height:23px}
   .org-actions button{min-height:28px}
 }
+.depth-check{display:flex;align-items:center;gap:7px;min-height:31px;color:var(--soft);font-size:12px;cursor:pointer}
+.depth-check:has(input:checked){color:var(--amber)}
+.depth-check input{width:15px;height:15px;padding:0;accent-color:var(--amber)}
+.depth-hint{margin:0 0 7px;font-size:12px}
+#org-filter{text-overflow:ellipsis}

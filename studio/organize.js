@@ -6,6 +6,7 @@ function layerKeywords(l){
   return [l.folder,l.shape,l.motion,l.layout,l.material,ru('shape'),ru('motion'),ru('layout'),
     l.shape==='text'||l.shape==='letters'?l.text:'',
     l.contact?'contact brush wake water вода след кисть волна':'',
+    l.shared_depth?'3d depth shared общая глубина':'',
     l.matte?'mask matte маска':'',l.parent?'parent связь родитель':'',
     l.trace.length?'time brush trace кисть времени ритм':'',
     l.warp.length?'pins warp деформация булавки':'',
@@ -46,7 +47,7 @@ function browseLayers(){
     '" role="combobox" aria-controls="org-list" aria-expanded="true" aria-haspopup="grid"></div>'+
     '<div class="org-filters"><label title="'+esc(bulkLabel)+'"><input type="checkbox" id="org-all" aria-label="'+esc(bulkLabel)+'"></label>'+
     dropdown('id="org-filter"','',L('Layer filter','Фильтр слоёв'))+
-    button('paint','timeBrush',tr('timeBrush'))+button('linked','branches',linked)+'</div></div>'+
+    button('depth','cube3d',tr('depthHint'))+button('paint','timeBrush',tr('timeBrush'))+button('linked','branches',linked)+'</div></div>'+
     '<div id="org-scroll"><div id="org-list" role="grid" aria-label="'+esc(tr('layers'))+'" aria-multiselectable="true"></div>'+
     '<p class="org-no muted" hidden></p></div>'+
     '<footer><div class="row"><small id="org-selection" aria-live="polite"></small>'+
@@ -72,7 +73,7 @@ function browseLayers(){
         text:normalize([l.name,names,layerKeywords(l)].join(' '))};
     }).reverse();
     const prev=filter.value;
-    const items=[['',L('All layers','Все слои')],['keyed',L('Keyframes','С ключами')],
+    const items=[['',L('All layers','Все слои')],['keyed',L('Keyframes','С ключами')],['depth',tr('shared_depth')],
       ['linked',L('Connected','Связанные')],['hidden',L('Hidden','Скрытые')],
       ['locked',L('Locked','Закреплённые')],['free',L('No folder','Без папки')]];
     folders=[...new Set(scene.layers.map(l=>l.folder).filter(Boolean))].sort((a,b)=>a.localeCompare(b,lang));
@@ -82,7 +83,7 @@ function browseLayers(){
   function show(reset=true){
     const q=normalize(field.value).split(/\s+/),f=filter.value;
     rows=records.filter(({l,index,linked,text})=>{
-      if(f==='hidden'?l.enabled:f==='locked'?!l.locked:f==='linked'?!linked:f==='keyed'?!l.keys.length:
+      if(f==='depth'?!l.shared_depth:f==='hidden'?l.enabled:f==='locked'?!l.locked:f==='linked'?!linked:f==='keyed'?!l.keys.length:
         f==='free'?!!l.folder:f.startsWith('f:')?l.folder!==f.slice(2):false)return false;
       return q.every(w=>/^#\d+$/.test(w)?index===+w.slice(1):text.includes(w)||((q.length===1||!/^[0-9]+$/.test(w))&&l.id.toLowerCase().includes(w)));
     });
@@ -111,6 +112,11 @@ function browseLayers(){
     btn('solo').setAttribute('aria-pressed',String(solo));
     btn('solo').disabled=!group.some(l=>l.enabled&&l.shape!=='camera')&&!solo;
     btn('paint').disabled=!group.some(l=>!l.locked&&l.enabled&&!['camera','shader'].includes(l.shape));
+    const depth=group.filter(l=>!l.locked&&depthAvailable(l));
+    const on=depth.length>0&&depth.every(l=>l.shared_depth);
+    btn('depth').disabled=!depth.length;btn('depth').classList.toggle('on',on);
+    btn('depth').setAttribute('aria-pressed',String(on));
+    btn('depth').title=(on?L('Separate','Разделить'):L('Join','Объединить'))+' · '+tr('depthHint');
     btn('linked').disabled=!n&&!rows.length;
     btn('visibility').disabled=btn('lock').disabled=!n;
     btn('folder').disabled=btn('remove').disabled=!writable;
@@ -187,6 +193,13 @@ function browseLayers(){
       case 'done':closeOrganizer(true);break;
       case 'none':marked.clear();anchor='';sync();break;
       case 'paint':closeOrganizer();paintTime(group);break;
+      case 'depth':{
+        const chosen=group.filter(l=>!l.locked&&depthAvailable(l));
+        const active=chosen.some(l=>!l.shared_depth);
+        perform(()=>{for(const l of chosen)l.shared_depth=active;});
+        status(active?tr('depthHint'):L('Separate depth per layer','У каждого слоя своя глубина'));
+        break;
+      }
       case 'linked':{
         const id=rows[active]?.l.id;
         marked=T.related(scene,marked.size?marked:id?[id]:[]);

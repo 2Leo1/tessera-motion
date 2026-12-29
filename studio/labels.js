@@ -81,6 +81,7 @@ Object.assign(dictionary,{
   parent:'Follow|Следовать',pin:'Particle|Частица',path:'Guide path|Траектория',track:'Follow path|По пути',draw:'Draw path|Нарисовать',stamp:'Turn into particles|Собрать из частиц',
   sweep:'Order|Порядок',sculpt:'Particle morph…|Морфинг частиц…',stampA:'From text|Из текста',stampB:'To text|В текст',stampImage:'Image to particles|Фото из частиц',
   clearPath:'Clear path|Убрать путь', font:'Font|Шрифт',contents:'Text|Текст',shader:'Shader|Шейдер',
+  shared_depth:'Shared depth|Общая глубина',depthHint:'Use one depth buffer across adjacent layers in the same space|Учитывать глубину между соседними слоями в одной системе координат',
   newDrawing:'Draw in 3D…|Рисунок в 3D…',drawing3d:'3D drawing|Рисунок в 3D',profile_closed:'Close path|Замкнуть',
   editDrawing:'Edit drawing…|Изменить рисунок…',exportMesh:'Save mesh as OBJ|Сохранить модель OBJ',
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',

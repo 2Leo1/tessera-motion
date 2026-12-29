@@ -157,6 +157,22 @@ function mapControls(l){
     L('The layer color tints this texture. White preserves the image colors.','Цвет слоя тонирует текстуру. Белый сохраняет её исходные цвета.')+'</p>':'');
 }
 let lastInspectorId='';
+function depthAvailable(l){
+  return !l.matte&&!['camera','shader'].includes(l.shape);
+}
+function sharedControls(l){
+  if(!depthAvailable(l))return '';
+  const row=engine.motion.byId.get(l.id);
+  const siblings=l.shared_depth&&row?.depthGroup?
+    scene.layers.filter(q=>engine.motion.byId.get(q.id)?.depthGroup===row.depthGroup).length:0;
+  const title=tr('depthHint');
+  const current=siblings>1?L('Depth shared by '+siblings+' layers.','Общая глубина у '+siblings+' слоёв.'):
+    L('Enable this on adjacent layers to let them pass around each other.',
+      'Включи на соседних слоях, чтобы предметы могли проходить друг перед другом.');
+  return '<label class="depth-check" title="'+esc(title)+'"><input type="checkbox" data-meta="shared_depth" '+
+    (l.shared_depth?'checked':'')+'>'+icon('cube3d',15)+tr('shared_depth')+'</label>'+
+    (l.shared_depth?'<p class="muted depth-hint">'+current+'</p>':'');
+}
 function inspect() {
   const l=selected();
   if (!l) {
@@ -188,7 +204,7 @@ function inspect() {
     group('motion',field('motion','motionName','wave')+sliders('radius','amount','speed','phase','turns','spin')),
     group('stack',stackList(l)),group('bindingTitle',bindingList(l)),group('timing',timingRows(l)),group('fx',fxControls(),true)
   ]:[
-    group('geometry',geometry+(exportableMesh(l)&&!['tube','lathe'].includes(l.shape)?command('exportMesh','download'):'')),
+    group('geometry',geometry+(exportableMesh(l)&&!['tube','lathe'].includes(l.shape)?command('exportMesh','download'):'')+sharedControls(l)),
     ['lathe','tube'].includes(l.shape)?group('drawing3d',command('editDrawing','pen')+
       (l.shape==='tube'?slider('pipe')+(l.profile.length>=9?row('profile_closed','<input type="checkbox" aria-label="'+
         tr('profile_closed')+'" data-meta="profile_closed" '+(l.profile_closed?'checked':'')+'>'):''):'')+
@@ -447,7 +463,7 @@ panel.addEventListener('change',e=>{
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
       if(k==='screen')checkSpace(l,a.checked);
-      if (k==='profile_closed'||k==='track'||k==='screen'||k==='wrap_trails'||k==='trace_loop'||k==='contact_depth')l[k]=a.checked;
+      if (k==='shared_depth'||k==='profile_closed'||k==='track'||k==='screen'||k==='wrap_trails'||k==='trace_loop'||k==='contact_depth')l[k]=a.checked;
       if(k==='contact_pin')l.contact_pin=clamp(Math.round(v)-1,0,65535);
       if(k==='matteVisible'){
         const source=scene.layers.find(q=>q.id===l.matte);

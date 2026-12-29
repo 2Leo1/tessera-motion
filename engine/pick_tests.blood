@@ -17,3 +17,17 @@ test "ray tests real triangles under a nonuniform scale" {
     assert hit(v,objects,mesh,0.0,0.0,2000.0,0.0) == 0
     assert hit(v,objects,mesh,150.0,0.0,2000.0,0.0) == 1
 }
+test "return intersection depth for surfaces on separate tracks" {
+    let v=tessera.initial(tessera.Layer { shape:"cube",size:96.0,z:30.0 })
+    let objects=Vec.filled<f32>(16,0.0)
+    let mesh=Vec.filled<f32>(8*36,0.0)
+    assert tessera.sample(v,[],mut objects)==1
+    assert tessera.mesh.emit(8,0,mut mesh)==36
+    let hit_cube=nearest(v,objects,mesh,0.0,0.0,1600.0,0.0)
+    assert hit_cube.index==1 && (hit_cube.z-78.0).abs()<0.0001
+    let z=Vec.filled<f32>(1,2.0)
+    assert hit_depth_api(v,objects,mesh,0.0,0.0,0.0,0.0,mut z)==1
+    assert z[0]==hit_cube.z
+    assert hit_depth_api(v,objects,mesh,150.0,0.0,0.0,0.0,mut z)==0
+    assert z[0]==std.f32.NEG_INFINITY
+}

@@ -452,7 +452,9 @@
       this.geometry(data);
       this.upload(instances);
       g.enable(g.DEPTH_TEST);
-      g.clear(g.DEPTH_BUFFER_BIT);
+      const group=this.masking?0:s.depthGroup;
+      if(!group||group!==this.lastDepthGroup)g.clear(g.DEPTH_BUFFER_BIT);
+      this.lastDepthGroup=group;
       if ((shape>=8 && shape<=17 || shape===21 || shape>=23) && mat!==4 && (mat===3 || v[P.opacity]*s.opacity<.9999)) {
         g.colorMask(false,false,false,false);
         g.drawArraysInstanced(g.TRIANGLES,0,data.length/8,count);
@@ -572,6 +574,7 @@
       this.vertices=0;
       this.warnings=new Set();
       this.masking=false;
+      this.lastDepthGroup=0;
       const code=scene.transparent ? 0 : parseInt(scene.background.slice(1),16);
       this.bg[0]=(code>>16)/255;
       this.bg[1]=((code>>8)&255)/255;

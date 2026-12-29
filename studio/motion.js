@@ -4,6 +4,9 @@
   'use strict';
   const {P,WIDTH} = T;
   const align = bytes => Math.ceil(bytes/16)*16;
+  // Contiguous sharing is structural. Hiding a divider never silently
+  // merges its neighbours, and moving the playhead cannot change the run.
+  const shareSpace=l=>l.shared_depth&&!l.matte&&l.shape!=='camera'&&l.shape!=='shader'?(l.screen?2:1):0;
   const inst = 16, limit = 65536;
   const emptyRun = Object.freeze({key:'',ptr:0,len:0,bytes:0});
   const runKey = l => l.simulation==='none' ? '' :
@@ -98,9 +101,13 @@
       this.cuesAt = chunk(8*scene.cues.length);
       let capacity = 1, needLinks = false;
       const records = [];
+      let lastSpace=0,depthGroup=0;
       for (const layer of scene.layers) {
+        const space=shareSpace(layer);
+        if(space!==lastSpace)depthGroup=space?records.length+1:0;
+        lastSpace=space;
         const tracks = T.tracks(layer), mods = T.stack(layer.mods);
-        const row = {layer, run:this.runs.get(runKey(layer))||emptyRun, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
+        const row = {layer,space,depthGroup,run:this.runs.get(runKey(layer))||emptyRun, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
           path:chunk(4*layer.path.length), points:layer.path.length,
           profile:chunk(4*layer.profile.length), profileLen:layer.profile.length, profileData:layer.profile,
           trace:chunk(4*layer.trace.length), traceLen:layer.trace.length, traceData:layer.trace,
@@ -174,7 +181,7 @@
     patch(layer) {
       const row = this.byId.get(layer.id);
       if (!row || (layer.shape==='camera')!==this.cameras.includes(row) || row.layer !== layer || layer.count > this.capacity ||
-          row.run.key !== runKey(layer) ||
+          row.run.key !== runKey(layer) || row.space!==shareSpace(layer) ||
           row.brush !== this.byId.get(layer.contact) ||
           row.mask !== this.byId.get(layer.matte) || row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
           row.profileLen!==layer.profile.length || row.profileData!==layer.profile ||
@@ -360,7 +367,7 @@
       }
       const segments = withLinks && this.values[P.links] !== 0
         ? e.tm_join(v,WIDTH,dst,count*inst,b+this.linksAt,2*this.capacity*inst) : 0;
-      return {time, layer:row.layer, values:this.values, count, segments, opacity:1,
+      return {time, layer:row.layer, depthGroup:row.depthGroup, values:this.values, count, segments, opacity:1,
         instances:this.f32.subarray(this.dstAt/4,this.dstAt/4+count*inst),
         links:this.f32.subarray(this.linksAt/4,this.linksAt/4+segments*inst)};
     }

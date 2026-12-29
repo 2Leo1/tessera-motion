@@ -63,7 +63,7 @@
       }:null;
       // Consecutive exposures borrow the same tile. Its layout is
       // [texture][static mesh], so changing textures invalidates both.
-      let stagedTexture=null,stagedMesh=null;
+      let stagedTexture=null,stagedMesh=null,lastDepthGroup=0;
       const stats=motion.each(time,s => {
         if (s.layer.shape==='shader') { warnings.add('gpuShader'); return; }
         if (!masking && s.values[T.P.glow]>0) warnings.add('gpuFX');
@@ -95,12 +95,15 @@
           if(model)stagedMesh=geo;
         }
         const raster=motion.e.tm_surface;
+        const group=masking?0:s.depthGroup;
+        const pass=group?(lastDepthGroup===group?8:4):0;
         if (!raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
             b+motion.valuesAt,T.WIDTH,b+motion.dstAt,16*s.count,b+motion.linksAt,16*s.segments,s.opacity,
             geomPtr,geo.length,masking?coverage:ptr,masking?pixels:4*pixels,ptr+pixels*4,pixels,
-            extra,texBytes,texture?.width||0,texture?.height||0,masking?1+(kind&1):scene.transparent?3:0)) {
+            extra,texBytes,texture?.width||0,texture?.height||0,masking?1+(kind&1):pass+(scene.transparent?3:0))) {
           throw new Error('Raster · '+s.layer.name);
         }
+        lastDepthGroup=group;
       },{trails,masks});
       if (!motion.e.tm_finish(w,h,4,time,w/scene.width,scene.bloom,scene.fringe,scene.grain,scene.vignette,scene.mirror,bg,
           ptr,pixels*4,ptr+pixels*4,finish)) throw new Error('Post effects');

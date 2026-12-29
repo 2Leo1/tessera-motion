@@ -115,23 +115,30 @@
   function pick(engine,x,y,time,{slop=3,skip=[],budget=null}={}) {
     const {scene,motion,assets}=engine;
     const lens=scene.projection==='ortho'?0:1.6*Math.max(scene.width,scene.height);
+    let front=null,nearest=-Infinity,group=0;
     for (let i=scene.layers.length-1;i>=0;i--) {
       const layer=scene.layers[i];
+      const row=motion.byId.get(layer.id);
+      if(front&&group!==row.depthGroup)return front;
       if (!layer.enabled || layer.locked || skip.includes(layer.id)) continue;
       const shot=motion.sample(layer.id,time,false);
       if (!shot) continue;
       const geo=T.geometry(motion,assets,shot,'auto');
       budget?.take(motion,assets,shot,geo);
       if (!geo) continue;
-      const index=withMesh(motion,geo,ptr=>motion.e.tm_hit(motion.ptr+motion.valuesAt,T.WIDTH,
-        motion.ptr+motion.dstAt,shot.count*16,ptr,geo.length,x,y,lens,slop));
-      if (index) {
+      const index=withMesh(motion,geo,ptr=>motion.e.tm_hit_depth(motion.ptr+motion.valuesAt,T.WIDTH,
+        motion.ptr+motion.dstAt,shot.count*16,ptr,geo.length,x,y,lens,slop,motion.ptr+motion.boundsAt,1));
+      if(index){
+        const hitZ=motion.f32[motion.boundsAt/4];
+        if(front&&hitZ<=nearest)continue; // Equal depth honours the upper track.
+        nearest=hitZ;group=row.depthGroup;
         const pos=motion.dstAt/4+(index-1)*16;
         const basis=motion.grabBasis(layer.id,motion.f32[pos+11],lens);
-        return {id:layer.id,index:index-1,basis,x:motion.f32[pos+3],y:motion.f32[pos+7],z:motion.f32[pos+11]};
+        front={id:layer.id,index:index-1,basis,x:motion.f32[pos+3],y:motion.f32[pos+7],z:motion.f32[pos+11]};
+        if(!group)return front;
       }
     }
-    return null;
+    return front;
   }
   // Timed simplification evaluates x/y error at each original timestamp.
   // Source and destination triples use seconds and logical pixels.
