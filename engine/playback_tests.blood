@@ -1,0 +1,32 @@
+namespace tessera
+
+test "playback interpolates time and visual density, follows pins and handles the endpoint" {
+    let tape = Vec.filled<f32>(241*2*3,0.0)
+    for i in 0..241u64 {
+        tape[6*i] = i.to_f32()/240.0
+        tape[6*i+1] = -1.0
+        tape[6*i+3] = i.to_f32()/240.0+1.0
+        tape[6*i+4] = 1.0
+        tape[6*i+5] = 2.0
+    }
+    let p = initial(Layer { simulation:"string", radius:100.0, count:3.0 })
+    p[P_PROGRESS] = 120.5/240.0
+    let out = Vec.filled<f32>(48,0.0)
+    let one = Vec.filled<f32>(16,0.0)
+    assert playback(p,[],[],[],tape,0,false,mut out) == 3
+    assert (out[3]-50.20833).abs()<0.0001 && out[7] == -100.0
+    assert (out[19]-100.20833).abs()<0.0001 && out[23] == 0.0 && out[27] == 100.0
+    assert playback(p,[],[],[],tape,4,true,mut one) == 1
+    assert one[3] == out[19] && one[7] == out[23] && one[11] == out[27]
+    p[P_LAB_AUTO] = 0.0
+    p[P_LAB_TIME] = 1.0
+    assert playback(p,[],[],[],tape,0,false,mut out) == 3
+    assert out[3] == 100.0 && out[35] == 200.0 && out[43] == 200.0
+    p[P_LAB_MIX] = 0.5
+    assert playback(p,[],[],[],tape,0,false,mut out) == 3
+    assert out[3] == 50.0 && out[35] == 100.0
+    assert playback(p,[],[],[],tape.view_of()[0..27],0,false,mut out) == 0
+    p[P_LAB_MIX] = 0.0
+    assert playback(p,[],[],[],[],0,false,mut out) == 3
+    assert out[3] == 0.0 && out[35] == 0.0
+}

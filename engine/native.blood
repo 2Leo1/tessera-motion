@@ -18,6 +18,7 @@ pub struct Invalid {
 priv struct Plan {
     model: u64
     texture: u64
+    run: u64
     ranges: Vec<f32>
     enabled: bool
     camera: bool
@@ -45,6 +46,7 @@ priv struct Scene {
     cues: Vec<f64>
     models: Vec<Vec<f32>>
     textures: Vec<tessera.bitmap.Image>
+    runs: Vec<Run>
     plans: Vec<Plan>
 }
 
@@ -231,6 +233,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let size = project.layers.len()
     let models = load_models(project.assets)?
     let textures = bitmaps(project)?
+    let runs: Vec<Run> = [Run {}]
     let parents = parents_of(project.layers)
     let plans = Vec.with_capacity<Plan>(size)
     let count: u64 = 0
@@ -273,7 +276,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
             if uses_texture(layer,project.assets[j].id) { break j }
         } else { project.assets.len() }
         plans.push(Plan {
-            model, texture, ranges: move ranges,
+            model, texture, ranges: move ranges, run:simulation(layer,mut runs)?,
             enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, wrap_trails: layer.wrap_trails, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: compile_tracks(layer), mods: tessera.compile_modifiers(layer.mods),
@@ -305,7 +308,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         scene: Scene {
             background, fps: project.fps, duration: project.duration, bpm: project.bpm,
             analyzer: move project.analyzer, cues: move project.cues, plans: move plans, models: move models,
-            textures:move textures,
+            textures:move textures, runs:move runs,
         },
         image: move surface, resolved: move resolved,
         batch: Batch {
@@ -327,10 +330,10 @@ priv fn parent_frame(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool 
         if tessera.animate(time, parent.start, parent.end, scene.bpm, parent.base,
                            parent.tracks, b.signals, mut b.inherited) == 0 { return false }
         if first {
-            if tessera.pin_at(b.inherited, parent.path, parent.path2, parent.mods, pin, mut b.carrier) == 0 { return false }
+            if tessera.playback(b.inherited,parent.path,parent.path2,parent.mods,scene.runs[parent.run].samples,pin,true,mut b.carrier) == 0 { return false }
             first = false
         } else {
-            if tessera.pin_at(b.inherited, parent.path, parent.path2, parent.mods, pin, mut b.ancestor) == 0 { return false }
+            if tessera.playback(b.inherited,parent.path,parent.path2,parent.mods,scene.runs[parent.run].samples,pin,true,mut b.ancestor) == 0 { return false }
             if tessera.attach(b.ancestor, mut b.carrier) == 0 { return false }
         }
         pin = parent.pin
@@ -369,7 +372,7 @@ priv fn camera_at(scene: Scene, time: f64, mut b: Batch) -> bool {
 priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u32,
                     mut b: Batch, mut image: tessera.raster.Image) -> bool {
     if b.values[tessera.P_OPACITY] <= 0.0 || b.values[tessera.P_REVEAL] <= 0.0 { return true }
-    let used = 16 * tessera.instances(b.values, plan.path, plan.path2, plan.mods, mut b.instances).to_u64()
+    let used = 16 * tessera.playback(b.values,plan.path,plan.path2,plan.mods,scene.runs[plan.run].samples,0,false,mut b.instances).to_u64()
     if used == 0 { return false }
     if plan.parent < scene.plans.len() {
         if !parent_frame(scene, plan, time, mut b) { return false }

@@ -11,6 +11,8 @@ async function action(key,target) {
     ]);
     case 'find':return commandSearch();
     case 'ideas':return ideas();
+    case 'newLab':return newLab();
+    case 'labLoop':case 'labReverse':case 'labSeed':case 'labFit':return changeLab(key);
     case 'typeIdeas':return typeIdeas();
     case 'language':
       lang=lang==='en'?'ru':'en';pref('language',lang);translate();refresh();return;

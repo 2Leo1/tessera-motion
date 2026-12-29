@@ -55,7 +55,7 @@ def studio():
     runtime = bundle()
     write(OUT/'tessera.js',runtime)
     library = [json.loads(read(f)) for f in sorted((ROOT/'examples').glob('*.tessera'))]
-    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','dialogs','media','vectors','publish','gallery','ideas','find','boot']
+    ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','dialogs','media','vectors','publish','gallery','ideas','lab','find','boot']
     editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';']
     editor.extend(read(WEB/(module+'.js')) for module in ui)
     editor.append('})(globalThis.Tessera);')

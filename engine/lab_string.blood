@@ -1,0 +1,79 @@
+namespace tessera.lab
+
+// A plucked string decomposed into pinned sine modes. The first excitation
+// is a triangular displacement. Later taps add velocity, so the position
+// remains continuous through each attack. Y and Z vibrate independently.
+@derive(Copy)
+priv struct Strike {
+    time: f32
+    u: f32
+    dy: f32
+    dz: f32
+}
+
+@derive(Copy)
+priv struct Mode {
+    y: f32 = 0.0
+    z: f32 = 0.0
+}
+
+priv fn string(seed: u32, mut v: [Body], mut dst: [f32]) {
+    let n = v.len()
+    let modes = if n < 3 { 1u64 } else { std.num.min(12u64,n-2) }
+    let basis = Vec.filled<f32>(n*modes,0.0)
+    let coeff = Vec.filled<Mode>(modes,Mode {})
+    let strikes: Vec<Strike> = [
+        Strike { time:0.0, u:0.27+0.33*noise(0,seed,541), dy:-0.68, dz:0.19 },
+        Strike { time:0.76, u:0.65+0.16*noise(1,seed,541), dy:0.62, dz:0.33 },
+        Strike { time:1.55, u:0.19+0.13*noise(2,seed,541), dy:-0.58, dz:0.19 },
+        Strike { time:2.33, u:0.48+0.17*noise(3,seed,541), dy:0.67, dz:-0.37 },
+        Strike { time:3.18, u:0.25+0.2*noise(4,seed,541), dy:-0.69, dz:-0.13 },
+    ]
+    for i in 0..n {
+        // With only one or two samples the supports lie just outside the data.
+        let u = if n < 3 { (i+1).to_f32()/(n+1).to_f32() }
+                else { i.to_f32()/(n-1).to_f32() }
+        v[i].x = 1.86*(u-0.5)
+        if u == 0.0 || u == 1.0 { continue }
+        for k in 0..modes { basis[i*modes+k] = (std.f32.PI*(k+1).to_f32()*u).sin() }
+    }
+    let omega = 6.35+0.74*noise(0,seed,931)
+    for frame in 0..FRAMES {
+        let t = frame.to_f32()*DT
+        for k in 0..modes {
+            let mode = (k+1).to_f32()
+            let angle = std.f32.PI*mode
+            let y = 0.0f32
+            let z = 0.0f32
+            for hit in strikes {
+                let elapsed = t-hit.time
+                if elapsed < 0.0 { break }
+                let phase = omega*elapsed*mode
+                let cycle = if hit.time == 0.0 { phase.cos() } else { phase.sin() }
+                let decay = 1.0+elapsed*(0.59+0.012*mode*mode)
+                let mode_shape = (angle*hit.u).sin()
+                let weight = if hit.time == 0.0 {
+                    2.0*mode_shape/(angle*angle*hit.u*(1.0-hit.u))
+                } else {
+                    0.94*mode_shape/(mode*(1.0+0.038*mode*mode))
+                }
+                let wave = cycle*weight/(decay*decay)
+                y += hit.dy*wave
+                z += hit.dz*wave
+            }
+            coeff[k] = Mode { y,z }
+        }
+        for i in 0..n {
+            let y = 0.08*basis[i*modes]
+            let z = 0.0f32
+            for k in 0..modes {
+                let a = basis[i*modes+k]
+                y += a*coeff[k].y
+                z += a*coeff[k].z
+            }
+            v[i].y = y
+            v[i].z = z
+        }
+        save(frame,v,mut dst)
+    }
+}

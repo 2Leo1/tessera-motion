@@ -1,0 +1,59 @@
+namespace tessera.lab
+
+// A cold disk with three spiral arms. Each test particle follows the
+// softened central potential plus a smaller passing companion. The exterior
+// field is prescribed, so the number of tracers never changes either mass.
+priv const MU: f32 = 1.14
+priv const SOFT: f32 = 0.011
+
+@inline(always)
+priv fn pull(r2: f32) -> f32 { 1.0/(r2*r2.sqrt()) }
+
+priv fn companion(t: f32, phase: f32) -> Body {
+    Body { x: 0.48*(t-2.0), y: 0.25*(phase+1.4*t).sin(), z: 0.15*(phase+1.6*t).cos() }
+}
+
+priv fn gravity(seed: u32, mut v: [Body], mut dst: [f32]) {
+    let phase = std.f32.TAU*noise(0,seed,561)
+    let first = if v.len() >= 4 { 1u64 } else { 0u64 }
+    let count = v.len()-first
+    if first != 0 { v[0] = companion(0.0,phase) }
+    for i in 0..count {
+        let u = (i.to_f32()+0.5)/count.to_f32()
+        let radius = 0.19+0.62*u.sqrt()
+        let theta = phase+std.f32.TAU*(i%3).to_f32()/3.0+2.6*u+0.12*noise(i,seed,831)
+        let tilt = 0.61+0.29*(u*std.f32.TAU+phase).sin()+0.24*(noise(i,seed,817)-0.5)
+        let (s,c) = theta.sin_cos()
+        let (a,b) = tilt.sin_cos()
+        let speed = radius*(MU*pull(radius*radius+SOFT)).sqrt()*(0.91+0.10*noise(i,seed,513))
+        v[first+i] = Body { x:radius*c, y:radius*s*b, z:radius*s*a,
+                            vx:-speed*s, vy:speed*c*b, vz:speed*c*a }
+    }
+    save(0,v,mut dst)
+    let dt = DT*0.5
+    for frame in 1..FRAMES {
+        let start = (frame-1).to_f32()*DT
+        for sub in 0..2u32 {
+            let moon = companion(start+(sub.to_f32()+0.5)*dt,phase)
+            // Drift, kick, drift at the midpoint. Softening limits the force
+            // of close encounters without a branch or velocity clipping.
+            for i in first..v.len() {
+                let p = v[i]
+                let x = p.x+0.5*dt*p.vx
+                let y = p.y+0.5*dt*p.vy
+                let z = p.z+0.5*dt*p.vz
+                let dx = moon.x-x
+                let dy = moon.y-y
+                let dz = moon.z-z
+                let central = MU*pull(x*x+y*y+z*z+SOFT)
+                let tide = 0.073*pull(dx*dx+dy*dy+dz*dz+0.058)
+                let vx = p.vx+dt*(dx*tide-x*central)
+                let vy = p.vy+dt*(dy*tide-y*central)
+                let vz = p.vz+dt*(dz*tide-z*central)
+                v[i] = Body { x:x+0.5*dt*vx, y:y+0.5*dt*vy, z:z+0.5*dt*vz, vx,vy,vz }
+            }
+        }
+        if first != 0 { v[0] = companion(frame.to_f32()*DT,phase) }
+        save(frame,v,mut dst)
+    }
+}

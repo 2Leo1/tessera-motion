@@ -1,0 +1,102 @@
+namespace tessera.lab
+
+@derive(Copy)
+priv struct Force {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+}
+
+@derive(Copy)
+priv struct Lane {
+    delay: f32
+    side: f32
+    height: f32
+}
+
+// A figure-eight current splits around an obstacle and rejoins in the bend.
+// Sample both the desired position and its derivative for smooth steering.
+priv fn current(t: f32, lane: Lane) -> Body {
+    let omega = 2.13f32
+    let phase = t*omega+lane.delay
+    let (s,c) = phase.sin_cos()
+    let (wave,slope) = (2.0*phase+0.32).sin_cos()
+    let pass = lane.side*c*c*c
+    Body { x:0.61*s, y:0.31*wave+pass*c, z:0.42*c+lane.height,
+           vx:omega*0.61*c, vy:omega*(0.62*slope-4.0*pass*s), vz:-omega*0.42*s }
+}
+
+// A symmetric pair gives both swimmers the same alignment, attraction
+// and avoidance in opposite directions. All read the previous frame before
+// any position is integrated, independent of the order of the later update.
+@overflow(wrap)
+priv fn neighbors(v: [Body], inv_spacing2: f32, strength: f32, mut a: [Force]) {
+    for i in 0..v.len() {
+        let p = v[i]
+        for j in 0..i {
+            let dx = v[j].x-p.x
+            let dy = v[j].y-p.y
+            let dz = v[j].z-p.z
+            let r2 = dx*dx+dy*dy+dz*dz
+            if r2 >= 0.053 { continue }
+            let w = 1.0-r2*(1.0/0.053)
+            let align = strength*w*w
+            let overlap = (1.0-r2*inv_spacing2).max(0.0)
+            let pull = 3.2*align-110.0*overlap*overlap
+            let x = dx*pull+(v[j].vx-p.vx)*align
+            let y = dy*pull+(v[j].vy-p.vy)*align
+            let z = dz*pull+(v[j].vz-p.vz)*align
+            a[i].x += x
+            a[i].y += y
+            a[i].z += z
+            a[j].x -= x
+            a[j].y -= y
+            a[j].z -= z
+        }
+    }
+}
+
+priv fn school(seed: u32, mut v: [Body], mut dst: [f32]) {
+    let n = v.len()
+    let phase = std.f32.TAU*noise(0,seed,183)
+    let lanes = Vec.with_capacity<Lane>(n)
+    let a = Vec.filled<Force>(n,Force {})
+    let size = n.to_f32().sqrt()
+    let spacing = 0.082+0.122/(1.0+0.18*size)
+    let strength = 1.28/(1.0+0.35*size)
+    for i in 0..n {
+        let side = if i%2 == 0 { -1.0f32 } else { 1.0f32 }
+        let lane = Lane { delay:phase+1.86*(noise(i,seed,129)-0.5),
+                          side:side*(0.195+0.13*noise(i,seed,783)),
+                          height:0.32*(noise(i,seed,315)-0.5) }
+        lanes.push(lane)
+        let b = current(0.0,lane)
+        b.x += 0.29*(noise(i,seed,677)-0.5)
+        b.y += 0.29*(noise(i,seed,445)-0.5)
+        b.z += 0.24*(noise(i,seed,535)-0.5)
+        v[i] = b
+    }
+    save(0,v,mut dst)
+    for frame in 1..FRAMES {
+        let t = (frame-1).to_f32()*DT
+        for i in 0..n {
+            let b = v[i]
+            let target = current(t,lanes[i])
+            a[i] = Force {
+                x:32.0*(target.x-b.x)+8.0*(target.vx-b.vx),
+                y:32.0*(target.y-b.y)+8.0*(target.vy-b.vy),
+                z:32.0*(target.z-b.z)+8.0*(target.vz-b.vz),
+            }
+        }
+        neighbors(v,1.0/(spacing*spacing),strength,mut a)
+        for i in 0..n {
+            v[i].vx += a[i].x*DT
+            v[i].vy += a[i].y*DT
+            v[i].vz += a[i].z*DT
+            v[i].x += v[i].vx*DT
+            v[i].y += v[i].vy*DT
+            v[i].z += v[i].vz*DT
+        }
+        save(frame,v,mut dst)
+    }
+}

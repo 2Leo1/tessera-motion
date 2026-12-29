@@ -51,7 +51,7 @@ priv fn magnet(mut dst: [f32], k: u64, p: [f32]) {
     dst[k + 11] += w * reach * 0.28
 }
 
-priv fn batch(p: [f32], path: [f32], path2: [f32], mods: [f32], pin: u32, follow_one: bool, mut dst: [f32]) -> u32 {
+priv fn batch(p: [f32], path: [f32], path2: [f32], mods: [f32], cache: [f32], pin: u32, follow_one: bool, mut dst: [f32]) -> u32 {
     if p.len() < WIDTH || !valid_modifiers(mods) { return 0 }
     for k in 0..WIDTH {
         if !p[k].is_finite() { return 0 }
@@ -73,13 +73,18 @@ priv fn batch(p: [f32], path: [f32], path2: [f32], mods: [f32], pin: u32, follow
     let facing = group.compose(axes(p[P_TILT] * DEG, p[P_TURN] * DEG, p[P_ROLL] * DEG))
     let follow = p[P_TRACK] != 0.0 && path.len() >= 3
     let fixed_path = if follow && p[P_SPREAD] == 0.0 { layout.path_at(path, p[P_PATH_T]) } else { layout.Point { x: 0.0, y: 0.0, z: 0.0 } }
+    let strength = if p[P_SIMULATION] > 0.0 { p[P_LAB_MIX].clamp(0.0,1.0) } else { 0.0 }
+    let timecode = if p[P_LAB_AUTO] != 0.0 { p[P_PROGRESS] } else { p[P_LAB_TIME] }
+    let sim = if strength > 0.0 { window_of(cache,timecode) } else { SampleWindow {} }
+    if strength > 0.0 && sim.bodies == 0 { return 0 }
     let first = if follow_one { pin % count } else { 0u32 }
     for slot in 0..n {
         let i = first + slot
         let u = i.to_f32() * inv
         let cycle = time - p[P_SPREAD] * u
         let k = Index { i, count, seed, u, dice: layout.random(i, seed), cycle }
-        let a = anchor(p, k, path, path2)
+        let a = if strength == 1.0 { Pose { x: 0.0, y: 0.0, z: 0.0 } } else { anchor(p, k, path, path2) }
+        if strength > 0.0 { mix_simulation(mut a,cache,sim,k,strength) }
         gesture(mut a, k, kind, p[P_AMOUNT], p[P_TURNS])
         if !mods.is_empty() { modify(mut a, k, p, mods) }
         if follow {
@@ -126,12 +131,12 @@ priv fn batch(p: [f32], path: [f32], path2: [f32], mods: [f32], pin: u32, follow
 /// Write whole instances only. If a smaller destination is supplied, the first
 /// instances keep the same transforms as they would with full capacity.
 pub fn sample(p: [f32], path: [f32], mut dst: [f32]) -> u32 {
-    batch(p, path, [], [], 0, false, mut dst)
+    batch(p, path, [], [], [], 0, false, mut dst)
 }
 
 /// Evaluate just one carrier, preserving orientation even at zero scale.
 pub fn carrier(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
-    batch(p, path, [], [], pin, true, mut dst)
+    batch(p, path, [], [], [], pin, true, mut dst)
 }
 
 @export("tm_sample")
@@ -147,11 +152,11 @@ pub fn carrier_api(p: [f32], path: [f32], pin: u32, mut dst: [f32]) -> u32 {
 /// Two independent point clouds let each stable particle move from one drawing
 /// to another. Omit the second field to share the first with the destination.
 pub fn sample_paths(p: [f32], path: [f32], path2: [f32], mut dst: [f32]) -> u32 {
-    batch(p, path, path2, [], 0, false, mut dst)
+    batch(p, path, path2, [], [], 0, false, mut dst)
 }
 
 pub fn carrier_paths(p: [f32], path: [f32], path2: [f32], pin: u32, mut dst: [f32]) -> u32 {
-    batch(p, path, path2, [], pin, true, mut dst)
+    batch(p, path, path2, [], [], pin, true, mut dst)
 }
 
 @export("tm_fields")
@@ -166,10 +171,10 @@ pub fn carrier_paths_api(p: [f32], a: [f32], b: [f32], pin: u32, mut dst: [f32])
 
 /// Full stack variants keep previous callers source-compatible.
 pub fn instances(p: [f32], a: [f32], b: [f32], mods: [f32], mut dst: [f32]) -> u32 {
-    batch(p, a, b, mods, 0, false, mut dst)
+    batch(p, a, b, mods, [], 0, false, mut dst)
 }
 pub fn pin_at(p: [f32], a: [f32], b: [f32], mods: [f32], pin: u32, mut dst: [f32]) -> u32 {
-    batch(p, a, b, mods, pin, true, mut dst)
+    batch(p, a, b, mods, [], pin, true, mut dst)
 }
 
 @export("tm_instances")

@@ -1,0 +1,64 @@
+namespace tessera
+
+/// Two rows in a frame-major simulation cache, independent of render FPS.
+/// The final frame remains addressable, including during reverse scrubbing.
+@derive(Copy)
+priv struct SampleWindow {
+    bodies: u64 = 0
+    start: u64 = 0
+    end: u64 = 0
+    weight: f32 = 0.0
+}
+
+priv fn window_of(cache: [f32], time: f32) -> SampleWindow {
+    if cache.len() == 0 || cache.len()%(241*3) != 0 || cache.len() > 256*241*3 || !time.is_finite() {
+        return SampleWindow {}
+    }
+    let stride = cache.len()/241
+    let frame = time.clamp(0.0,1.0)*240.0
+    let lo = frame.to_u32_sat().to_u64()
+    let hi = std.num.min(240u64,lo+1)
+    SampleWindow { bodies:stride/3, start:lo*stride, end:hi*stride, weight:frame-lo.to_f32() }
+}
+
+@inline(always)
+priv fn sample_row(cache: [f32], offset: u64, next: u64, w: f32) -> f32 {
+    cache[offset]+(cache[next]-cache[offset])*w
+}
+
+@inline
+priv fn mix_simulation(mut pose: Pose, cache: [f32], s: SampleWindow, i: Index, strength: f32) {
+    // When visual copies outnumber bodies, interpolate in particle index
+    // space. This can turn a short chain of masses into a continuous stroke.
+    let index = if s.bodies == i.count.to_u64() { i.i.to_f32() }
+                else { i.u.clamp(0.0,1.0)*(s.bodies-1).to_f32() }
+    let a = std.num.min(index.to_u32_sat().to_u64(),s.bodies-1)
+    let b = std.num.min(a+1,s.bodies-1)
+    let f = index-a.to_f32()
+    let j = a*3
+    let x = sample_row(cache,s.start+j,s.end+j,s.weight)
+    let y = sample_row(cache,s.start+j+1,s.end+j+1,s.weight)
+    let z = sample_row(cache,s.start+j+2,s.end+j+2,s.weight)
+    if f > 0.0 {
+        let k = b*3
+        x += (sample_row(cache,s.start+k,s.end+k,s.weight)-x)*f
+        y += (sample_row(cache,s.start+k+1,s.end+k+1,s.weight)-y)*f
+        z += (sample_row(cache,s.start+k+2,s.end+k+2,s.weight)-z)*f
+    }
+    pose.x += (x-pose.x)*strength
+    pose.y += (y-pose.y)*strength
+    pose.z += (z-pose.z)*strength
+}
+
+/// Sample a prepared simulation cache. Use the same stream for the layer,
+/// every shutter exposure, its attached children and any tracking camera.
+pub fn playback(p: [f32], a: [f32], b: [f32], mods: [f32], cache: [f32],
+                pin: u32, follow_one: bool, mut dst: [f32]) -> u32 {
+    batch(p,a,b,mods,cache,pin,follow_one,mut dst)
+}
+
+@export("tm_playback")
+pub fn playback_api(p: [f32], a: [f32], b: [f32], mods: [f32], cache: [f32],
+                    pin: u32, follow: u32, mut dst: [f32]) -> u32 {
+    playback(p,a,b,mods,cache,pin,follow != 0,mut dst)
+}

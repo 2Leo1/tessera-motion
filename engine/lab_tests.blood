@@ -1,0 +1,159 @@
+namespace tessera.lab
+
+test "lab queries the exact float count without touching short buffers" {
+    let short = Vec.filled<f32>(17,42.0)
+    for style in 1..7u32 {
+        assert bake(style,1,1,mut short) == 723
+        assert bake(style,256,1,mut short) == 185088
+    }
+    assert bake(0,7,0,mut short) == 0 && bake(7,7,0,mut short) == 0
+    assert bake(1,0,0,mut short) == 0 && bake(1,257,0,mut short) == 0
+    for f in short { assert f == 42.0 }
+}
+
+priv fn clip(style: u32, count: u32, seed: u32) -> Vec<f32> {
+    let dst = Vec.filled<f32>(723*count.to_u64(),std.f32.NAN)
+    assert bake(style,count,seed,mut dst) == count*723
+    for v in dst { assert v.is_finite() && v.abs() <= 1.00001 }
+    dst
+}
+
+priv fn distance(v: [f32], a: u64, b: u64) -> f32 {
+    let x = v[a]-v[b]
+    let y = v[a+1]-v[b+1]
+    let z = v[a+2]-v[b+2]
+    (x*x+y*y+z*z).sqrt()
+}
+
+priv fn path_length(v: [f32], n: u64, i: u64, first: u64) -> f32 {
+    let sum = 0.0f32
+    for frame in first..240u64 {
+        let j = (frame*n+i)*3
+        sum += distance(v,j,j+3*n)
+    }
+    sum
+}
+
+test "all six solvers move one body and preserve trailing storage" {
+    let dst = Vec.filled<f32>(725,63.0)
+    for style in 1..7u32 {
+        assert bake(style,1,std.u32.MAX,mut dst) == 723
+        assert dst[723] == 63.0 && dst[724] == 63.0
+        assert path_length(dst,1,0,180) > 0.1
+        for i in 0..723u64 { assert dst[i].is_finite() && dst[i].abs() <= 1.00001 }
+    }
+}
+
+test "same seed repeats after an unrelated bake" {
+    let first = clip(1,3,111)
+    let other = clip(1,3,112)
+    let again = clip(1,3,111)
+    assert first == again
+    assert first != other
+}
+
+test "visible diameters and walls agree across both ball scenes" {
+    assert diameter(1,0) == 0.0 && diameter(2,257) == 0.0
+    assert diameter(0,8) == 0.0 && diameter(3,8) == 0.0
+    assert diameter(1,16) > diameter(1,256)
+    assert diameter(2,16) > diameter(2,256)
+    for style in 1..3u32 {
+        let d = diameter(style,7)
+        let v = clip(style,7,43)
+        for t in 0..241u64 {
+            for i in 0..7u64 {
+                let k = 3*(t*7+i)
+                assert v[k+2] == 0.0
+                assert v[k].abs().max(v[k+1].abs()) <= 1.00001-0.5*d
+                for j in 0..i { assert distance(v,k,3*(t*7+j)) >= 0.99*d }
+            }
+        }
+        if style == 1 {
+            assert v[1] < -0.5 && v[21*18+1] > v[1]
+            assert path_length(v,7,1,180) > 0.1
+        } else {
+            // The rack is still while the cue covers the gap.
+            assert v[21] > v[0]
+            for i in 1..7u64 {
+                assert distance(v,i*3,21+i*3) == 0.0
+                assert path_length(v,7,i,0) > 0.1
+            }
+        }
+    }
+}
+
+test "head-on contacts exchange normal momentum and coincident centers separate" {
+    let v: Vec<Body> = [
+        Body { x:-0.05, vx:1.0, vy:0.25 },
+        Body { x: 0.05, vx:0.0, vy:0.25 },
+    ]
+    assert collide(0,1,0.2,1.0,mut v) > 0.0
+    assert v[0].vx == 0.0 && v[1].vx == 1.0
+    assert v[0].vy == 0.25 && v[1].vy == 0.25
+    v[0].x = 0.0
+    v[1].x = 0.0
+    assert collide(0,1,0.2,1.0,mut v) > 0.0
+    assert (v[0].x-v[1].x).abs() >= 0.2
+}
+
+test "cloth keeps both pins and the grid topology on an incomplete row" {
+    let v = clip(3,8,43)
+    let w = 3u64
+    for t in 0..241u64 {
+        let start = 24*t
+        assert distance(v,0,start) == 0.0
+        assert distance(v,(w-1)*3,start+(w-1)*3) == 0.0
+        for i in 0..8u64 {
+            let at = start+i*3
+            if i%w != 0 {
+                let rest = distance(v,i*3,i*3-3)
+                assert (distance(v,at,at-3)/rest-1.0).abs() < 0.08
+            }
+            if i >= w {
+                let rest = distance(v,i*3,i*3-3*w)
+                assert (distance(v,at,at-3*w)/rest-1.0).abs() < 0.08
+            }
+        }
+    }
+    assert path_length(v,8,7,180) > 0.3
+}
+
+test "string ends stay fixed and the final impulse is still visible" {
+    let v = clip(4,7,43)
+    let excursion = 0.0f32
+    for t in 0..241u64 {
+        assert distance(v,0,21*t) == 0.0
+        assert distance(v,18,21*t+18) == 0.0
+        excursion = excursion.max(v[21*t+11].abs())
+    }
+    assert excursion > 0.1
+    assert path_length(v,7,3,180) > 0.5
+}
+
+test "swimmers change formation and travel in a coordinated current" {
+    let v = clip(5,9,43)
+    let left = 1.0f32
+    let right = -1.0f32
+    let near = 2.0f32
+    let far = 0.0f32
+    for t in 0..241u64 {
+        let x = 0.0f32
+        for i in 0..9u64 { x += v[t*27+i*3]/9.0 }
+        left = left.min(x)
+        right = right.max(x)
+        let d = distance(v,t*27,t*27+3)
+        near = near.min(d)
+        far = far.max(d)
+    }
+    assert right-left > 0.75
+    assert far-near > 0.12
+}
+
+test "the companion crosses the disk while lighter bodies orbit" {
+    let v = clip(6,4,43)
+    assert v[0] < -0.8 && v[240*12] > 0.8
+    for i in 1..4u64 {
+        assert path_length(v,4,i,0) > 3.0
+        assert path_length(v,4,i,180) > 0.3
+    }
+}

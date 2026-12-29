@@ -43,7 +43,7 @@ function newItem(type) {
   }
 }
 function layerMenu(target) {
-  const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newParticles','spark'],['newLines','line'],
+  const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newParticles','spark'],['newLab','orbit'],['newLines','line'],
     ['newShader','shader'],['newFilter','layers'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
 }

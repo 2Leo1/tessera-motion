@@ -169,7 +169,7 @@ body.focus main{grid-template-columns:1fr}body.focus #inspector,body.focus #time
 body.focus #workspace{grid-template-rows:var(--top) minmax(0,1fr)}
 @media(max-width:1170px) {
   :root{--rail:264px;--track-label:163px;--track-gap:13px}
-  .control{grid-template-columns:68px minmax(0,1fr) 19px;gap:5px}
+  .control{grid-template-columns:76px minmax(0,1fr) 19px;gap:5px}
   #transport .divider,#fps{display:none}
   #top .rightActions{gap:4px}
   .value{width:50px}

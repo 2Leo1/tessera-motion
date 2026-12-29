@@ -62,6 +62,9 @@ Object.assign(dictionary,{
   sculpt:'Draw with particles|Контур из частиц',stampA:'From text|Из текста',stampB:'To text|В текст',stampImage:'Image to particles|Фото из частиц',
   clearPath:'Clear path|Убрать путь', font:'Font|Шрифт',contents:'Text|Текст',shader:'Shader|Шейдер',
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',
+  newLab:'Simulations…|Симуляции…',physics:'Physics|Физика',simulation:'Model|Модель',
+  lab_auto:'Time|Время',labFit:'Fit balls to contacts|Подогнать диаметр',labSeed:'New variation|Новый вариант',
+  labLoop:'Play back and forth|Туда и обратно',labReverse:'Play in reverse|В обратную сторону',
   newCamera:'Camera|Камера',shot:'Camera|Камера',screen:'Overlay|Поверх',
   viewPath:'Camera moves|Движение камеры',orbitShot:'Orbit 360°|Облёт на 360°',pushShot:'Push in|Наезд',panShot:'Tracking shot|Проезд',stillShot:'Reset camera|Сброс камеры',
   decal:'Texture|Текстура',decalImage:'Add surface image…|Наложить текстуру…',
@@ -86,6 +89,7 @@ Object.assign(dictionary,{
   layers:'Layers|Слои',parentOff:'Independent|Независимо', more:'Layer actions|Действия со слоем'
 });
 const optionRU={
+  simulations:'Нет|Шарики|Бильярд|Ткань на ветру|Струна|Косяк рыб|Гравитация',
   entrances:'Нет|Печать|Подъём|Створки|Орбита|Сборка|Волна|Молния|Пролёт|Рулетка',
   units:'Буквы|Слова|Строки',
   shapes:'Прямоугольник|Диск|Кольцо|Треугольник|Шестиугольник|Звезда|Сердце|Ромб|Куб|Сфера|Цилиндр|Конус|Тор|Октаэдр|Икосаэдр|Узел|Лента Мёбиуса|Рельеф|Текст|Изображение|Шейдер|Модель OBJ|Камера|Объёмный текст',
@@ -97,7 +101,7 @@ const optionRU={
   blends:'Обычное|Сложение|Умножение|Экран',modes:'Вручную|Цикл|Волна|Каскад|Случайно',
   palettes:'Градиент|Чередование|Полосы|Пульс|Случайная|Спектр|Сплошной'
 };
-const optionEN={glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
+const optionEN={cloth:'Wind cloth',school:'Fish school',string:'Plucked string',glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
   heartbeats:'Heartbeat',normal:'Normal',inOut:'Ease in & out',in:'Ease in',out:'Ease out',expo:'Exponential',step4:'4 steps',
   step8:'8 steps',snap:'Snap',quint:'Smoother',pointerX:'Pointer X',pointerY:'Pointer Y',low:'Bass',mid:'Mids',high:'Treble',
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};

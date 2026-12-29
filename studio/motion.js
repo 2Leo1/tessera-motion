@@ -5,6 +5,9 @@
   const {P,WIDTH} = T;
   const align = bytes => Math.ceil(bytes/16)*16;
   const inst = 16, limit = 65536;
+  const emptyRun = Object.freeze({key:'',ptr:0,len:0,bytes:0});
+  const runKey = l => l.simulation==='none' ? '' :
+    T.catalog.simulations.indexOf(l.simulation)+'/'+Math.min(256,l.count)+'/'+l.seed;
   let module;
   function getModule() {
     if (!module) {
@@ -23,11 +26,44 @@
       this.ptr = 0;
       this.pointer = new Float32Array(3);
       this.meshCache = new Map();
+      this.runs = new Map();
       this.set(scene);
     }
+    // Persistent runs stay outside the per-frame arena. Sharing a run between
+    // solid, outline and follower layers never duplicates its positions.
+    prepareRuns(layers) {
+      const next=new Map(),e=this.e;
+      let total=0;
+      for(const l of layers){
+        const key=runKey(l);
+        if(!key||next.has(key))continue;
+        const len=Math.min(l.count,256)*241*3;
+        total+=len*4;
+        if(total>128*1024*1024)throw new RangeError('Animation caches exceed 128 MiB');
+        next.set(key,this.runs.get(key)||{key,ptr:0,len,bytes:align(len*4)});
+      }
+      try {
+        for(const entry of next.values()){
+          if(entry.ptr)continue;
+          entry.ptr=e.blood_alloc(entry.bytes,16)>>>0;
+          if(!entry.ptr)throw new RangeError('Blood simulation allocation failed');
+          const [id,count,seed]=entry.key.split('/').map(Number);
+          if(e.tm_bake(id,count,seed,entry.ptr,entry.len)!==entry.len)
+            throw new RangeError('Simulation failed');
+        }
+      } catch(error) {
+        for(const entry of next.values())
+          if(entry.ptr&&!this.runs.has(entry.key))e.blood_free(entry.ptr,entry.bytes);
+        if(this.ptr&&this.f32.buffer!==e.memory.buffer)this.refresh();
+        throw error;
+      }
+      for(const entry of this.runs.values())if(!next.has(entry.key))e.blood_free(entry.ptr,entry.bytes);
+      this.runs=next;
+    }
     set(scene, extra = this.extra) {
-      this.scene = scene;
       T.graph(scene.layers);
+      this.prepareRuns(scene.layers);
+      this.scene = scene;
       this.byId = new Map();
       let offset = 0;
       function chunk(bytes) {
@@ -50,7 +86,7 @@
       const records = [];
       for (const layer of scene.layers) {
         const tracks = T.tracks(layer), mods = T.stack(layer.mods);
-        const row = {layer, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
+        const row = {layer, run:this.runs.get(runKey(layer))||emptyRun, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
           path:chunk(4*layer.path.length), points:layer.path.length,
           path2:chunk(4*layer.path2.length), points2:layer.path2.length, mods:chunk(16*12*4), modLen:mods.length, parent:null};
         this.byId.set(layer.id,row);
@@ -106,6 +142,8 @@
       if(this.types?.ptr)this.e.blood_free(this.types.ptr,this.types.bytes);
       this.types=null;
       this.release();
+      for(const run of this.runs.values())this.e.blood_free(run.ptr,run.bytes);
+      this.runs.clear();
       this.meshCache.clear();
       this.byId.clear();
       this.scene = this.f32 = this.f64 = this.signals = this.values = this.e = null;
@@ -114,6 +152,7 @@
     patch(layer) {
       const row = this.byId.get(layer.id);
       if (!row || (layer.shape==='camera')!==this.cameras.includes(row) || row.layer !== layer || layer.count > this.capacity ||
+          row.run.key !== runKey(layer) ||
           row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
           layer.path2.length !== row.points2 ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {
@@ -155,6 +194,11 @@
       this.input(t);
       return row && this.channels(row,t,this.valuesAt,authored) ? this.values : null;
     }
+    poses(row,params,dst,pin=-1) {
+      const b=this.ptr,one=pin>=0;
+      return this.e.tm_playback(params,WIDTH,b+row.path,row.points,b+row.path2,row.points2,b+row.mods,row.modLen,
+        row.run.ptr,row.run.len,one?pin:0,+one,dst,one?inst:this.capacity*inst);
+    }
     parentFrame(row,time) {
       const e=this.e,b=this.ptr;
       if (row.parent) {
@@ -164,7 +208,7 @@
           const parent = child.parent;
           if (!this.channels(parent,time,this.parentAt)) return null;
           const out = child === row ? a : alt;
-          if (!e.tm_pin_at(b+this.parentAt,WIDTH,b+parent.path,parent.points,b+parent.path2,parent.points2,b+parent.mods,parent.modLen,child.layer.pin,out,inst)) return null;
+          if (!this.poses(parent,b+this.parentAt,out,child.layer.pin)) return null;
           if (out === alt) e.tm_attach(alt,inst,a,inst);
           child = parent;
         }
@@ -178,7 +222,7 @@
         if (!row.layer.enabled) continue;
         this.input(time);
         if (!this.channels(row,time,this.valuesAt) || !this.parentFrame(row,time)) continue;
-        if (!e.tm_pin_at(b+this.valuesAt,WIDTH,b+row.path,row.points,b+row.path2,row.points2,b+row.mods,row.modLen,0,b+this.poseAt,inst)) continue;
+        if (!this.poses(row,b+this.valuesAt,b+this.poseAt,0)) continue;
         if (row.parent) e.tm_attach(b+this.carrierAt,inst,b+this.poseAt,inst);
         if (e.tm_lens(b+this.poseAt,inst,this.values[P.scale],b+this.viewAt,inst)) {
           this.camera=row.layer.id;
@@ -205,7 +249,7 @@
     emit(row,time,withLinks) {
       const e = this.e, b = this.ptr, v = b+this.valuesAt, dst = b+this.dstAt;
       if (this.values[P.count] > this.capacity) throw new RangeError('Recompile after changing count');
-      const count = e.tm_instances(v,WIDTH,b+row.path,row.points,b+row.path2,row.points2,b+row.mods,row.modLen,dst,this.capacity*inst);
+      const count = this.poses(row,v,dst);
       if (!count) return null;
       if (row.parent) {
         if (!this.parentFrame(row,time)) return null;

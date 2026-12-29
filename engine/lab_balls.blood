@@ -1,0 +1,183 @@
+namespace tessera.lab
+
+// The first ball is the cue. A partial rear row occupies centered slots
+// on the same triangular lattice, keeping the break in contact for any N.
+priv fn rack_rows(n: u64) -> u64 {
+    let rows = 1u64
+    while rows*(rows+1)/2 < n-1 { rows += 1 }
+    rows
+}
+
+priv fn rack(d: f32, seed: u32, mut v: [Body]) {
+    let rows = rack_rows(v.len())
+    let pitch = d*1.003
+    let apex = 0.76 - (rows-1).to_f32()*pitch*0.8660254
+    let start = -0.97+0.5*d
+    let slope = 0.36*(noise(0,seed,797)-0.5)
+    let off = d*0.43*(noise(0,seed,357)-0.5)
+    let speed = if v.len() == 1 { 1.9f32 } else { 3.35+0.44*v.len().to_f32().sqrt() }
+    v[0] = Body { x:start, y:off-slope*(apex-start), vx:speed, vy:slope*speed }
+    let i = 1u64
+    for row in 0..rows {
+        let n = std.num.min(row+1,v.len()-i)
+        let first = (row+1-n)/2
+        for slot in first..first+n {
+            let jitter = 0.002*(noise(i,seed,195)-0.5)
+            v[i] = Body { x:apex+pitch*(row.to_f32()*0.8660254+jitter),
+                          y:pitch*(slot.to_f32()-0.5*row.to_f32()) }
+            i += 1
+        }
+    }
+}
+
+priv fn pour(d: f32, seed: u32, mut v: [Body]) {
+    let columns = std.num.min(v.len(),(v.len().to_f32()*1.7).sqrt().ceil().to_u64())
+    let pitch = 1.76/columns.to_f32()
+    let phase = noise(0,seed,125)*std.f32.TAU
+    for i in 0..v.len() {
+        let arc = ((i%columns).to_f32()/columns.to_f32()*5.4+phase).sin()
+        let variation = noise(i,seed,221)-0.5
+        let x = -0.88+(0.5+(i%columns).to_f32())*pitch+variation*(pitch-d)*0.82
+        let y = -0.86+0.1*arc+d*(0.5+(i/columns).to_f32()*1.17+noise(i,seed,434)*0.14)
+        v[i] = Body { x,y, vx: (noise(i,seed,783)-0.5)*1.1+0.46*arc, vy: noise(i,seed,522)*0.48 }
+    }
+}
+
+// Two traveling compression waves run along the floor in opposite directions.
+// A ball rebounds in the moving surface's frame. The polynomial displacement
+// and its velocity both vanish where the wave meets the stationary floor.
+@inline(always)
+priv fn floor_at(x: f32, edge: f32, t: f32) -> (f32,f32) {
+    let phase = if t < 2.5 { t-1.42-0.31*(x+1.0) } else { t-2.94-0.33*(1.0-x) }
+    let u = phase*2.7
+    if u <= 0.0 || u >= 1.0 { return (edge,0.0) }
+    let f = u*(1.0-u)
+    let height = 0.18*16.0
+    (edge-height*f*f, -height*5.4*f*(1.0-2.0*u))
+}
+
+@inline(always)
+priv fn walls(mut b: Body, marbles: bool, edge: f32, t: f32) {
+    let bounce = if marbles { 0.87f32 } else { 0.98f32 }
+    if b.x < -edge {
+        b.x = -edge
+        if b.vx < 0.0 { b.vx *= -bounce }
+    } else if b.x > edge {
+        b.x = edge
+        if b.vx > 0.0 { b.vx *= -bounce }
+    }
+    if b.y < -edge {
+        b.y = -edge
+        if b.vy < 0.0 { b.vy *= -bounce }
+    } else if b.y >= edge-0.18 {
+        let (floor,velocity) = if marbles { floor_at(b.x,edge,t) } else { (edge,0.0f32) }
+        if b.y > floor {
+            b.y = floor
+            let slope = if t < 2.5 { -0.31*velocity } else { 0.33*velocity }
+            let approach = b.vy-velocity-b.vx*slope
+            if approach > 0.0 {
+                let impulse = (1.0+bounce)*approach/(1.0+slope*slope)
+                b.vx += slope*impulse
+                b.vy -= impulse
+            }
+        }
+    }
+}
+
+// Equal masses exchange velocity along the contact normal. Project overlap
+// out separately so a deep starting contact never manufactures extra energy.
+@inline(always)
+@overflow(wrap)
+priv fn collide(i: u64, j: u64, d: f32, restitution: f32, mut v: [Body]) -> f32 {
+    let dx = v[i].x-v[j].x
+    let dy = v[i].y-v[j].y
+    let r2 = dx*dx+dy*dy
+    if r2 >= d*d { return 0.0 }
+    let distance = r2.sqrt()
+    let x = if distance > 0.000001 { dx/distance } else { 1.0f32 }
+    let y = if distance > 0.000001 { dy/distance } else { 0.0f32 }
+    let half = 0.69*(d-distance)
+    v[i].x += x*half
+    v[i].y += y*half
+    v[j].x -= x*half
+    v[j].y -= y*half
+    let normal = (v[i].vx-v[j].vx)*x+(v[i].vy-v[j].vy)*y
+    if normal < 0.0 {
+        let kick = normal*0.5*(1.0+restitution)
+        v[i].vx -= x*kick
+        v[i].vy -= y*kick
+        v[j].vx += x*kick
+        v[j].vy += y*kick
+    }
+    d-distance
+}
+
+// Padded linked cells need no per-cell capacity or pair allocation. Insert
+// after testing so each pair is visited at most once in a pass.
+@overflow(wrap)
+priv fn contacts(d: f32, side: u64, inv: f32, restitution: f32,
+                 mut v: [Body], mut head: [u64], mut next: [u64]) -> f32 {
+    let peak = 0.0f32
+    for h in mut head { h = 0 }
+    for i in 0..v.len() {
+        let x = ((1.0+v[i].x)*inv).to_u32_sat().to_u64()
+        let y = ((1.0+v[i].y)*inv).to_u32_sat().to_u64()
+        let cell = (y+1)*side+x+1
+        for row in 0..3u64 {
+            let first = (row+y)*side+x
+            for pos in first..first+3 {
+                let j = head[pos]
+                while j != 0 {
+                    peak = peak.max(collide(i,j-1,d,restitution,mut v))
+                    j = next[j-1]
+                }
+            }
+        }
+        next[i] = head[cell]
+        head[cell] = i+1
+    }
+    peak
+}
+
+priv fn balls(style: u32, d: f32, seed: u32, mut v: [Body], mut dst: [f32]) {
+    let marbles = style == 1
+    if marbles { pour(d,seed,mut v) } else { rack(d,seed,mut v) }
+    let inv = 1.0/(1.12*d)
+    let side = (2.0*inv).ceil().to_u64()+2
+    let head = Vec.filled<u64>(side*side,0)
+    let next = Vec.filled<u64>(v.len(),0)
+    let edge = 1.0-0.5*d
+    let restitution = if marbles { 0.968f32 } else { 0.99f32 }
+    let phase = noise(0,seed,473)*std.f32.TAU
+    save(0,v,mut dst)
+    for frame in 1..FRAMES {
+        let t0 = (frame-1).to_f32()*DT
+        let speed2 = 0.0f32
+        for b in v { speed2 = speed2.max(b.vx*b.vx+b.vy*b.vy) }
+        let steps = ((speed2.sqrt()*DT)/(0.42*d)).ceil().clamp(2.0,12.0).to_u32()
+        let dt = DT/steps.to_f32()
+        let drag = 1.0-dt*(if marbles { 0.06f32 } else { 0.105f32 })
+        let gx = if marbles { 1.65*(t0*3.1+phase).sin() } else { 0.0f32 }
+        let gy = if marbles { 4.3f32 } else { 0.0f32 }
+        for sub in 0..steps {
+            let t = t0+(sub+1).to_f32()*dt
+            for b in mut v {
+                b.vx = b.vx*drag+gx*dt
+                b.vy = b.vy*drag+gy*dt
+                b.x += dt*b.vx
+                b.y += dt*b.vy
+                walls(mut b,marbles,edge,t)
+            }
+            // Resolve dense pockets until the largest overlap is below a
+            // fraction of the diameter. Intermediate substeps can stop early.
+            let passes = if sub+1 == steps { 16u32 } else { 2u32 }
+            for _ in 0..passes {
+                let peak = contacts(d,side,inv,restitution,mut v,mut head,mut next)
+                if peak == 0.0 { break }
+                for b in mut v { walls(mut b,marbles,edge,t) }
+                if peak <= d*0.003 { break }
+            }
+        }
+        save(frame,v,mut dst)
+    }
+}

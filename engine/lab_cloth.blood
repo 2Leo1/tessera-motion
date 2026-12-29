@@ -1,0 +1,157 @@
+namespace tessera.lab
+
+// Distance constraints for the warp, weft and two bias directions. Endpoint
+// weights encode pinning and stiffness so relaxation needs no branch on pins.
+@derive(Copy)
+priv struct Seam {
+    a: u64
+    b: u64
+    length: f32
+    wa: f32
+    wb: f32
+}
+
+@inline(always)
+priv fn pinned(i: u64, width: u64) -> bool { i == 0 || i == width-1 }
+
+priv fn seam(mut seams: Vec<Seam>, width: u64, a: u64, b: u64, length: f32, stiffness: f32) {
+    let x = if pinned(a,width) { 0.0f32 } else { 1.0f32 }
+    let y = if pinned(b,width) { 0.0f32 } else { 1.0f32 }
+    if x+y == 0.0 { return }
+    let unit = stiffness/(x+y)
+    seams.push(Seam { a,b,length,wa:x*unit,wb:y*unit })
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn relax(s: Seam, mut v: [Body]) {
+    let dx = v[s.b].x-v[s.a].x
+    let dy = v[s.b].y-v[s.a].y
+    let dz = v[s.b].z-v[s.a].z
+    let length2 = dx*dx+dy*dy+dz*dz
+    if length2 < 0.000000001 { return }
+    let ratio = 1.0-s.length/length2.sqrt()
+    let a = s.wa*ratio
+    let b = s.wb*ratio
+    v[s.a].x += dx*a
+    v[s.a].y += dy*a
+    v[s.a].z += dz*a
+    v[s.b].x -= dx*b
+    v[s.b].y -= dy*b
+    v[s.b].z -= dz*b
+}
+
+// Verlet integration. The second triple in Body holds the previous position.
+// Local gusts travel across the surface and sweep the free hem through depth.
+priv fn gust(t: f32, h: f32, phase: f32, width: u64, mut v: [Body]) {
+    let damping = 1.0-h*1.68
+    let side = 1.27*(2.5*t+phase).sin()
+    let front = 3.2*t+phase
+    for i in 0..v.len() {
+        if pinned(i,width) { continue }
+        let b = v[i]
+        let (wave,ripple) = (front-1.97*b.x-0.8*b.y).sin_cos()
+        let gust_z = 4.65*wave+1.6*(2.2*front+2.7*b.x-1.9*b.y).cos()
+        v[i] = Body {
+            x:b.x+(b.x-b.vx)*damping+h*h*(side+0.9*ripple),
+            y:b.y+(b.y-b.vy)*damping+h*h*(3.45+0.64*wave),
+            z:b.z+(b.z-b.vz)*damping+h*h*(gust_z-1.1*b.z),
+            vx:b.x, vy:b.y, vz:b.z,
+        }
+    }
+}
+
+// Begin with an unstressed accordion fold. Each sloping seam projects
+// the same horizontal distance, and an odd strip has a level center seam.
+priv fn folds(width: u64, rest: f32) -> Vec<Body> {
+    let edge = Vec.filled<Body>(width,Body {})
+    let intervals = width-1
+    let flat = intervals%2
+    let even = intervals-flat
+    let span = if even == 0 { rest } else { 1.33f32 }
+    let dx = if even == 0 { rest } else { (span-flat.to_f32()*rest)/even.to_f32() }
+    let dz = (rest*rest-dx*dx).max(0.0).sqrt()
+    let x = -0.5*span
+    let z = 0.0f32
+    let k = 0u64
+    for col in 0..width {
+        edge[col] = Body { x,z }
+        if col == intervals { break }
+        if flat != 0 && col == intervals/2 {
+            x += rest
+        } else {
+            x += dx
+            if (k*4/even == 0) || (k*4/even == 3) { z += dz }
+            else { z -= dz }
+            k += 1
+        }
+    }
+    edge
+}
+
+priv fn save_sheet(frame: u64, n: u64, v: [Body], mut dst: [f32]) {
+    if n >= 3 { save(frame,v,mut dst) }
+    else if n == 1 { save(frame,v[7..8],mut dst) }
+    else {
+        for j in 0..2u64 {
+            let at = frame*6+j*3
+            let p = v[6+2*j]
+            dst[at] = p.x
+            dst[at+1] = p.y
+            dst[at+2] = p.z
+        }
+    }
+}
+
+priv fn sheet(seed: u32, visible: u64, mut v: [Body], mut dst: [f32]) {
+    let n = v.len()
+    let w = n.to_f32().sqrt().ceil().to_u64()
+    let rest = 1.44/(w-1).to_f32()
+    let edge = folds(w,rest)
+    let seams = Vec.with_capacity<Seam>(n*4)
+    for i in 0..n {
+        let c = i%w
+        let x = edge[c].x
+        let y = -0.75+(i/w).to_f32()*rest
+        let z = edge[c].z
+        v[i] = Body { x,y,z, vx:x,vy:y,vz:z }
+        if c > 0 { seam(mut seams,w,i-1,i,rest,1.0) }
+        if i >= w {
+            seam(mut seams,w,i-w,i,rest,1.0)
+            if c > 0 {
+                seam(mut seams,w,i-1-w,i,1.41421356*rest,0.27)
+                seam(mut seams,w,i-w,i-1,1.41421356*rest,0.27)
+            }
+        }
+    }
+    let phase = noise(0,seed,157)*std.f32.TAU
+    save_sheet(0,visible,v,mut dst)
+    // More spans along the load path need smaller steps to limit stretch.
+    let steps = std.num.max(2u32,((w+3)/4).to_u32())
+    let h = DT/steps.to_f32()
+    for frame in 1..FRAMES {
+        for sub in 0..steps {
+            let time = (frame-1).to_f32()*DT+sub.to_f32()*h
+            gust(time,h,phase,w,mut v)
+            // Alternating direction avoids a persistent lean toward one pin.
+            for s in seams { relax(s,mut v) }
+            let k = seams.len()
+            while k != 0 {
+                k -= 1
+                relax(seams[k],mut v)
+            }
+            for s in seams { relax(s,mut v) }
+        }
+        save_sheet(frame,visible,v,mut dst)
+    }
+}
+
+priv fn cloth(seed: u32, mut v: [Body], mut dst: [f32]) {
+    if v.len() < 3 {
+        let small = Vec.filled<Body>(9,Body {})
+        sheet(seed,v.len(),mut small,mut dst)
+    } else {
+        let n = v.len()
+        sheet(seed,n,mut v,mut dst)
+    }
+}

@@ -184,7 +184,9 @@ function inspect() {
     group('stack',stackList(l)),group('bindingTitle',bindingList(l)),group('timing',timingRows(l)),group('fx',fxControls(),true)
   ]:[
     group('geometry',geometry), type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
-    group('layout',matrix),group('motion',moving),group('stack',stackList(l)),
+    l.simulation!=='none'?group('physics',labPanel(l)):'',
+    group('layout',matrix),group('motion',moving),
+    l.simulation==='none'?group('physics',labPanel(l)):'',group('stack',stackList(l)),
     group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
     group('colorTitle',colorRow('end_color')+field('palette')+field('material')+mapControls(l)+field('blend')+
       sliders('hue','shift','shine','glow')+command('accent','palette')),
@@ -265,7 +267,13 @@ function setField(name,number) {
   const value=T.adjust(name,number);
   const active=keyAt(l,name);
   const keyed=!!active || l.keys.some(k=>k.field===name);
-  if (!keyed && !autoKey) {l[name]=value;return false;}
+  if (!keyed && !autoKey) {
+    // When contacts are already aligned, preserve them across a density edit.
+    const fit=(name==='radius'||name==='count') && ballFit(l);
+    l[name]=value;
+    if(fit)l.size=labSize(l);
+    return false;
+  }
   if (!keyed && cursorTime()>l.start) l.keys.push({field:name,time:l.start,value:l[name],ease:'smooth'});
   if (active) active.value=value;
   else l.keys.push({field:name,time:cursorTime(),value,ease:'smooth'});
@@ -349,6 +357,16 @@ function applyChoice(k,value) {
     if (k==='layout' && value!=='single' && l.count===1 && !l.keys.some(q=>q.field==='count')) {
       l.count=48;l.size=Math.min(32,l.size);
     }
+    if(k==='simulation') {
+      expanded.add('physics');
+      if(value!=='none' && l.count===1 && !l.keys.some(q=>q.field==='count') && !l.bindings.some(q=>q.field==='count')){
+        const preset=labPreset(value);
+        l.count=preset.count;
+        l.radius=preset.radius;
+        l.size=Math.min(l.size,preset.size);
+        if(preset.links&&l.links==='none'){l.links=preset.links;l.stroke=preset.stroke;}
+      }
+    }
     if (k==='parent')l.pin=0;
     l[k]=value;
   });
@@ -407,6 +425,12 @@ panel.addEventListener('change',e=>{
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
       if (k==='track'||k==='screen'||k==='wrap_trails')l[k]=a.checked;
+      if (k==='lab_auto'){
+        if(!a.checked && !l.keys.some(q=>q.field==='lab_time') && !l.bindings.some(q=>q.field==='lab_time')){
+          l.lab_time=clamp((previewTime()-l.start)/((l.end||scene.duration)-l.start),0,1);
+        }
+        l.lab_auto=a.checked;
+      }
       if (k==='seed')l.seed=clamp(Math.round(v),0,4294967295);
       if (k==='pin') l.pin=clamp(Math.round(v)-1,0,65535);
       if (k==='start')l.start=clamp(v,0,Math.max(0,Math.min(scene.duration,l.end||scene.duration)-1/scene.fps));

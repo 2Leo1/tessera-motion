@@ -1,0 +1,83 @@
+namespace tessera.lab
+
+// Independent clips, no mutable state retained after baking. All solvers use
+// normalized distances and seconds. Positive Y is down and Z faces the viewer.
+priv const FRAMES: u64 = 241
+priv const DT: f32 = 0.016666666666666666
+
+@derive(Copy)
+priv struct Body {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+}
+
+@inline(always)
+priv fn noise(index: u64, seed: u32, stream: u32) -> f32 {
+    tessera.layout.random(index.to_u32(),seed ^ stream)
+}
+
+@overflow(wrap)
+priv fn save(frame: u64, bodies: [Body], mut dst: [f32]) {
+    let k = frame*bodies.len()*3
+    for b in bodies {
+        dst[k] = b.x
+        dst[k+1] = b.y
+        dst[k+2] = b.z
+        k += 3
+    }
+}
+
+// One scale for the entire take preserves trajectories, rigid pins and speed
+// ratios. No moving camera, per-frame fitting or clipping of a stray body.
+priv fn fit(mut dst: [f32]) {
+    let peak = 1.0f32
+    for value in dst { peak = peak.max(value.abs()) }
+    if peak > 1.0 {
+        let scale = 1.0/peak
+        for value in mut dst { value *= scale }
+    }
+}
+
+/// Visible diameter in normalized layout units for marbles or billiards.
+/// Multiply by the layer radius to obtain an unstretched disc's pixel size.
+/// Returns zero for all other simulations and invalid body counts.
+pub fn diameter(style: u32, count: u32) -> f32 {
+    if count == 0 || count > 256 { return 0.0 }
+    if style == 1 { return (0.96/count.to_f32().sqrt()).min(0.24) }
+    if style == 2 { return (1.24/rack_rows(count.to_u64()).to_f32()).min(0.22) }
+    0.0
+}
+
+@export("tm_diameter")
+pub fn diameter_api(style: u32, count: u32) -> f32 { diameter(style,count) }
+
+/// Bake four seconds at 60 Hz, including both endpoints. Styles 1 through 6
+/// are marbles, billiards, cloth, string, school and gravity. Count is 1–256.
+/// Return the required float count (241 × count × 3), or 0 on invalid input.
+/// A short destination queries size without writes or solver allocation.
+/// Values are ordered by frame, body and x/y/z and can be sampled in any order.
+pub fn bake(style: u32, count: u32, seed: u32, mut dst: [f32]) -> u32 {
+    if style == 0 || style > 6 || count == 0 || count > 256 { return 0 }
+    let n = count.to_u64()
+    let needed = FRAMES*n*3
+    if dst.len() < needed { return needed.to_u32() }
+    let bodies = Vec.filled<Body>(n,Body {})
+    match style {
+        1 | 2 => balls(style,diameter(style,count),seed,mut bodies,mut dst),
+        3 => cloth(seed,mut bodies,mut dst),
+        4 => string(seed,mut bodies,mut dst),
+        5 => school(seed,mut bodies,mut dst),
+        _ => gravity(seed,mut bodies,mut dst)
+    }
+    if style >= 3 { fit(mut dst[0..needed]) }
+    needed.to_u32()
+}
+
+@export("tm_bake")
+pub fn bake_api(style: u32, count: u32, seed: u32, mut dst: [f32]) -> u32 {
+    bake(style,count,seed,mut dst)
+}

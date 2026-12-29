@@ -1,0 +1,31 @@
+namespace tessera.native
+
+// The same physical run can be rendered as multiple layers with distinct
+// materials, wiring and echoes. A transform edit only changes its view.
+priv struct Run {
+    style: u32 = 0
+    count: u32 = 0
+    seed: u32 = 0
+    samples: Vec<f32> = []
+}
+
+priv fn simulation(layer: tessera.Layer, mut runs: Vec<Run>) -> u64 fails { Invalid } {
+    if layer.simulation == "none" { return 0 }
+    let style = tessera.simulations_id(layer.simulation).to_u32()
+    let count = std.num.min(layer.count.to_u32(),256)
+    let seed = layer.seed
+    let used = 0u64
+    for i in 0..runs.len() {
+        let run = runs[i]
+        if run.style == style && run.count == count && run.seed == seed { return i }
+        used += run.samples.len()
+    }
+    let needed = 241*3*count.to_u64()
+    if used+needed > 33554432 { fail Invalid { message:"Animation caches exceed 128 MiB" } }
+    let samples = Vec.filled<f32>(needed,0.0)
+    if tessera.lab.bake(style,count,seed,mut samples).to_u64() != needed {
+        fail Invalid { message:"Simulation failed for ${layer.name}" }
+    }
+    runs.push(Run { style,count,seed,samples:move samples })
+    runs.len()-1
+}

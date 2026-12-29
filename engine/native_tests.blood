@@ -162,3 +162,22 @@ test "one compiled title can fly apart and regroup on exact seeks without alloca
     for x in pixels(r) { back += x.to_u64() }
     assert back == middle
 }
+test "matching physics layers reuse one run and attachment sampling agrees across seeks" {
+    let source = tessera.Project {
+        width:320,height:180,duration:4.0,
+        layers:[
+            tessera.Layer { id:"chain", simulation:"cloth", count:36.0, size:5.0, radius:74.0, links:"grid" },
+            tessera.Layer { id:"over", simulation:"cloth", count:36.0, size:3.0, radius:74.0 },
+            tessera.Layer { parent:"chain", pin:24, size:11.0 }
+        ]
+    }
+    let r = init(move source,Options {})?
+    assert r.scene.runs.len() == 2
+    seek(mut r,2.77)
+    let a = r.batch.instances[3]
+    let b = r.batch.instances[7]
+    seek(mut r,0.09)
+    assert a != r.batch.instances[3] || b != r.batch.instances[7]
+    seek(mut r,2.77)
+    assert a == r.batch.instances[3] && b == r.batch.instances[7]
+}
