@@ -1,0 +1,182 @@
+namespace tessera.routes
+
+priv fn energy(a: [f32], b: [f32]) -> f64 {
+    let v = 0.0f64
+    for i in 0..a.len() {
+        let d = a[i].to_f64()-b[i].to_f64()
+        v += d*d
+    }
+    v
+}
+
+// Track complete triples, including the multiplicity of repeated points.
+priv fn permutation(src: [f32], dst: [f32]) -> bool {
+    if src.len() != dst.len() { return false }
+    let used = Vec.filled<bool>(src.len()/3,false)
+    for i in 0..used.len() {
+        let k = 3*i
+        let hit = false
+        for j in 0..used.len() {
+            if used[j] { continue }
+            let t = 3*j
+            if src[k] == dst[t] && src[k+1] == dst[t+1] && src[k+2] == dst[t+2] {
+                used[j] = true
+                hit = true
+                break
+            }
+        }
+        if !hit { return false }
+    }
+    true
+}
+
+// Removing the common offset between the clouds avoids subtracting two
+// energies near 10^14 when individual swaps save only a few thousandths.
+priv fn gain(a: [f32], b: [f32], c: [f32]) -> f64 {
+    let v = 0.0f64
+    for i in 0..a.len() {
+        let d = a[i].to_f64()-a[i%3].to_f64()
+        v += d*(c[i].to_f64()-b[i].to_f64())
+    }
+    v
+}
+
+priv fn check_clouds(a: [f32], b: [f32]) {
+    let n = (a.len()/3).to_u32()
+    let quick = Vec.filled<f32>(a.len(),0.0)
+    let fine = Vec.filled<f32>(a.len(),0.0)
+    assert pair(0,a,b,mut quick) == n
+    assert pair(1,a,b,mut fine) == n
+    assert permutation(b,quick)
+    assert permutation(b,fine)
+    assert gain(a,b,quick) >= 0.0
+    assert gain(a,quick,fine) >= 0.0
+    assert pair(1,a,b,mut quick) == n
+    assert quick == fine
+}
+
+test "invalid modes, empty or unequal clouds and bad triples leave output alone" {
+    let p: Vec<f32> = [0.0,1.0,2.0]
+    let dst = Vec.filled<f32>(6,42.0)
+    assert pair(2,p,p,mut dst) == 0
+    assert pair(0,[],[],mut dst) == 0
+    assert pair(1,[1.0,2.0],[3.0,4.0],mut dst) == 0
+    assert pair(0,p,[1.0,2.0,3.0,4.0,5.0,6.0],mut dst) == 0
+    assert pair(0,p,[1.0,2.0,std.f32.NAN],mut dst) == 0
+    assert pair(1,[1.0,std.f32.INFINITY,2.0],p,mut dst) == 0
+    assert pair(0,[1000001.0,0.0,0.0],p,mut dst) == 0
+    assert pair(1,p,[0.0,-1000001.0,0.0],mut dst) == 0
+    for x in dst { assert x == 42.0 }
+}
+
+test "size queries count points and reject oversize inputs" {
+    let dst = Vec.filled<f32>(3,83.0)
+    let src = Vec.filled<f32>(65537*3,0.0)
+    let used = 65536*3u64
+    assert pair(0,src[0..used],src[0..used],mut dst) == 65536
+    assert pair(1,src,src,mut dst) == 0
+    assert pair(1,src[0..6],src[0..6],mut dst) == 2
+    for v in dst { assert v == 83.0 }
+}
+
+test "a single particle reaches the exact target and leaves the tail intact" {
+    let a: Vec<f32> = [-1000000.0,0.0,1.0]
+    let b: Vec<f32> = [1000000.0,0.0,-1.0]
+    let dst = Vec.filled<f32>(5,77.0)
+    for mode in 0..2u32 {
+        assert pair(mode,a,b,mut dst) == 1
+        for i in 0..3u64 { assert dst[i] == b[i] }
+        assert dst[3] == 77.0 && dst[4] == 77.0
+    }
+}
+
+test "crossed lines uncross in original source order" {
+    let a: Vec<f32> = [0.0,0.0,0.0, 1.0,0.0,0.0]
+    let b: Vec<f32> = [1.0,0.0,0.0, 0.0,0.0,0.0]
+    let dst = Vec.filled<f32>(a.len(),0.0)
+    for mode in 0..2u32 {
+        assert pair(mode,a,b,mut dst) == 2
+        assert dst == a
+        assert b[0] == 1.0 && b[3] == 0.0
+    }
+}
+
+test "three-way reassignment beats single swaps in quality mode" {
+    let a: Vec<f32> = [3.0,2.0,0.0, 2.0,4.0,0.0, 0.0,5.0,0.0]
+    let b: Vec<f32> = [3.0,4.0,0.0, 5.0,4.0,0.0, 1.0,1.0,0.0]
+    let dst = Vec.filled<f32>(a.len(),0.0)
+    assert pair(1,a,b,mut dst) == 3
+    assert permutation(b,dst)
+    assert energy(a,dst) == 24.0
+}
+
+test "shuffled identical 3D geometry with ties stays stationary" {
+    let a = Vec.with_capacity<f32>(771)
+    let b = Vec.with_capacity<f32>(771)
+    for i in 0..257u64 {
+        let j = (89*i)%257
+        a.push((i%5).to_f32())
+        a.push((i%7).to_f32())
+        a.push((i%3).to_f32())
+        b.push((j%5).to_f32())
+        b.push((j%7).to_f32())
+        b.push((j%3).to_f32())
+    }
+    let dst = Vec.filled<f32>(a.len(),0.0)
+    for mode in 0..2u32 {
+        assert pair(mode,a,b,mut dst) == 257
+        assert dst == a
+    }
+}
+
+test "degenerate clouds, duplicates and orthogonal axes retain multiplicity" {
+    let a = Vec.filled<f32>(237,0.0)
+    let b = Vec.filled<f32>(237,0.0)
+    for i in 0..79u64 { a[3*i] = (i%9).to_f32() }
+    check_clouds(a,b)
+    for i in 0..79u64 { b[3*i+2] = (i%11).to_f32() }
+    check_clouds(a,b)
+    check_clouds(b,a)
+}
+
+test "shared dimensions route a flat glyph into a volume at different scales" {
+    let a = Vec.filled<f32>(411,0.0)
+    let b = Vec.filled<f32>(411,0.0)
+    for i in 0..137u64 {
+        a[i*3] = 900000.0+(i%13).to_f32()
+        a[i*3+1] = 30000.0+(i%17).to_f32()
+        b[i*3] = ((i*5)%11).to_f32()*0.001
+        b[i*3+1] = ((i*19)%23).to_f32()*0.001
+        b[i*3+2] = ((i*3)%29).to_f32()*100.0
+    }
+    check_clouds(a,b)
+    check_clouds(b,a)
+}
+
+test "tiny and regular clouds share a solution even below f32 product range" {
+    let a = Vec.filled<f32>(291,0.0)
+    let b = Vec.filled<f32>(291,0.0)
+    for i in 0..291u64 {
+        a[i] = ((i*5)%11).to_f32()
+        b[i] = ((i*19)%23).to_f32()
+    }
+    let reference = Vec.filled<f32>(291,0.0)
+    let reduced = Vec.filled<f32>(291,0.0)
+    assert pair(1,a,b,mut reference) == 97
+    let scale = 1.0f32/(65536.0*65536.0*65536.0*65536.0*65536.0)
+    for x in mut a { x *= scale }
+    for x in mut b { x *= scale }
+    assert pair(1,a,b,mut reduced) == 97
+    for i in 0..291u64 { assert reduced[i] == reference[i]*scale }
+}
+
+test "adversarial organ-pipe order partitions at the requested rank" {
+    let v = Vec.with_capacity<Point>(513)
+    for i in 0..513u64 {
+        let x = std.num.min(i,512-i).to_f32()
+        v.push(Point { x,y:0.0,z:0.0,id:i.to_u32() })
+    }
+    cut(mut v,0,513,233,0)
+    for i in 0..233u64 { assert v[i].x <= 116.0 }
+    for i in 233..513u64 { assert v[i].x >= 116.0 }
+}

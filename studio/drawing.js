@@ -27,6 +27,37 @@
       return coords(buf,ptr+bytes,n);
     });
   }
+  // Match once when authoring. Playback and exported projects contain only
+  // ordinary XYZ anchors, so a client can scrub them in either direction.
+  function pair(motion,source,target,quality='fine') {
+    const n=source.length;
+    if(!n || n!==target.length || n%3 || n>65536*3)throw new RangeError('Equal-sized XYZ clouds required');
+    if(!['fast','fine'].includes(quality))throw new RangeError('Unknown matching quality');
+    return work(motion,n*12,(ptr,buf)=>{
+      const second=ptr+n*4,out=ptr+n*8;
+      new Float32Array(buf,ptr,n).set(source);
+      new Float32Array(buf,second,n).set(target);
+      const written=motion.e.tm_pair(+(quality==='fine'),ptr,n,second,n,out,n);
+      if(written!==n/3)throw new RangeError('Invalid point cloud');
+      return Array.from(new Float32Array(motion.e.memory.buffer,out,n));
+    });
+  }
+  function cloud(motion,layout,count,{turns=3,seed=1,path=[]}={}) {
+    const proto=T.layer({layout,count,turns,seed,path,radius:1});
+    if(layout==='path'&&!path.length)throw new RangeError('Missing path');
+    return work(motion,(T.WIDTH+path.length+16*count)*4,(ptr,buf)=>{
+      const p=ptr+T.WIDTH*4,out=p+path.length*4;
+      T.pack(proto,new Float32Array(buf,ptr,T.WIDTH));
+      new Float32Array(buf,p,path.length).set(path);
+      const n=motion.e.tm_instances(ptr,T.WIDTH,p,path.length,0,0,0,0,out,16*count);
+      if(n!==count)throw new RangeError('Invalid layout');
+      const inst=new Float32Array(motion.e.memory.buffer,out,n*16),xyz=new Array(n*3);
+      for(let i=0;i<n;++i){
+        xyz[i*3]=inst[i*16+3];xyz[i*3+1]=inst[i*16+7];xyz[i*3+2]=inst[i*16+11];
+      }
+      return xyz;
+    });
+  }
   function path(motion,xyz,count=384) {
     if (!Number.isInteger(count) || count<2 || count>65536 || xyz.length>3*65536 || xyz.length%3) {
       throw new RangeError('Path size');
@@ -78,5 +109,5 @@
       return new Float64Array(motion.e.memory.buffer,ptr+bytes,n*3).slice();
     });
   }
-  Object.assign(T,{ink,path,pick,take,work});
+  Object.assign(T,{ink,path,pick,take,work,pair,cloud});
 })(globalThis.Tessera);

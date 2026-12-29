@@ -2,7 +2,7 @@
 // The adjacent input supports the whole range, including negative time rates.
 const manualMorph=new Set();
 const ranges={x:[-960,960],y:[-540,540],z:[-1200,1200],size:[0,520],scale:[0,3],sx:[.01,5],sy:[.01,5],sz:[.01,5],
-  radius:[0,960],count:[1,480],turns:[.1,12],speed:[-4,4],amount:[-2,2],spin:[-4,4],twist:[-8,8],
+  arc_y:[-.6,.6],arc_z:[-.8,.8],radius:[0,960],count:[1,480],turns:[.1,12],speed:[-4,4],amount:[-2,2],spin:[-4,4],twist:[-8,8],
   phase:[0,1],shift:[-3,3],hue:[-180,180],stroke:[0,18],echoes:[0,12],shutter:[0,1.5],skip:[1,48],
   focus_x:[-960,960],focus_y:[-540,540],reach:[1,1200],magnet:[-1,1],p1:[0,1],p2:[0,1],p3:[0,1],p4:[0,1]};
 for(const k of ['rx','ry','rz','tilt','turn','roll'])ranges[k]=[-180,180];
@@ -172,7 +172,8 @@ function inspect() {
   if (shader) expanded.add('shader');
   const geometry=field('shape','shape',glyph(l))+slider('size')+slider('count')+colorRow('color');
   const matrix=field('layout','arrange','grid')+slider('radius')+field('target')+
-    ((l.morph!=='manual'||l.mix||manualMorph.has(l.id)||l.keys.some(k=>k.field==='mix')) ? field('morph')+ (l.morph==='manual'?slider('mix'):'') : '')+
+    ((l.morph!=='manual'||l.mix||manualMorph.has(l.id)||l.keys.some(k=>k.field==='mix')) ? field('morph')+
+      (l.morph==='manual'?slider('mix'):'')+field('sweep')+sliders('stagger','arc_y','arc_z') : '')+
     (l.layout==='path'||l.target==='path'?command('sculpt','path'):'');
   const moving=field('motion','motionName','wave')+sliders('speed','amount','echoes');
   const fixed=row('screen','<label class="screen-check"><input type="checkbox" data-meta="screen" '+(l.screen?'checked':'')+'>'+

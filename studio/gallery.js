@@ -1,6 +1,26 @@
 function gallery(){
-  cardsDialog(tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw)})),{
-    activate:(_,i)=>replaceScene(LIBRARY[i],{play:true})
+  const kind={
+    'Solar silk':L('Particles','Частицы'),'China blue':'3D','Undercurrent':tr('newShader'),
+    'Synapse':tr('links'),'Cathode':L('Type','Текст'),'Shift register':'2D','Pollen press':'2D',
+    'Signal mono':L('3D type','3D-текст'),'Deep listening':L('Interactive','Курсор')
+  };
+  const hints={
+    'China blue':L('Porcelain · Try 12 copies in Geometry.','Porcelain · Измени число копий на 12.'),
+    'Cathode':L('Replace SIGNAL with your own word.','Замени SIGNAL своим словом.'),
+    'Signal mono':L('Headline · Edit the 3D title in Text.','Headline · Замени заголовок в разделе «Текст».'),
+    'Shift register':L('Headline · Replace SHIFT in Text.','Headline · Замени SHIFT в разделе «Текст».'),
+    'Deep listening':L('Move over the eclipse. Hold Shift and press to send a signal.',
+      'Веди курсор по небу. Зажми Shift и нажми на холст для сигнала.'),
+    'Solar silk':L('Ribbon · Try a different pattern.','Ribbon · Попробуй другую раскладку частиц.'),
+    'Pollen press':L('Butterfly · Drag a diamond to retime the flight.','Butterfly · Сдвинь ромб на дорожке, чтобы изменить время полёта.')
+  };
+  const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
+  cardsDialog(tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+    activate:async (_,i)=>{
+      const project=LIBRARY[i];
+      await replaceScene(project,{play:true});
+      if(hints[project.name])status(hints[project.name],4500);
+    }
   });
 }
 const autumn=['#ff7041','#ffe9b0','#8ee9f2','#fe799a','#e1b4ff','#9baafe','#faead7','#e8ff7e'];
@@ -74,13 +94,13 @@ function quickGuide() {
   const sections=lang==='ru'?[
     ['Начни со сцены','Открой «Сцены», выбери пример и нажми пробел. Меняй число копий, раскладку и движение. Все изменения можно отменить.'],
     ['Создай движение','Выбери слой и поставь ромб рядом с параметром. Перемести оранжевый указатель и измени значение. Нажми ромб на шкале для настройки кривой.'],
-    ['Попробуй рисунок','Перо рисует траекторию. Если выбран одиночный объект, он пойдёт по линии. Для сложной группы появится новая комета. В меню «Слой» есть «Контур из частиц» для перехода между словами.'],
+    ['Попробуй рисунок','Перо рисует траекторию. Если выбран одиночный объект, он пойдёт по линии. Для сложной группы появится новая комета. В меню «Слой» есть «Морфинг частиц…» для перехода между словами.'],
     ['Привяжи ритм','Кнопка с волной открывает локальное аудио и субтитры. Кликни правой кнопкой по параметру, чтобы связать его с басом, курсором или метками.'],
     ['Сохрани результат','Проект .tessera можно редактировать. Для готового видео открой «Экспорт». Выбери HTML, если движение должно реагировать на курсор.']
   ]:[
     ['Start from a scene','Open Scenes, choose a study and press Space. Try changing the copies, pattern and motion. Each edit can be undone.'],
     ['Animate a parameter','Click a diamond beside a value. Move the orange playhead and change the value. Click a diamond on the timeline to edit its easing.'],
-    ['Draw motion','Use the pen to draw a path for a single shape. On a group it creates a new comet. Choose Layer → Draw with particles to turn one word into another.'],
+    ['Draw motion','Use the pen to draw a path for a single shape. On a group it creates a new comet. Choose Layer → Particle morph… to turn one word into another.'],
     ['Sync a beat','The waveform button opens local audio and captions. Right-click a parameter to link it to bass, pointer movement or markers.'],
     ['Save your work','Save downloads an editable .tessera project. Export renders media. HTML keeps the interaction live.']
   ];

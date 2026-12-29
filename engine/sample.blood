@@ -10,6 +10,25 @@ priv fn morph_weight(kind: u32, manual: f32, k: Index) -> f32 {
     ease(13, (peak - bias * 0.48) / 0.52)
 }
 
+// Stagger uses the original anchors. Time reversal traces exactly the same
+// paths. A vanishing delay continuously tends to the authored easing curve.
+priv fn sequence_weight(w: f32, src: layout.Point, k: Index, p: [f32]) -> f32 {
+    let delay = p[P_STAGGER].clamp(-0.95,0.95)
+    if delay == 0.0 { return w }
+    let order = match p[P_SWEEP].to_u32_sat() {
+        1 => src.x*0.5+0.5,
+        2 => src.y*0.5+0.5,
+        3 => src.z*0.5+0.5,
+        4 => (src.x*src.x+src.y*src.y+src.z*src.z).sqrt(),
+        5 => k.dice,
+        _ => k.u
+    }
+    let f = order.clamp(0.0,1.0)
+    let offset = if delay < 0.0 { 1.0-f } else { f }
+    let t = ((w-delay.abs()*offset)/(1.0-delay.abs())).clamp(0.0,1.0)
+    t + (t*t*(3.0-2.0*t)-t)*(delay.abs()*4.0).min(1.0)
+}
+
 priv fn anchor(p: [f32], k: Index, path: [f32], path2: [f32]) -> Pose {
     let a = p[P_LAYOUT].to_u32_sat()
     let b = p[P_TARGET].to_u32_sat()
@@ -27,9 +46,11 @@ priv fn anchor(p: [f32], k: Index, path: [f32], path2: [f32]) -> Pose {
         } else {
             layout.at(b, k.i, k.count, p[P_TURNS], k.seed, path)
         }
-        q.x += (dst.x - q.x) * w
-        q.y += (dst.y - q.y) * w
-        q.z += (dst.z - q.z) * w
+        let t = sequence_weight(w,src,k,p)
+        let h = 4.0*t*(1.0-t)
+        q.x += (dst.x - q.x) * t
+        q.y += (dst.y - q.y) * t - h*p[P_ARC_Y]
+        q.z += (dst.z - q.z) * t + h*p[P_ARC_Z]
     }
     let jitter = p[P_SCATTER]
     if jitter != 0.0 {

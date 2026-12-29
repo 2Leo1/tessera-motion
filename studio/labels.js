@@ -59,7 +59,7 @@ Object.assign(dictionary,{
   pose:'Each copy|Каждая копия',trailTitle:'Trails & field|Следы и поле',bindingTitle:'Signals|Сигналы',bind:'Link a signal|Привязать сигнал',
   source:'Source|Источник',field:'Property|Свойство',gain:'Amount|Сила',rate:'Cycles|Циклы',edit:'Edit|Изменить',
   parent:'Follow|Следовать',pin:'Particle|Частица',path:'Guide path|Траектория',track:'Follow path|По пути',draw:'Draw path|Нарисовать',stamp:'Turn into particles|Собрать из частиц',
-  sculpt:'Draw with particles|Контур из частиц',stampA:'From text|Из текста',stampB:'To text|В текст',stampImage:'Image to particles|Фото из частиц',
+  sweep:'Order|Порядок',sculpt:'Particle morph…|Морфинг частиц…',stampA:'From text|Из текста',stampB:'To text|В текст',stampImage:'Image to particles|Фото из частиц',
   clearPath:'Clear path|Убрать путь', font:'Font|Шрифт',contents:'Text|Текст',shader:'Shader|Шейдер',
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',
   newLab:'Simulations…|Симуляции…',physics:'Physics|Физика',simulation:'Model|Модель',
@@ -89,6 +89,7 @@ Object.assign(dictionary,{
   layers:'Layers|Слои',parentOff:'Independent|Независимо', more:'Layer actions|Действия со слоем'
 });
 const optionRU={
+  sweeps:'По номерам|По горизонтали|По вертикали|В глубину|От центра|Вразброс',
   simulations:'Нет|Шарики|Бильярд|Ткань на ветру|Струна|Косяк рыб|Гравитация',
   entrances:'Нет|Печать|Подъём|Створки|Орбита|Сборка|Волна|Молния|Пролёт|Рулетка',
   units:'Буквы|Слова|Строки',
@@ -101,7 +102,7 @@ const optionRU={
   blends:'Обычное|Сложение|Умножение|Экран',modes:'Вручную|Цикл|Волна|Каскад|Случайно',
   palettes:'Градиент|Чередование|Полосы|Пульс|Случайная|Спектр|Сплошной'
 };
-const optionEN={cloth:'Wind cloth',school:'Fish school',string:'Plucked string',glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
+const optionEN={inDepth:'Front to back',outward:'From center',sequence:'By index',cloth:'Wind cloth',school:'Fish school',string:'Plucked string',glyph:'Characters',orbitIn:'Orbit',scatterIn:'Assemble',waveIn:'Wave',flyIn:'Fly through',rollIn:'Roll',hinge:'Hinges',letters:'3D lettering',bezier:'Cubic Bézier',rect:'Rectangle',mobius:'Möbius',lissajous:'Lissajous',dna:'DNA',hopf:'Hopf rings',mesh:'OBJ mesh',
   heartbeats:'Heartbeat',normal:'Normal',inOut:'Ease in & out',in:'Ease in',out:'Ease out',expo:'Exponential',step4:'4 steps',
   step8:'8 steps',snap:'Snap',quint:'Smoother',pointerX:'Pointer X',pointerY:'Pointer Y',low:'Bass',mid:'Mids',high:'Treble',
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};

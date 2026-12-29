@@ -1,0 +1,156 @@
+namespace tessera.routes
+
+@derive(Copy)
+priv struct Key {
+    code: u32 = 0
+    id: u32 = 0
+}
+
+@inline(always)
+priv fn spread(q: u32) -> u32 {
+    let v = q & 1023
+    v = (v | (v << 16)) & 0x030000ff
+    v = (v | (v << 8)) & 0x0300f00f
+    v = (v | (v << 4)) & 0x030c30c3
+    (v | (v << 2)) & 0x09249249
+}
+
+@overflow(wrap)
+priv fn radix(src: [Key], mut dst: [Key], shift: u32, mut bins: [u64]) {
+    for x in mut bins { x = 0 }
+    for s in src { bins[((s.code>>shift)&1023).to_u64()] += 1 }
+    let offset = 0u64
+    for x in mut bins {
+        let value = x
+        x = offset
+        offset += value
+    }
+    for s in src {
+        let c = ((s.code>>shift)&1023).to_u64()
+        dst[bins[c]] = s
+        bins[c] += 1
+    }
+}
+
+// Scale each axis by reciprocal factors on the two clouds. This aligns
+// unlike aspect ratios without changing the route-exchange dot product.
+@derive(Copy)
+priv struct Scale {
+    a: f64 = 0.0
+    b: f64 = 0.0
+}
+
+priv fn matching(width: f32, height: f32, factor: f64) -> Scale {
+    if width == 0.0 || height == 0.0 { return Scale {} }
+    let ratio = (width.to_f64()/height.to_f64()).sqrt()
+    Scale { a:factor/ratio, b:factor*ratio }
+}
+
+@inline(always)
+priv fn quant(a: f32, b: f32, ma: f32, mb: f32, k: Scale, offset: u32) -> u32 {
+    let v = (a.to_f64()-ma.to_f64())*k.a+(b.to_f64()-mb.to_f64())*k.b
+    spread((v.to_u32_sat()+offset)&1023)
+}
+
+// When two paths approach one another their midpoints are often neighbors.
+// Move the Morton grid between sweeps to expose conflicts across cell seams.
+priv fn refine(a: [Point], mut b: [Point]) {
+    let n = a.len()
+    let s = bounds(a,0,n)
+    let t = bounds(b,0,n)
+    let xspan = s.w.to_f64()*t.w.to_f64()
+    let yspan = s.h.to_f64()*t.h.to_f64()
+    let zspan = s.d.to_f64()*t.d.to_f64()
+    let size = xspan.max(yspan).max(zspan)
+    if size == 0.0 { return }
+    let factor = 511.0/size.sqrt()
+    let sx = matching(s.w,t.w,factor)
+    let sy = matching(s.h,t.h,factor)
+    let sz = matching(s.d,t.d,factor)
+    let tmp = Vec.filled<Key>(n,Key {})
+    let order = Vec.filled<Key>(n,Key {})
+    let bins = Vec.filled<u64>(1024,0)
+    let span = if n <= 8192 { 24u64 } else { 16u64 }
+    for pass in 0..5u32 {
+        for i in 0..n {
+            let p = a[i]
+            let q = b[i]
+            let x = quant(p.x,q.x,s.x,t.x,sx,pass*293)
+            let y = quant(p.y,q.y,s.y,t.y,sy,pass*137)
+            let z = quant(p.z,q.z,s.z,t.z,sz,pass*673)
+            tmp[i] = Key {code:x|(y<<1)|(z<<2),id:i.to_u32()}
+        }
+        radix(tmp,mut order,0,mut bins)
+        radix(order,mut tmp,10,mut bins)
+        radix(tmp,mut order,20,mut bins)
+        let edits = untie(a,mut b,order,span)
+        if edits == 0 && pass > 0 { break }
+    }
+}
+
+// Small logos and hand-drawn accents can afford the exact assignment.
+// Store dual potentials and the alternating path only. Never allocate a
+// matrix, even for this bounded (at most 64-point) dense solver.
+@derive(Copy)
+priv struct Label {
+    u: f64 = 0.0
+    v: f64 = 0.0
+    slack: f64 = 0.0
+    row: u64 = 0
+    via: u64 = 0
+    visited: bool = false
+}
+
+priv fn assign(a: [Point], mut b: [Point]) {
+    let n = a.len()
+    let h = Vec.filled<Label>(n+1,Label {})
+    for row in 1..n+1 {
+        h[0].row = row
+        for cell in mut h {
+            cell.visited = false
+            cell.slack = std.f64.INFINITY
+        }
+        let j = 0u64
+        loop {
+            h[j].visited = true
+            let i = h[j].row
+            let best = 0u64
+            let step = std.f64.INFINITY
+            for k in 1..n+1 {
+                if h[k].visited { continue }
+                // The row and column terms of squared distance are
+                // constant under permutation. Minimize minus the dot
+                // product, with translations removed for precision.
+                let cost = -change(a[i-1],a[0],b[k-1],b[0])
+                let slack = cost-h[i].u-h[k].v
+                if slack < h[k].slack {
+                    h[k].slack = slack
+                    h[k].via = j
+                }
+                if h[k].slack < step {
+                    step = h[k].slack
+                    best = k
+                }
+            }
+            for k in 0..n+1 {
+                if h[k].visited {
+                    let r = h[k].row
+                    h[r].u += step
+                    h[k].v -= step
+                } else {
+                    h[k].slack -= step
+                }
+            }
+            j = best
+            if h[j].row == 0 { break }
+        }
+        while j > 0 {
+            let from = h[j].via
+            h[j].row = h[from].row
+            j = from
+        }
+    }
+    let copy = Vec.with_capacity<Point>(n)
+    for p in b { copy.push(p) }
+    for k in 1..n+1 { b[h[k].row-1] = copy[k-1] }
+}

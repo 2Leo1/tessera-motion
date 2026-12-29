@@ -3,9 +3,10 @@
 function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
   let frameId=0,timer=0,stopped=false,renderer=null,active=-1,current=-1,hoveredAt=0,lastPaint=0;
   const cards=items.map((item,i)=>'<button data-'+tag+'="'+i+'"><canvas class="still" width="416" height="234"></canvas><span>'+
-    esc(item.name)+'</span></button>').join('');
+    esc(item.name)+(item.note?'<small>'+esc(item.note)+'<i> · '+esc(item.detail)+'</i></small>':'')+'</span></button>').join('');
   modal(title,tabs+(info?'<p class="card-info">'+esc(info)+'</p>':'')+'<div class="cards">'+cards+'</div>',true,()=>{
     stopped=true;
+    dialog.removeEventListener('keydown',navigate);
     clearTimeout(timer);
     cancelAnimationFrame(frameId);
     if(renderer) {
@@ -15,7 +16,28 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
     }
   });
   dialog.classList.add('collection');
+  if(tag==='example'){
+    const sub=document.createElement('small');
+    sub.textContent=L('An example replaces the current scene. Undo brings it back.',
+      'Пример заменит текущую сцену. Вернуть её можно через «Отменить».');
+    dialog.classList.add('samples');
+    if(items.length>9)dialog.classList.add('many');
+    dialog.querySelector('.heading button').before(sub);
+  }
   const buttons=$all('.cards button',dialog),queue=[];
+  function navigate(e){
+    if(e.altKey||e.ctrlKey||e.metaKey||!buttons.length||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    if(e.target.closest('.idea-tabs'))return;
+    const i=buttons.indexOf(document.activeElement);
+    const cols=buttons.filter(b=>b.offsetTop===buttons[0].offsetTop).length||1;
+    const delta={ArrowDown:cols,ArrowUp:-cols,ArrowLeft:-1,ArrowRight:1};
+    const j=e.key==='Home'?0:e.key==='End'?buttons.length-1:
+      i<0?(delta[e.key]<0?buttons.length-1:0):clamp(i+delta[e.key],0,buttons.length-1);
+    e.preventDefault();
+    buttons[j].focus({preventScroll:true});
+    buttons[j].scrollIntoView({block:'nearest'});
+  }
+  dialog.addEventListener('keydown',navigate);
   const canvas=document.createElement('canvas');
   canvas.className='live';
   canvas.setAttribute('aria-hidden','true');

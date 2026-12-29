@@ -66,3 +66,26 @@ test "independent drawings share particle ids and pins" {
     assert carrier_paths(v, start, end, 3, mut d) == 1
     assert (d[7]-100.0).abs() < 0.0001
 }
+test "ordered transitions leave both endpoints exact and support reverse and pinned particles" {
+    let base = initial(Layer { layout:"path",target:"path",count:3.0,radius:100.0,
+                               stagger:0.65,sweep:"horizontal",arc_y:0.5,arc_z:-0.75 })
+    let start: Vec<f32> = [-1.0,0.0,0.0, 0.0,0.0,0.0, 1.0,0.0,0.0]
+    let end: Vec<f32> = [-1.0,1.0,0.0, 0.0,1.0,0.0, 1.0,1.0,0.0]
+    let dst = Vec.filled<f32>(48,0.0)
+    let single = Vec.filled<f32>(16,0.0)
+    assert sample_paths(base,start,end,mut dst) == 3
+    assert dst[7] == 0.0 && dst[23] == 0.0 && dst[39] == 0.0
+    base[P_MIX] = 0.5
+    assert sample_paths(base,start,end,mut dst) == 3
+    assert dst[7] == 100.0 && dst[39] == 0.0
+    assert dst[23].abs() < 0.0001 && (dst[27]+75.0).abs() < 0.0001
+    assert carrier_paths(base,start,end,1,mut single) == 1
+    assert single[7] == dst[23] && single[11] == dst[27]
+    base[P_STAGGER] = -0.65
+    assert sample_paths(base,start,end,mut dst) == 3
+    assert dst[7] == 0.0 && dst[39] == 100.0
+    base[P_MIX] = 1.0
+    assert sample_paths(base,start,end,mut dst) == 3
+    assert dst[7] == 100.0 && dst[23] == 100.0 && dst[39] == 100.0
+    assert dst[11] == 0.0 && dst[27] == 0.0 && dst[43] == 0.0
+}

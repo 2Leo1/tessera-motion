@@ -1,0 +1,269 @@
+namespace tessera.routes
+
+@derive(Copy)
+priv struct Point {
+    x: f32
+    y: f32
+    z: f32
+    id: u32
+}
+
+@derive(Copy)
+priv struct Box3 {
+    x: f32
+    y: f32
+    z: f32
+    w: f32
+    h: f32
+    d: f32
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn read(v: [f32], i: u64) -> Point {
+    let k = 3*i
+    Point { x:v[k],y:v[k+1],z:v[k+2],id:i.to_u32() }
+}
+
+priv fn bounds(v: [Point], lo: u64, hi: u64) -> Box3 {
+    let p = v[lo]
+    let x = p.x
+    let y = p.y
+    let z = p.z
+    let x2 = x
+    let y2 = y
+    let z2 = z
+    for i in lo+1..hi {
+        let q = v[i]
+        x = x.min(q.x)
+        y = y.min(q.y)
+        z = z.min(q.z)
+        x2 = x2.max(q.x)
+        y2 = y2.max(q.y)
+        z2 = z2.max(q.z)
+    }
+    Box3 { x,y,z,w:x2-x,h:y2-y,d:z2-z }
+}
+
+@inline(always)
+priv fn axis(x: f64, y: f64, z: f64) -> u32 {
+    if x >= y && x >= z { 0 } else if y >= z { 1 } else { 2 }
+}
+
+@inline(always)
+priv fn less(a: Point, b: Point, primary: u32) -> bool {
+    if primary == 1 && a.y != b.y { return a.y < b.y }
+    if primary == 2 && a.z != b.z { return a.z < b.z }
+    if a.x != b.x { return a.x < b.x }
+    if a.y != b.y { return a.y < b.y }
+    if a.z != b.z { return a.z < b.z }
+    a.id < b.id
+}
+
+@inline(always)
+priv fn swap(mut v: [Point], i: u64, j: u64) {
+    let tmp = v[i]
+    v[i] = v[j]
+    v[j] = tmp
+}
+
+priv fn small(mut v: [Point], lo: u64, hi: u64, primary: u32) {
+    for i in lo+1..hi {
+        let p = v[i]
+        let j = i
+        while j > lo && less(p,v[j-1],primary) {
+            v[j] = v[j-1]
+            j -= 1
+        }
+        v[j] = p
+    }
+}
+
+@inline(always)
+priv fn median(a: Point, b: Point, c: Point, primary: u32) -> Point {
+    if less(a,b,primary) {
+        if less(b,c,primary) { return b }
+        if less(a,c,primary) { return c }
+        return a
+    }
+    if less(a,c,primary) { return a }
+    if less(b,c,primary) { return c }
+    b
+}
+
+// A median-of-three handles regular masks and already ordered strokes.
+// Bound unbalanced partition work, then switch to groups of five. Each
+// fallback call selects a pivot in a strict subrange.
+priv fn cut(mut v: [Point], start: u64, end: u64, mid: u64, primary: u32) {
+    let lo = start
+    let hi = end
+    let work = 0u64
+    while hi-lo > 10 {
+        work += hi-lo
+        let p = if work < 5*(end-start) {
+            median(v[lo],v[(lo+hi)/2],v[hi-1],primary)
+        } else {
+            let from = lo
+            let stop = lo
+            while from < hi {
+                let to = std.num.min(from+5,hi)
+                small(mut v,from,to,primary)
+                swap(mut v,stop,(from+to)/2)
+                stop += 1
+                from = to
+            }
+            let center = (lo+stop)/2
+            cut(mut v,lo,stop,center,primary)
+            // The median is the smallest element in the upper partition.
+            let p = v[center]
+            for k in center+1..stop {
+                if less(v[k],p,primary) { p = v[k] }
+            }
+            p
+        }
+        let i = lo
+        let j = hi
+        loop {
+            while i < hi && less(v[i],p,primary) { i += 1 }
+            while j > lo && less(p,v[j-1],primary) { j -= 1 }
+            if i >= j { break }
+            swap(mut v,i,j-1)
+            i += 1
+            j -= 1
+        }
+        if mid < j { hi = j }
+        else if mid > i { lo = i }
+        else { return }
+    }
+    small(mut v,lo,hi,primary)
+}
+
+// Shared cuts conserve the number of bodies on both sides. A coordinate
+// with spread on only one side cannot decrease squared travel.
+priv fn divide(mut a: [Point], mut b: [Point], lo: u64, hi: u64) {
+    let s = bounds(a,lo,hi)
+    let t = bounds(b,lo,hi)
+    let x = s.w.to_f64()*t.w.to_f64()
+    let y = s.h.to_f64()*t.h.to_f64()
+    let z = s.d.to_f64()*t.d.to_f64()
+    let ax = axis(x,y,z)
+    let bx = ax
+    if x+y+z == 0.0 {
+        ax = axis(s.w.to_f64(),s.h.to_f64(),s.d.to_f64())
+        bx = axis(t.w.to_f64(),t.h.to_f64(),t.d.to_f64())
+    }
+    if hi-lo <= 8 {
+        small(mut a,lo,hi,ax)
+        small(mut b,lo,hi,bx)
+        return
+    }
+    let mid = (lo+hi)/2
+    cut(mut a,lo,hi,mid,ax)
+    cut(mut b,lo,hi,mid,bx)
+    divide(mut a,mut b,lo,mid)
+    divide(mut a,mut b,mid,hi)
+}
+
+// Exchanging two destinations changes total squared travel by twice this
+// dot product. A negative value untangles opposed routes and reduces cost.
+@inline(always)
+priv fn change(a: Point, p: Point, b: Point, q: Point) -> f64 {
+    (a.x.to_f64()-p.x.to_f64())*(b.x.to_f64()-q.x.to_f64())+
+    (a.y.to_f64()-p.y.to_f64())*(b.y.to_f64()-q.y.to_f64())+
+    (a.z.to_f64()-p.z.to_f64())*(b.z.to_f64()-q.z.to_f64())
+}
+
+@overflow(wrap)
+priv fn untie(a: [Point], mut b: [Point], order: [Key], span: u64) -> u64 {
+    let edits = 0u64
+    for k in 1..a.len() {
+        let i = if order.is_empty() { k } else { order[k].id.to_u64() }
+        let p = a[i]
+        let q = b[i]
+        let lowest = 0.0f64
+        let best = i
+        let start = if k > span { k-span } else { 0u64 }
+        for u in start..k {
+            let j = if order.is_empty() { u } else { order[u].id.to_u64() }
+            let d = change(p,a[j],q,b[j])
+            if d < lowest {
+                lowest = d
+                best = j
+            }
+        }
+        if best != i {
+            swap(mut b,i,best)
+            edits += 1
+        }
+    }
+    edits
+}
+
+// Compare against the order the caller already paid for. Subtract a common
+// source origin before accumulation to avoid cancellation across translations.
+priv fn guard(a: [Point], mut b: [Point], target: [f32]) {
+    let gain = 0.0f64
+    let o = a[0]
+    for i in 0..a.len() {
+        let p = a[i]
+        let q = b[i]
+        let r = read(target,p.id.to_u64())
+        gain += (p.x.to_f64()-o.x.to_f64())*(q.x.to_f64()-r.x.to_f64())+
+                (p.y.to_f64()-o.y.to_f64())*(q.y.to_f64()-r.y.to_f64())+
+                (p.z.to_f64()-o.z.to_f64())*(q.z.to_f64()-r.z.to_f64())
+    }
+    if gain < 0.0 {
+        for i in 0..a.len() { b[i] = read(target,a[i].id.to_u64()) }
+    }
+}
+
+/// Map one XYZ cloud to another. Fast mode 0 uses shared spatial cuts.
+/// Quality mode 1 solves small assignments directly and resolves conflicts
+/// in transit on large sets. Supply equal, nonempty XYZ arrays with at most
+/// 65,536 points each and finite components in [-1,000,000, 1,000,000].
+/// Build once while editing. Animation only needs the reordered anchors.
+/// Return the number of points, or 0 on invalid input. A short buffer queries
+/// the size without writing. Output triples follow the original source order.
+pub fn pair(mode: u32, src: [f32], target: [f32], mut dst: [f32]) -> u32 {
+    if mode > 1 || src.is_empty() || src.len()%3 != 0 ||
+       src.len() > 196608 || src.len() != target.len() { return 0 }
+    let n = src.len()/3
+    let same = true
+    for i in 0..src.len() {
+        if !(src[i].abs() <= 1000000.0 && target[i].abs() <= 1000000.0) { return 0 }
+        if src[i] != target[i] { same = false }
+    }
+    if dst.len() < src.len() { return n.to_u32() }
+    if same || n == 1 {
+        for i in 0..src.len() { dst[i] = target[i] }
+        return n.to_u32()
+    }
+    let a = Vec.with_capacity<Point>(n)
+    let b = Vec.with_capacity<Point>(n)
+    for i in 0..n {
+        a.push(read(src,i))
+        b.push(read(target,i))
+    }
+    if mode == 1 && n <= 64 {
+        assign(a,mut b)
+        guard(a,mut b,target)
+    } else {
+        divide(mut a,mut b,0,n)
+        let _edits = untie(a,mut b,[],8)
+        guard(a,mut b,target)
+        if mode == 1 { refine(a,mut b) }
+    }
+    for i in 0..n {
+        let k = 3*a[i].id.to_u64()
+        dst[k] = b[i].x
+        dst[k+1] = b[i].y
+        dst[k+2] = b[i].z
+    }
+    n.to_u32()
+}
+
+/// The three slices must occupy disjoint storage. Lengths count floats.
+@export("tm_pair")
+pub fn pair_api(mode: u32, src: [f32], target: [f32], mut dst: [f32]) -> u32 {
+    pair(mode,src,target,mut dst)
+}

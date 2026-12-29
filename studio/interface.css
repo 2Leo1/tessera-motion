@@ -403,3 +403,42 @@ dialog.finder{width:min(520px,96vw);padding:16px}
     background:var(--panel);box-shadow:0 -4px 12px var(--panel)
   }
 }
+/* Particle studio */
+dialog.sculpt{width:min(820px,94vw)}
+.ink-panel{display:grid;grid-template-columns: minmax(0,1.42fr) minmax(258px,1fr);gap:20px;align-items:start}
+.ink-screen{display:flex;flex-direction:column;gap:8px;min-width:0}
+#ink-screen{width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#090a0d;border-radius:8px}
+.ink-transport,.ink-transport button{display:flex;align-items:center;gap:10px}
+.ink-transport .range{width:100%;flex:1}
+.ink-controls,.ink-part{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ink-part{padding-bottom:10px;border-bottom:1px solid var(--line)}
+.ink-image{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);gap:6px}
+.ink-text input,.ink-image button{width:100%;min-width:0}
+.ink-image button span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ink-text .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#ink-message{font-size:12px;line-height:1.55;min-height:36px}
+@media(max-width:670px){
+  .ink-panel{grid-template-columns:1fr;gap:8px}
+  .ink-screen{gap:4px}
+  #ink-screen{max-height:24vh}
+  #ink-message{min-height:0}
+  .ink-part{gap:5px;padding-bottom:7px}
+}
+dialog.collection.samples .heading small{color:var(--soft);font-size:12px;margin-left:auto;margin-right:8px}
+dialog.collection.samples .cards span{width:100%;display:flex;align-items:baseline;gap:4px;padding-right:8px}
+dialog.collection.samples .cards small{margin-left:auto;color:var(--soft);font-size:11px;font-weight:450}
+@media(min-width:701px){
+  dialog.collection.samples{width:min(94vw,clamp(670px,calc(156vh - 312px),920px))}
+}
+@media(max-width:700px){
+  dialog.collection.samples .heading{display:grid;grid-template-columns:1fr auto;row-gap:4px}
+  dialog.collection.samples .heading small{grid-row:2;grid-column:1/-1;margin:0}
+  dialog.collection.samples .cards span{padding:0 4px}
+  dialog.collection.samples .cards small{font-size:10px}
+  dialog.collection.samples .cards small i{display:none}
+}
+@media(min-width:701px){dialog.collection.samples .cards small i{display:inline}}
+@media(max-width:350px){
+  dialog.collection.samples .cards small{display:none}
+  dialog.collection.samples .cards{margin-top:8px}
+}
