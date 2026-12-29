@@ -1,0 +1,88 @@
+name: Desktop window verification
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Open and test Studio on one platform or all four
+        type: choice
+        default: windows-x86_64
+        options:
+          - all
+          - linux-x86_64
+          - linux-arm64
+          - windows-x86_64
+          - macos-arm64
+permissions:
+  contents: read
+
+jobs:
+  window:
+    name: ${{ matrix.target }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: >-
+          ${{ fromJSON(inputs.target == 'all' && '["linux-x86_64","linux-arm64","windows-x86_64","macos-arm64"]'
+                       || format('["{0}"]', inputs.target)) }}
+    runs-on: >-
+      ${{ fromJSON('{"linux-x86_64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm",
+                    "windows-x86_64":"windows-2025","macos-arm64":"macos-15"}')[matrix.target] }}
+    env:
+      PLATFORM: ${{ matrix.target }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Run the Windows window
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          @echo off
+          set "VSROOT="
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -no_logo -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          python desktop\windows\build.py --studio portable\Tessera.html --output build --self-test
+          if errorlevel 1 exit /b 1
+
+      - name: Run the GTK window
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -eu
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends -y libwebkit2gtk-4.1-dev libgtk-3-dev gcc pkg-config xvfb xauth dbus-x11 fonts-dejavu-core
+          xvfb-run -a dbus-run-session -- python3 desktop/linux/build.py --studio portable/Tessera.html --output build --self-test
+
+      - name: Run the AppKit window
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -eu
+          python3 desktop/macos/build.py --studio portable/Tessera.html --output build --self-test
+          ditto -c -k --keepParent 'build/Tessera Studio.app' 'build/Tessera-macOS.zip'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-${{ matrix.target }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            build/TesseraStudio.exe
+            build/WebView2-Notices.txt
+            build/windows-desktop.png
+            build/tessera-studio
+            build/Tessera.png
+            build/Tessera-macOS.zip
