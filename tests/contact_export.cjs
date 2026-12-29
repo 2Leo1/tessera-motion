@@ -48,6 +48,19 @@ tracing.dispose();
 for(const trace_mode of T.catalog.traces)scenes.push([{...field,layers:[{...tiles,trace_mode}]},1.059]);
 const pictureStart=scenes.length;
 scenes.push(...require('./pin-scenes.js').frames(T));
+const volumeStart=scenes.length;
+const model={id:'volume',shape:'tube',rx:-23,ry:29,color:'#729aec',material:'satin',facets:17,size:81};
+const volume=(changes,time=1,assets=[])=>[{width:w,height:h,duration:4,transparent:true,assets,layers:[{...model,...changes}]},time];
+const custom=[-.95,-.51,0,-.55,.18,.1,-.28,.6,.7,.21,.6,.8,.69,.1,.76,.61,-.77,0];
+scenes.push(volume({}),volume({shape:'lathe',facets:32}),volume({profile:custom,pipe:.3,ripple:.18}),
+  volume({profile_closed:true,ripple:.12,pipe:.34,keys:[{field:'growth',time:0,value:0},{field:'growth',time:2,value:1}]},1.6),
+  volume({growth:0,links:'chain',layout:'ring',count:6,radius:36,stroke:1.75}),
+  volume({shape:'lathe',material:'ink',growth:.62,profile:[0,-1,0,.8,-.4,0,.64,-.1,0,.9,.61,0,.64,1,0]}),
+  volume({shape:'lathe',facets:20,material:'satin',ripple:.1,opacity:.8,echoes:2,shutter:.3},1.2),
+  volume({shape:'lathe',material:'flat',decal:'img',color:'#ffffff'},.7,require('./pin-scenes.js').clip().assets));
+const masked=volume({enabled:false,pipe:.42});
+masked[0].layers.push({id:'cut',shape:'rect',size:210,color:'#da6f42',matte:'volume'});
+scenes.push(masked);
 const decode=buf=>PNG.sync.read(buf).data;
 function err(a,b){
   assert.equal(a.length,b.length);
@@ -66,6 +79,7 @@ const refs=scenes.map(([scene,time],i)=>{
   fs.writeFileSync(src,JSON.stringify(scene));
   return decode(execFileSync(cli,['frame',src,'-','--time',String(time)]));
 });
+for(let i=volumeStart;i<refs.length;i++)assert.ok(refs[i].some((v,j)=>j%4===3&&v>0),'volume frame '+i+' rendered nothing');
 assert.ok(refs[0].some((v,i)=>i%4===3&&v>0&&v<255),'test needs partial alpha');
 assert.ok(refs.slice(1,6).every(b=>err(refs[0],b).mean>.1),'each response must affect the native scene');
 assert.ok(refs.slice(traceStart+1,pictureStart).every(b=>err(refs[traceStart],b).mean>.1),
@@ -143,7 +157,7 @@ async function check(browser){
     const [download]=await Promise.all([p.waitForEvent('download'),p.click('#form button[type=submit]')]);
     assert.ok(err(refs[0],decode(fs.readFileSync(await download.path()))).largest<=1.5);
     assert.deepEqual(faults,[]);
-    console.log('PASS',browser,'software PNG workflow, six transparent transitions, time brush and motion pins');
+    console.log('PASS',browser,'software PNG workflow, six transparent transitions, time brush, motion pins and 3D drawings');
   }finally{await b.close();}
 }
 (async()=>{for(const n of process.argv.slice(2).length?process.argv.slice(2):['chromium'])await check(n);})()

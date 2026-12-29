@@ -177,7 +177,7 @@ priv fn model(cam: View, s: Style, inst: [f32], i: u64, color: Color, mesh: [f32
     let clip = near_clip(cam)
     let half_depth = 0.5*(x.z.abs()+y.z.abs()+z.z.abs())
     // Letter blocks and free-edge image pins can leave the unit cube.
-    let bounded = s.shape != 23 && s.shape != 18 && s.shape != 19
+    let bounded = s.shape < 23 && s.shape != 18 && s.shape != 19
     if bounded && origin.z-half_depth > clip { return }
     let w = 1.0-(origin.z-half_depth)*cam.inv
     let half_width = 0.5*(x.x.abs()+y.x.abs()+z.x.abs())

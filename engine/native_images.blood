@@ -6,7 +6,7 @@ priv fn uses_texture(layer: tessera.Layer, id: str) -> bool {
     if layer.shape == "image" { return layer.asset == id }
     if layer.decal == "" || layer.decal != id { return false }
     let shape = tessera.shapes_id(layer.shape)
-    (shape >= 3 && shape <= 17) || shape == 21 || shape == 23
+    (shape >= 3 && shape <= 17) || shape == 21 || shape >= 23
 }
 
 priv fn read_bitmap(asset: tessera.Asset, index: u64) -> tessera.bitmap.Image fails { Invalid } {

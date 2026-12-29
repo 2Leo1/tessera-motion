@@ -145,6 +145,12 @@ priv fn layer_issue(layer: Layer) -> str {
     if !layer.end.is_finite() || layer.end > 1000000000.0 || (layer.end != 0.0 && layer.end <= layer.start) {
         return "end must be 0 or later than start"
     }
+    if layer.profile.len()%3 != 0 || layer.profile.len()>3*320u64 || layer.profile.len()==3 {
+        return "profile expects 2 to 320 triples or an empty array"
+    }
+    for value in layer.profile {
+        if !value.is_finite() || value.abs()>1.0 { return "profile coordinate out of range" }
+    }
     if layer.trace.len()%3 != 0 || layer.trace.len()>3*65536u64 {
         return "trace expects up to 65,536 triples"
     }

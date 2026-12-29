@@ -9,7 +9,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 BROWSERS = ("chromium", "firefox", "webkit")
-PURE = ("kernel", "camera", "cuts", "loops", "obj", "sound")
+PURE = ("kernel", "camera", "cuts", "loops", "obj", "profiles", "sound")
 SPECIAL = (*PURE, "exports", "desktop", "gallery")
 
 
@@ -47,7 +47,7 @@ def main():
         extra = ["--long"] if name in ("sequence_native", "parallel") and args.long else []
         run(name, py, TESTS / f"{name}.py", cli, *extra)
     for name in PURE:
-        extra = ["--stress"] if name == "obj" and args.long else []
+        extra = ["--stress"] if name in ("obj", "profiles") and args.long else []
         run(name, "node", TESTS / f"{name}.cjs", *extra)
     for path in sorted(TESTS.glob("*.cjs")):
         if path.stem not in SPECIAL:

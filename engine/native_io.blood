@@ -38,6 +38,8 @@ priv fn preflight(move root: std.json.Cursor, mut used: u64) fails { Invalid, st
                         cap_items(move f.value,1024,std.mem.size_of<tessera.Binding>(),"too many bindings",mut used)?
                     } else if f.key_eq("mods") {
                         cap_items(move f.value,16,std.mem.size_of<tessera.Modifier>(),"too many modifiers",mut used)?
+                    } else if f.key_eq("profile") {
+                        cap_items(move f.value,960,4,"profile exceeds 320 points",mut used)?
                     } else if f.key_eq("path") || f.key_eq("path2") || f.key_eq("trace") {
                         cap_items(move f.value,196608,4,"path exceeds 65,536 points",mut used)?
                     }

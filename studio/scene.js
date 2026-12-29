@@ -13,7 +13,7 @@
     background: '#0b0c10', projection: 'perspective',
     bloom: 0, fringe: 0, grain: 0, vignette: 0, mirror: 0, transparent: false
   });
-  const integer = new Set(['count','skip','echoes']);
+  const integer = new Set(['count','skip','echoes','facets']);
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const adjust = (k, x) => {
     const [def, a, b] = C.controls[k];
@@ -111,6 +111,9 @@
       check(points.length%3 === 0, path+which, 'XYZ triples');
       a[which] = points.map(n => number(n, path+which, -1e6, 1e6));
     }
+    const profile=list(a.profile,path+'profile',320*3);
+    check(profile.length%3===0&&profile.length!==3,path+'profile','expected 2 to 320 XYZ triples or empty array');
+    a.profile=profile.map((n,i)=>number(n,path+'profile['+i+']',-1,1));
     const trace=list(a.trace,path+'trace',65536*3);
     check(trace.length%3===0,path+'trace','expected [fraction, dirX, dirY] per copy');
     a.trace=trace.map((n,i)=>number(n,path+'trace['+i+']',i%3||n===-1?-1:0,1));

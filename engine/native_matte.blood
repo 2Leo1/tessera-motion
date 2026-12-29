@@ -47,7 +47,7 @@ priv fn paint_batch(scene: Scene, plan: Plan, p: [f32], instances: [f32], links:
     }
     if mapped {
         tessera.raster.textured(mut image,p,instances,links,opacity,mesh,detail,scene.textures[plan.texture])
-    } else if plan.model < scene.models.len() {
+    } else if plan.model < scene.models.len() || p[tessera.P_SHAPE]>=24.0 {
         tessera.raster.custom(mut image,p,instances,links,opacity,mesh)
     } else {
         tessera.raster.layer(mut image,p,instances,links,opacity,detail)

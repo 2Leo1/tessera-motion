@@ -1,0 +1,285 @@
+namespace tessera.mesh
+
+// A tube follows a transported frame. A lathe uses the supplied positive
+// radius and axial position. Both use the same normalized arc-length clock.
+// The stack workspace bounds tessellation independently of authored copies.
+priv const PROFILE_MAX: u64 = 320
+priv const PROFILE_RINGS: u64 = 321
+
+@derive(Copy)
+priv struct Station {
+    center: Point = Point { x:0.0, y:0.0, z:0.0 }
+    along: Point = Point { x:0.0, y:0.0, z:0.0 }
+    axis: Point = Point { x:0.0, y:0.0, z:0.0 }
+    across: Point = Point { x:0.0, y:0.0, z:0.0 }
+    distance: f32 = 0.0
+}
+
+priv struct Profile {
+    rings: [Station; 321] = [Station {}; 321]
+    size: u64 = 0
+    close: bool = false
+}
+
+@inline(always)
+priv fn norm_or(d: Point, fallback: Point) -> Point {
+    let v=dot(d,d)
+    if v>1.0e-12 { scale(d,1.0/v.sqrt()) } else { fallback }
+}
+
+priv fn spine_default(lathe: bool, close: bool, u: f32) -> Point {
+    let t = std.f32.TAU*u
+    if lathe {
+        let v = (0.5-0.5*(t-0.95).cos())
+        let r = 0.27 + 0.47*v*v + 0.085*(3.0*t).cos()
+        return p(r,2.0*u-1.0,0.0)
+    }
+    if close {
+        let (s,c)=t.sin_cos()
+        return p(c*0.88,s*0.88,0.28*(3.0*t).sin())
+    }
+    let (a,b) = (t*3.0).sin_cos()
+    p(b*0.68,2.0*u-1.0,a*0.68)
+}
+
+priv fn gather(xyz: [f32], lathe: bool, close: bool, mut work: Profile) -> bool {
+    if xyz.len()%3!=0 || xyz.len()>3*PROFILE_MAX || xyz.len()==3 { return false }
+    let count=if xyz.is_empty() { 121u64 } else { xyz.len()/3 }
+    let reverse=lathe && !xyz.is_empty() && xyz[1]>xyz[xyz.len()-2]
+    for i in 0..count {
+        let j=3*(if reverse { count-1-i } else { i })
+        let pos=if xyz.is_empty() { spine_default(lathe,close,frac(i,count-1)) }
+            else { p(xyz[j],xyz[j+1],xyz[j+2]) }
+        if !pos.x.is_finite() || !pos.y.is_finite() || !pos.z.is_finite() ||
+           pos.x.abs()>1.0 || pos.y.abs()>1.0 || pos.z.abs()>1.0 { return false }
+        if lathe {
+            pos.x=pos.x.abs()
+            pos.z=0.0
+        }
+        let length=0.0f32
+        if work.size>0 {
+            let prev=work.rings[work.size-1]
+            let delta=sub(pos,prev.center)
+            let len=dot(delta,delta).sqrt()
+            if len<1.0e-5 { continue }
+            length=prev.distance+len
+        }
+        work.rings[work.size]=Station { center:pos,distance:length }
+        work.size+=1
+    }
+    if work.size<2 { return false }
+    if !lathe && close {
+        let first=work.rings[0].center
+        let last=work.rings[work.size-1]
+        let delta=sub(first,last.center)
+        let gap=dot(delta,delta).sqrt()
+        if gap<1.0e-5 { work.rings[work.size-1].center=first }
+        else {
+            work.rings[work.size]=Station { center:first,distance:last.distance+gap }
+            work.size+=1
+        }
+        if work.size<4 { return false }
+        work.close=true
+    }
+    let total=work.rings[work.size-1].distance
+    if total<=0.0 { return false }
+    for i in 0..work.size { work.rings[i].distance/=total }
+    true
+}
+
+priv fn normal_axis(t: Point) -> Point {
+    let hint=if t.z.abs()<0.86 { p(0.0,0.0,1.0) } else { p(0.0,1.0,0.0) }
+    unit(cross(hint,t))
+}
+
+// Shortest rotation between adjacent tangents, without a division by the
+// length of their cross product on straight portions or inflection points.
+priv fn parallel(a: Point, b: Point, old: Point) -> Point {
+    let q=1.0+dot(a,b)
+    let v=if q>0.00001 { sub(old,scale(add(a,b),dot(old,b)/q)) } else { old }
+    norm_or(sub(v,scale(b,dot(v,b))),normal_axis(b))
+}
+
+priv fn plan_profile(lathe: bool, phase: f32, ripple: f32, mut work: Profile) {
+    let last=work.size-1
+    for i in 0..work.size {
+        let pos=work.rings[i].center
+        let u=work.rings[i].distance
+        let v=ripple*(std.f32.TAU*(phase-2.0*u)).sin()
+        if lathe { pos.x*=1.0+v*0.6 } else { pos.z+=v*0.55 }
+        work.rings[i].center=scale(pos,0.5)
+    }
+    if work.close { work.rings[last].center=work.rings[0].center }
+    for i in 0..work.size {
+        let pos=work.rings[i].center
+        let prev=if i>0 { i-1 } else if work.close { last-1 } else { i }
+        let next=if i<last { i+1 } else if work.close { 1u64 } else { i }
+        let up=norm_or(sub(pos,work.rings[prev].center),p(0.0,0.0,0.0))
+        let down=norm_or(sub(work.rings[next].center,pos),up)
+        let dir=norm_or(add(up,down),norm_or(down,p(0.0,1.0,0.0)))
+        work.rings[i].along=dir
+        if lathe { continue }
+        work.rings[i].axis=if i==0 { normal_axis(dir) }
+            else { parallel(work.rings[i-1].along,dir,work.rings[i-1].axis) }
+    }
+    if lathe { return }
+    // A non-planar loop can acquire a residual twist. Distribute this
+    // holonomy over the entire arc rather than concentrating it at the seam.
+    let correction=if work.close {
+        let a=work.rings[last].axis
+        let b=work.rings[0].axis
+        dot(cross(a,b),work.rings[0].along).atan2(dot(a,b))
+    } else { 0.0f32 }
+    for i in 0..work.size {
+        let r=work.rings[i]
+        let n=r.axis
+        if correction!=0.0 {
+            let (s,c)=(correction*r.distance).sin_cos()
+            n=add(scale(n,c),scale(cross(r.along,n),s))
+        }
+        work.rings[i].axis=n
+        work.rings[i].across=cross(r.along,n)
+    }
+    if work.close {
+        work.rings[last]=work.rings[0]
+        work.rings[last].distance=1.0
+    }
+}
+
+priv fn cut_profile(lathe: bool, growth: f32, mut work: Profile) {
+    if growth>=1.0 { return }
+    for i in 1..work.size {
+        let b=work.rings[i]
+        if b.distance<growth { continue }
+        let a=work.rings[i-1]
+        let t=((growth-a.distance)/(b.distance-a.distance).max(0.0000001)).clamp(0.0,1.0)
+        // Do not generate a coincident ring when a key lands just above
+        // a station. Keep subpixel starts representable in f32.
+        let chord=sub(b.center,a.center)
+        let limit=(0.000001/dot(chord,chord).sqrt().max(0.000001)).min(1.0)
+        if t<limit && i>1 { work.size=i;work.close=false;break }
+        t=t.max(limit)
+        let tangent=norm_or(add(scale(a.along,1.0-t),scale(b.along,t)),a.along)
+        let x=if lathe { a.axis } else { parallel(a.along,tangent,a.axis) }
+        // The loop correction varies continuously even within one station.
+        // Transport both end frames to the interpolated tangent before
+        // measuring the residual angle around it.
+        if work.close {
+            let y=parallel(b.along,tangent,b.axis)
+            let angle=dot(cross(x,y),tangent).atan2(dot(x,y))
+            let (s,c)=(angle*t).sin_cos()
+            x=add(scale(x,c),scale(cross(tangent,x),s))
+        }
+        work.rings[i]=Station {
+            center:add(a.center,scale(sub(b.center,a.center),t)),
+            along:tangent,axis:x,across:cross(tangent,x),distance:growth
+        }
+        work.size=i+1
+        work.close=false
+        break
+    }
+}
+
+priv fn ring_vertex(r: Station, lathe: bool, diameter: f32, u: f32, s: f32, c: f32) -> Vertex {
+    if lathe {
+        let pos=p(r.center.x*c,r.center.y,r.center.x*s)
+        let norm=p(r.along.y*c,-r.along.x,r.along.y*s)
+        return vertex(pos,norm,u,r.distance)
+    }
+    let norm=add(scale(r.axis,c),scale(r.across,s))
+    vertex(add(r.center,scale(norm,diameter*0.25)),norm,u,r.distance)
+}
+
+priv fn profile_cap(mut dst: [f32], offset: u64, base: Point, norm: Point, a: Vertex, b: Vertex, flip: bool) {
+    let m=vertex(base,norm,0.5,0.5)
+    let u=vertex(a.position,norm,0.5+0.5*(std.f32.TAU*a.u).cos(),0.5+0.5*(std.f32.TAU*a.u).sin())
+    let v=vertex(b.position,norm,0.5+0.5*(std.f32.TAU*b.u).cos(),0.5+0.5*(std.f32.TAU*b.u).sin())
+    if flip { tri(mut dst,offset,m,v,u) } else { tri(mut dst,offset,m,u,v) }
+}
+
+priv fn profile_surface(work: Profile, sides: u64, lathe: bool, diameter: f32, mut dst: [f32]) -> u32 {
+    let last=work.size-1
+    let at=0u64
+    for side in 0..sides {
+        let (s0,c0)=turn(side,sides).sin_cos()
+        let (s1,c1)=turn(side+1,sides).sin_cos()
+        let u0=frac(side,sides)
+        let u1=frac(side+1,sides)
+        let r=work.rings[0]
+        let a=ring_vertex(r,lathe,diameter,u0,s0,c0)
+        let b=ring_vertex(r,lathe,diameter,u1,s1,c1)
+        if !work.close && (!lathe || r.center.x>0.0) {
+            let base=if lathe { p(0.0,r.center.y,0.0) } else { r.center }
+            let norm=if lathe { p(0.0,-1.0,0.0) } else { scale(r.along,-1.0) }
+            profile_cap(mut dst,at,base,norm,a,b,!lathe)
+            at+=3
+        }
+        for i in 1..work.size {
+            let end=work.rings[i]
+            let d=ring_vertex(end,lathe,diameter,u0,s0,c0)
+            let c=ring_vertex(end,lathe,diameter,u1,s1,c1)
+            if lathe {
+                if r.center.x>0.0 {
+                    tri(mut dst,at,a,c,b)
+                    at+=3
+                }
+                if end.center.x>0.0 {
+                    tri(mut dst,at,a,d,c)
+                    at+=3
+                }
+            } else {
+                quad(mut dst,at,a,b,c,d)
+                at+=6
+            }
+            a=d
+            b=c
+            r=end
+        }
+        if !work.close && (!lathe || work.rings[last].center.x>0.0) {
+            let base=if lathe { p(0.0,r.center.y,0.0) } else { r.center }
+            let norm=if lathe { p(0.0,1.0,0.0) } else { r.along }
+            profile_cap(mut dst,at,base,norm,a,b,lathe)
+            at+=3
+        }
+    }
+    at.to_u32()
+}
+
+/// Maximum scratch size in f32 elements, including caps and an optional seam.
+pub fn profile_capacity() -> u64 { PROFILE_RINGS*6*32*8 }
+
+/// Turn normalized coordinates into a swept tube or a lathed profile.
+/// Output vertices use the same xyz, normal and UV order as mesh.emit.
+/// A zero growth or an invalid profile has no triangles.
+pub fn profile(kind: u32, xyz: [f32], sides: u32, closed: u32, diameter: f32,
+            growth: f32, ripple: f32, phase: f32, mut dst: [f32]) -> u32 {
+    if kind>1 || sides<3 || sides>32 || closed>1 || !diameter.is_finite() || diameter<0.001 || diameter>1.0 ||
+        !growth.is_finite() || growth<=0.0 || growth>1.0 || !ripple.is_finite() || ripple.abs()>1.0 ||
+        !phase.is_finite() { return 0 }
+    let lathe=kind==1
+    let work=Profile {}
+    if !gather(xyz,lathe,closed==1,mut work) { return 0 }
+    plan_profile(lathe,phase-phase.floor(),ripple,mut work)
+    cut_profile(lathe,growth,mut work)
+    profile_surface(work,sides.to_u64(),lathe,diameter,mut dst)
+}
+
+@export("tm_profile")
+pub fn profile_api(kind: u32, xyz: [f32], sides: u32, closed: u32, diameter: f32,
+            growth: f32, ripple: f32, phase: f32, mut dst: [f32]) -> u32 {
+    profile(kind,xyz,sides,closed,diameter,growth,ripple,phase,mut dst)
+}
+/// A shared adapter for keyed controls and signal-driven growth.
+pub fn profile_layer(values: [f32], xyz: [f32], closed: u32, mut dst: [f32]) -> u32 {
+    if values.len()<tessera.WIDTH { return 0 }
+    let kind=values[tessera.P_SHAPE]
+    if kind!=24.0 && kind!=25.0 { return 0 }
+    let cycle=values[tessera.P_PHASE]+values[tessera.P_PROGRESS]*values[tessera.P_SPEED]
+    profile(kind.to_u32_sat()-24,xyz,values[tessera.P_FACETS].round().to_u32_sat(),closed,
+        values[tessera.P_PIPE],values[tessera.P_GROWTH],values[tessera.P_RIPPLE],cycle,mut dst)
+}
+
+@export("tm_profile_layer")
+pub fn profile_layer_api(values: [f32], xyz: [f32], closed: u32, mut dst: [f32]) -> u32 {
+    profile_layer(values,xyz,closed,mut dst)
+}

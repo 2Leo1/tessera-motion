@@ -69,7 +69,7 @@ pub fn hit(p: [f32], m: [f32], mesh: [f32], x: f32, y: f32, lens: f32, slop: f32
     let pinned = kind == 19 && mesh.len() > 6*8
     let flat = kind <= 2 || (!animated_text && !pinned && kind>=18 && kind<=20)
     let extent = 1.0f32
-    if kind == 23 || animated_text || pinned {
+    if kind >= 23 || animated_text || pinned {
         for j in 0..mesh.len()/8 {
             let pt = point(mesh,8*j)
             extent = extent.max(dot(pt,pt))

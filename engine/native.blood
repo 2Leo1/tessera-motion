@@ -38,6 +38,8 @@ priv struct Plan {
     tracks: Vec<f64>
     path: Vec<f32>
     path2: Vec<f32>
+    profile: Vec<f32>
+    profile_closed: bool
     trace: Vec<f32>
     trace_loop: bool
     warp: Vec<f32>
@@ -312,6 +314,9 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
                     unsupported: true,
                 }
             }
+            if layer.shape == "tube" || layer.shape == "lathe" {
+                longest = std.num.max(longest,tessera.mesh.profile_capacity())
+            }
             if layer.shape == "image" && !layer.warp.is_empty() {
                 longest = std.num.max(longest,tessera.image_mesh_capacity())
             }
@@ -348,7 +353,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
         if run >= run_at { retain(mut a,runs[run].samples.len()*4)? }
         let tracks = compile_tracks(layer)
         let mods = tessera.compile_modifiers(layer.mods)
-        retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+layer.trace.len()+layer.warp.len()+mods.len())*4)?
+        retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+layer.profile.len()+layer.trace.len()+layer.warp.len()+mods.len())*4)?
         plans.push(Plan {
             matte: active.index[i], brush: brushes[i], brush_pin: layer.contact_pin,
             brush_depth: if layer.contact_depth { 1 } else { 0 },
@@ -357,6 +362,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: move tracks, mods: move mods,
             path: move layer.path, path2: move layer.path2,
+            profile: move layer.profile, profile_closed: layer.profile_closed,
             trace: move layer.trace, trace_loop: layer.trace_loop,
             warp: move layer.warp, warp_free: layer.warp_free,
         })
@@ -492,6 +498,13 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
         else if used > 16 * 1024 { 3 }
         else if used > 16 * 96 { 0 }
         else { 1 }
+    if b.values[tessera.P_SHAPE] >= 24.0 {
+        let closed=if plan.profile_closed { 1u32 } else { 0u32 }
+        let n=tessera.mesh.profile_layer(b.values,plan.profile,closed,mut b.animated)
+        if n==0 { b.values[tessera.P_SIZE]=0.0 }
+        return paint_batch(scene,plan,b.values,instances,b.links.view_of()[0..length],opacity,
+            b.animated.view_of()[0..n.to_u64()*8],level,mut image,mut mask,luma)
+    }
     if mapped && !plan.warp.is_empty() && b.values[tessera.P_SHAPE] == 19.0 {
         let bitmap = scene.textures[plan.texture]
         let ratio = bitmap.width.to_f32()/bitmap.height.to_f32()

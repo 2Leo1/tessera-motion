@@ -43,7 +43,7 @@
     take(motion,assets,sample,geometry){
       const {values:v,layer,count,segments,instances,links}=sample;
       const shape=v[P.shape],material=v[P.material];
-      const solid=(shape>=8&&shape<=17)||shape===21||shape===23;
+      const solid=(shape>=8&&shape<=17)||shape===21||shape>=23;
       const depth=!this.pick&&solid&&material!==4&&(material===3||v[P.opacity]*sample.opacity<.9999);
       const n=v[P.size]?(geometry?.length||0)/8:0;
       this.add(layer,'batches',1);
@@ -55,7 +55,7 @@
       // For active lettering use the actual deformed vertices, without a
       // second pass over every particle in JS or allocations in the sampler.
       let x=1,y=1,z=solid?1:0,ptr=0,len=0;
-      if(n&&(shape===23 || (shape===18 && v[P.lettering]) || (shape===19 && layer.warp.length))){
+      if(n&&(shape>=23 || (shape===18 && v[P.lettering]) || (shape===19 && layer.warp.length))){
         if(geometry.buffer===motion.e.memory.buffer){
           ptr=geometry.byteOffset;len=geometry.length;
         }else if(shape===23){

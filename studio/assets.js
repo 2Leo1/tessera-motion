@@ -58,7 +58,7 @@
   }
   function canMap(layer) {
     const n=T.catalog.shapes.indexOf(layer.shape);
-    return n>=3&&n<=17||n===21||n===23;
+    return n>=3&&n<=17||n===21||n>=23;
   }
   class Assets {
     constructor() {
@@ -207,6 +207,13 @@
     }
     if (shape === 21) return assets.vertices(layer.asset);
     if (shape === 23) return T.animateType(motion,assets.title(layer),values);
+    if (shape===24 || shape===25) {
+      const row=motion.byId.get(layer.id);
+      const n=motion.e.tm_profile_layer(motion.ptr+motion.valuesAt,T.WIDTH,
+        motion.ptr+row.profile,row.profileLen,+layer.profile_closed,motion.ptr+motion.meshAt,65536*8);
+      if(!n)values[T.P.size]=0;
+      return motion.f32.subarray(motion.meshAt/4,motion.meshAt/4+n*8);
+    }
     if (shape <= 2 || shape >= 18) return motion.mesh(0);
     return motion.mesh(shape, detail(count,quality));
   }

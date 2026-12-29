@@ -102,6 +102,7 @@
         const tracks = T.tracks(layer), mods = T.stack(layer.mods);
         const row = {layer, run:this.runs.get(runKey(layer))||emptyRun, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
           path:chunk(4*layer.path.length), points:layer.path.length,
+          profile:chunk(4*layer.profile.length), profileLen:layer.profile.length, profileData:layer.profile,
           trace:chunk(4*layer.trace.length), traceLen:layer.trace.length, traceData:layer.trace,
           path2:chunk(4*layer.path2.length), points2:layer.path2.length, mods:chunk(16*12*4), modLen:mods.length, parent:null};
         this.byId.set(layer.id,row);
@@ -141,6 +142,7 @@
         this.f64.set(tracks,row.tracks/8);
         this.f32.set(layer.path,row.path/4);
         this.f32.set(layer.trace,row.trace/4);
+        this.f32.set(layer.profile,row.profile/4);
         this.f32.set(mods,row.mods/4);
         this.f32.set(layer.path2,row.path2/4);
       }
@@ -175,11 +177,13 @@
           row.run.key !== runKey(layer) ||
           row.brush !== this.byId.get(layer.contact) ||
           row.mask !== this.byId.get(layer.matte) || row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
+          row.profileLen!==layer.profile.length || row.profileData!==layer.profile ||
           layer.path2.length !== row.points2 || row.traceData !== layer.trace || row.traceLen !== layer.trace.length ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {
         this.set(this.scene);
       } else {
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
+        if(row.profileLen)this.f32.set(layer.profile,row.profile/4);
       }
     }
     // Update an existing key during a drag. A fresh key changes the
