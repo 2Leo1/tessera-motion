@@ -1,0 +1,158 @@
+namespace tessera.pen
+
+// A pen packet is (x,y,pressure). Thickness has its own interpolation, so a
+// hard press in place does not push the centre line forward through space.
+priv fn valid(a: [f32]) -> bool {
+    if a.is_empty() || a.len()%3!=0 || a.len()>4096*3 { return false }
+    for i in 0..a.len() {
+        let v=a[i]
+        if !v.is_finite() || v.abs()>1.0 || (i%3==2 && v<0.0) { return false }
+    }
+    true
+}
+
+@inline(always)
+priv fn span(a: [f32], i: u64, j: u64) -> f32 {
+    let dx=a[j]-a[i]
+    let dy=a[j+1]-a[i+1]
+    (dx*dx+dy*dy).sqrt()
+}
+
+@inline(always)
+priv fn clean(a: [f32], at: u64, k: u64, amount: f32, closed: bool) -> f32 {
+    let last=a.len()-3
+    if closed && at==last { return a[k] }
+    let x=a[at+k]
+    if at==0 || at==last || amount==0.0 { return x }
+    // A compact spatial filter removes small tablet jitter without relaxing
+    // deliberate corners. Treat sparse pointer packets as landmarks.
+    let left=span(a,at-3,at)
+    let right=span(a,at,at+3)
+    let width=left+right
+    if width<=1.0e-7 { return x }
+    let near=(1.0-width*3.4).clamp(0.0,1.0)
+    let goal=a[at+k-3]+(a[at+k+3]-a[at+k-3])*(left/width)
+    let gain=if k==2 { 0.4f32 } else { 0.67f32*near*near }
+    x+(goal-x)*amount*gain
+}
+
+// Hermite interpolation with tangents in the chord's own units. A pressure
+// transition remains monotone. With smoothing set to zero the path is linear.
+@inline(always)
+priv fn curve(a: f32, b: f32, c: f32, d: f32, left: f32, right: f32, t: f32, gain: f32) -> f32 {
+    let diff=c-b
+    let x=(c-a)*left-diff
+    let y=(d-b)*right-diff
+    b+diff*t+gain*t*(1.0-t)*((1.0-t)*x-t*y)
+}
+
+/// Filter pointer events and fill gaps for subsequent local brush edits.
+/// step and snap are in drawing coordinates. Both tips survive unless a
+/// sufficiently long stroke ends inside the requested snap radius.
+/// No partial output when the buffer is smaller than the input.
+pub fn fit(raw: [f32], smooth: f32, step: f32, snap: f32, mut out: [f32]) -> u32 {
+    if !valid(raw) || !smooth.is_finite() || smooth<0.0 || smooth>1.0 ||
+        !step.is_finite() || step<0.001 || step>2.0 ||
+        !snap.is_finite() || snap<0.0 || snap>0.5 || out.len()<raw.len() { return 0 }
+    let last=raw.len()-3
+    let far=0.0f32
+    let total=0.0f32
+    for i in 1..raw.len()/3 {
+        let j=3*i
+        far=std.num.max(far,span(raw,0,j))
+        total+=span(raw,j-3,j)
+    }
+    let closed=last>=9 && snap>0.0 && far>snap*2.35 && span(raw,0,last)<=snap
+    let capacity=std.num.min(out.len()/3,4096u64)
+    let max_fill=capacity-raw.len()/3
+    let length=std.num.max(total,0.00001f32)
+    let rate=std.num.min(1.0/step,max_fill.to_f32()/length)
+    let rest=0.0f32
+    let cursor=0u64
+    for i in 0..raw.len()/3 {
+        let b=i*3
+        for k in 0..3u64 { out[cursor+k]=clean(raw,b,k,smooth,closed) }
+        cursor+=3
+        if b==last || rate<=0.0 { continue }
+        let c=b+3
+        let len=span(raw,b,c)
+        rest+=std.num.max(len*rate-1.0,0.0f32)
+        let n=std.num.min(rest.floor().to_u32_sat().to_u64(),capacity-cursor/3-(last-b)/3)
+        if n==0 { continue }
+        rest-=n.to_f32()
+        let a=if b>0 { b-3 } else if closed { last-3 } else { b }
+        let d=if c<last { c+3 } else if closed { 3u64 } else { c }
+        let left=len/std.num.max(span(raw,a,b)+len,0.000001f32)
+        let right=len/std.num.max(span(raw,c,d)+len,0.000001f32)
+        for k in 0..3u64 {
+            let prev=clean(raw,a,k,smooth,closed)
+            let start=out[cursor-3+k]
+            let end=clean(raw,c,k,smooth,closed)
+            let after=clean(raw,d,k,smooth,closed)
+            for j in 1..n+1 {
+                let t=j.to_f32()/(n+1).to_f32()
+                out[cursor+3*(j-1)+k]=if k==2 { (start+(end-start)*t).clamp(0.0,1.0) }
+                    else { curve(prev,start,end,after,left,right,t,smooth).clamp(-1.0,1.0) }
+            }
+        }
+        cursor+=3*n
+    }
+    (cursor/3).to_u32()
+}
+
+/// Pull a drawing locally around a pen location. Always call from the
+/// original points at pointer-down. This makes returning to zero drift-free.
+pub fn pull(xyp: [f32], x: f32, y: f32, dx: f32, dy: f32, reach: f32, mut out: [f32]) -> u32 {
+    if !valid(xyp) || out.len()<xyp.len() || !x.is_finite() || !y.is_finite() ||
+        !dx.is_finite() || !dy.is_finite() || !reach.is_finite() ||
+        dx.abs()>4.0 || dy.abs()>4.0 || x.abs()>2.0 || y.abs()>2.0 ||
+        reach<0.001 || reach>4.0 { return 0 }
+    let inv=1.0/(reach*reach)
+    for i in 0..xyp.len()/3 {
+        let j=3*i
+        let a=xyp[j]-x
+        let b=xyp[j+1]-y
+        let f=(1.0-(a*a+b*b)*inv).clamp(0.0,1.0)
+        let w=f*f*f
+        out[j]=(xyp[j]+dx*w).clamp(-1.0,1.0)
+        out[j+1]=(xyp[j+1]+dy*w).clamp(-1.0,1.0)
+        out[j+2]=xyp[j+2]
+    }
+    (xyp.len()/3).to_u32()
+}
+
+/// Distance to a polyline, squared. The eraser can hit a stroke anywhere,
+/// even on a segment whose endpoints lie outside the brush.
+pub fn distance(xyp: [f32], x: f32, y: f32) -> f32 {
+    if !valid(xyp) || !x.is_finite() || !y.is_finite() ||
+        x.abs()>2.0 || y.abs()>2.0 { return -1.0 }
+    let u=xyp[0]
+    let v=xyp[1]
+    let best=(x-u)*(x-u)+(y-v)*(y-v)
+    for i in 1..xyp.len()/3 {
+        let j=i*3
+        let a=xyp[j]-u
+        let b=xyp[j+1]-v
+        let t=(((x-u)*a+(y-v)*b)/std.num.max(a*a+b*b,1.0e-14f32)).clamp(0.0,1.0)
+        let h=x-u-a*t
+        let k=y-v-b*t
+        best=std.num.min(best,h*h+k*k)
+        u=xyp[j]
+        v=xyp[j+1]
+    }
+    best
+}
+@export("tm_pen_fit")
+pub fn fit_api(raw: [f32], smooth: f32, step: f32, snap: f32, mut out: [f32]) -> u32 {
+    fit(raw,smooth,step,snap,mut out)
+}
+
+@export("tm_pen_pull")
+pub fn pull_api(xyp: [f32], x: f32, y: f32, dx: f32, dy: f32, reach: f32, mut out: [f32]) -> u32 {
+    pull(xyp,x,y,dx,dy,reach,mut out)
+}
+
+@export("tm_pen_distance")
+pub fn distance_api(xyp: [f32], x: f32, y: f32) -> f32 {
+    distance(xyp,x,y)
+}
