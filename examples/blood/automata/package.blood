@@ -1,0 +1,5 @@
+Package {
+    name: "automata"
+    entry: "automata.main"
+    deps: [Dep { name: "tessera" }]
+}

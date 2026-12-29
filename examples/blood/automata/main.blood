@@ -1,0 +1,766 @@
+namespace automata
+
+// CAT & CLOCKWORK
+// Run `blood run --offline` here and open automata.tessera in Studio.
+// Try changing trace_lift in footlights or trace_length in keyboard.
+//
+// The mouse runs along the footlights, stops under the cat's nose and
+// springs away. All timing below is in seconds on an eight-second stage.
+priv const INK: str = "#080f1c"
+priv const ENAMEL: str = "#102a39"
+priv const JADE: str = "#22626a"
+priv const BRASS: str = "#ce8441"
+priv const GOLD: str = "#ffc864"
+priv const LIGHT: str = "#ffefaf"
+priv const CRIMSON: str = "#cc2a38"
+
+// Layers are painted from the back of the theatre to the front.
+// Call section after a group of parts to file them together in Studio.
+priv fn scene() -> tessera.Project fails { tessera.native.Invalid } {
+    let film = tessera.Project {
+        name: "Cat & Clockwork", duration: 8.0, width: 1920, height: 1080, fps: 60,
+        projection: "ortho", background: "#0b172a", vignette: 0.54, grain: 0.12, bloom: 0.16,
+    }
+    stamps(mut film)?
+    pupil(mut film)?
+    plates(mut film)
+    backdrop(mut film)
+    section(mut film, "Clock")
+    drapery(mut film)?
+    section(mut film, "Curtains")
+    coat(mut film)
+    section(mut film, "Collar and bell")
+    mask(mut film)
+    decoration(mut film)
+    section(mut film, "Cat")
+    eye(mut film, -1.0)
+    section(mut film, "Left eye")
+    eye(mut film, 1.0)
+    wink(mut film)
+    section(mut film, "Right eye")
+    muzzle(mut film)
+    section(mut film, "Whiskers")
+    paw(mut film, -1.0, 0.91)
+    section(mut film, "Left paw")
+    paw(mut film, 1.0, 3.1)
+    section(mut film, "Right paw")
+    keyboard(mut film)
+    section(mut film, "Keyboard")
+    mouse(mut film)
+    section(mut film, "Wind-up mouse")
+    footlights(mut film)
+    film
+}
+
+priv fn section(mut film: tessera.Project, name: str) {
+    let i = film.layers.len()
+    while i > 0 {
+        i -= 1
+        if film.layers[i].folder != "" { break }
+        film.layers[i].folder = name.clone()
+    }
+}
+
+priv fn shape(name: str, parent: str, x: f32, y: f32, kind: str, pigment: str,
+              w: f32, h: f32) -> tessera.Layer {
+    let size = w.max(h)
+    tessera.Layer {
+        name: name.clone(), parent: parent.clone(), shape: kind.clone(),
+        color: pigment.clone(), palette: "solid", x, y, size, sx: w/size, sy: h/size,
+    }
+}
+
+priv fn ring(name: str, parent: str, color: str, x: f32, y: f32,
+             diameter: f32, stroke: f32) -> tessera.Layer {
+    let rim = shape(name, parent, x, y, "ring", color, diameter, diameter)
+    rim.stroke = stroke
+    rim
+}
+
+priv fn clock(name: str, parent: str, x: f32, y: f32, kind: str, color: str,
+              count: f32, radius: f32, w: f32, h: f32, speed: f32) -> tessera.Layer {
+    let rim = shape(name, parent, x, y, kind, color, w, h)
+    rim.count = count
+    rim.layout = "ring"
+    rim.radius = radius
+    rim.fan = 1.0
+    rim.motion = "orbit"
+    rim.speed = speed
+    rim
+}
+
+priv fn sway(mut layer: tessera.Layer, field: str, amount: f32, rate: f32, phase: f32) {
+    layer.bindings.push(tessera.Binding {
+        field: field.clone(), source: "sine", amount, rate, phase,
+    })
+}
+
+priv fn poses(mut layer: tessera.Layer, field: str, values: [f64]) {
+    for k in 0..values.len()/2 { layer.key(field, values[2*k], values[2*k+1], "sine") }
+}
+
+// Three tiny line segments per interval turn the puppet's control points
+// into a Catmull–Rom curve. Repeat each endpoint for its missing neighbor.
+priv fn curve(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
+    let v = 2.0*a-5.0*b+4.0*c-d
+    let w = 3.0*(b-c)+d-a
+    b+0.5*t*(c-a+t*(v+t*w))
+}
+
+priv fn line(name: str, parent: str, pigment: str, stroke: f32,
+             points: [f32]) -> tessera.Layer {
+    let last = points.len()-2
+    let l = tessera.Layer {
+        name: name.clone(), parent: parent.clone(), size: 0.0, stroke, links: "chain",
+        count: (3*last/2+1).to_f32(), layout: "path", radius: 1024.0,
+        palette: "solid", color: pigment.clone(),
+    }
+    for k in 0..last/2 {
+        let i = k*2
+        let a = if i == 0 { 0u64 } else { i-2 }
+        let d = std.num.min(i+4, last)
+        for j in 0..3u32 {
+            let t = j.to_f32()/3.0
+            let x = curve(points[a], points[i], points[i+2], points[d], t)
+            let y = curve(points[a+1], points[i+1], points[i+3], points[d+1], t)
+            l.point(x/1024.0, y/1024.0, 0.0)
+        }
+    }
+    l.point(points[last]/1024.0, points[last+1]/1024.0, 0.0)
+    l
+}
+
+// The renderer can also make small, reusable stamps. The project embeds
+// these transparent PNGs so every copy takes its engraving along for a ride.
+priv fn stamp(mut film: tessera.Project, id: str, move art: tessera.Project)
+              fails { tessera.native.Invalid } {
+    let r = tessera.native.init(move art, tessera.native.Options {samples: 2})?
+    if !tessera.native.draw(mut r, 0.0) {
+        fail tessera.native.Invalid {message: "Could not draw $id"}
+    }
+    let pixels = std.enc.base64_str(tessera.native.png(r), .Standard)
+    film.assets.push(tessera.Asset {
+        id: id.clone(), name: id.clone(), kind: "image", data: "data:image/png;base64,$pixels",
+    })
+}
+
+priv fn stamps(mut film: tessera.Project) fails { tessera.native.Invalid } {
+    let soft = tessera.Project {width: 96, height: 96, transparent: true}
+    for i in 1..96u32 {
+        let d = 96.0-i.to_f32()
+        soft.add(tessera.Layer {size: d, color: "#ffffff", opacity: 0.08*(1.0-d/96.0)})
+    }
+    stamp(mut film, "Light", move soft)?
+
+    let key = tessera.Project {width: 48, height: 246, transparent: true}
+    key.add(shape("Shadow", "", 0.0, 0.0, "rect", "#521d28", 48.0, 246.0))
+    key.add(shape("Brass", "", -0.5, -1.0, "rect", "#b76b41", 45.0, 244.0))
+    let ivory = shape("Ivory", "", -2.0, -5.0, "rect", LIGHT, 40.0, 236.0)
+    ivory.bevel = 0.025
+    key.add(move ivory)
+    key.add(shape("Light", "", -19.0, 0.0, "rect", "#fffce0", 3.0, 216.0))
+    key.add(shape("Gold leaf", "", -2.0, 72.0, "rect", "#db9756", 38.0, 3.0))
+    key.add(shape("Inlay", "", -2.0, 42.0, "diamond", BRASS, 16.0, 34.0))
+    key.add(shape("Reflection", "", -2.0, 40.0, "diamond", "#fffcdb", 8.0, 18.0))
+    stamp(mut film, "Ivory", move key)?
+
+    let dark = tessera.Project {width: 30, height: 126, transparent: true}
+    let block = shape("Ebony", "", 0.0, 0.0, "rect", INK, 30.0, 126.0)
+    block.bevel = 0.06
+    dark.add(move block)
+    dark.add(shape("Glint", "", -10.0, -3.0, "rect", "#375061", 2.0, 106.0))
+    dark.add(shape("Facet", "", 0.0, 46.0, "rect", "#172c41", 24.0, 14.0))
+    dark.add(shape("Pin", "", 0.0, -47.0, "disc", BRASS, 6.0, 6.0))
+    stamp(mut film, "Ebony", move dark)?
+}
+
+priv fn glow(parent: str, color: str, x: f32, y: f32, w: f32, h: f32,
+            opacity: f32) -> tessera.Layer {
+    let l = shape("Lamplight", parent, x, y, "image", color, w, h)
+    l.asset = "Light"
+    l.blend = "add"
+    l.opacity = opacity
+    l
+}
+
+// A trace triple is a fraction of the stroke followed by a screen direction.
+priv fn mark(mut layer: tessera.Layer, fraction: f32, dx: f32, dy: f32) {
+    layer.trace.push(fraction)
+    layer.trace.push(dx)
+    layer.trace.push(dy)
+}
+
+// Invert the mouse's X keys. Between the two runs the wheels stop for
+// 0.825 seconds. The leftmost keys fire just before the loop wraps.
+priv fn crossing(x: f32) -> f32 {
+    if x < 0.0 { 1.625 + x/320.0 } else { 2.45 + x/400.0 }
+}
+
+// The last layer stays selected when the file opens. Press W in Studio
+// to change how high the lights jump or how long they stay in the air.
+priv fn footlights(mut film: tessera.Project) {
+    let light = tessera.Layer {
+        name: "Footlights", id: "Footlights", folder: "Time brush", shape: "diamond",
+        layout: "line", count: 81.0, radius: 960.0, y: 530.0, size: 12.0, sy: 1.28,
+        color: "#ff9347", end_color: LIGHT, palette: "alternate",
+        trace_loop: true, trace_mode: "spring", trace_start: 6.78, trace_span: 6.23,
+        trace_length: 1.55, trace_lift: 237.0,
+    }
+    for i in 0..81u32 {
+        let x = i.to_f32()*24.0-960.0
+        mark(mut light, (crossing(x)-crossing(-960.0))/light.trace_span, 0.0, -1.0)
+    }
+    film.add(move light)
+}
+
+priv fn keyboard(mut film: tessera.Project) {
+    film.add(shape("Stage", "", 0.0, 461.0, "rect", "#280f20", 1920.0, 220.0))
+    film.add(shape("Rail", "", 0.0, 347.0, "rect", BRASS, 1920.0, 20.0))
+    let keys = tessera.Layer {
+        name: "Ivory wave", shape: "image", asset: "Ivory",
+        layout: "line", count: 41.0, radius: 960.0, size: 246.0, y: 465.0,
+        color: "#efad64", end_color: "#ffffff", palette: "pulse", turns: 1.0,
+        trace_mode: "spring", trace_loop: true, trace_lift: 69.0, trace_length: 1.35,
+        trace_start: film.duration.to_f32()+crossing(-960.0), trace_span: crossing(960.0)-crossing(-960.0),
+    }
+    let ebony = tessera.Layer {
+        name: "Ebony", shape: "image", asset: "Ebony", size: 113.0,
+        layout: "path", radius: 960.0, y: 389.0, color: "#ffffff", palette: "solid",
+        trace_loop: true, trace_lift: 55.0, trace_length: 1.18,
+        trace_start: keys.trace_start, trace_span: keys.trace_span,
+    }
+    for i in 0..41u32 {
+        let x = i.to_f32()*48.0-960.0
+        let tick = (crossing(x)-crossing(-960.0))/keys.trace_span
+        mark(mut keys, tick.clamp(0.0, 1.0), 0.0, -1.0)
+        if i%7 != 2 && i%7 != 6 && i < 40 {
+            ebony.point((x+24.0)/960.0, 0.0, 0.0)
+            mark(mut ebony, (crossing(x+24.0)-crossing(-960.0))/keys.trace_span, 0.0, -1.0)
+        }
+    }
+    ebony.count = (ebony.path.len()/3).to_f32()
+    film.add(move keys)
+    film.add(move ebony)
+    film.add(shape("Apron", "", 0.0, 529.0, "rect", "#531625", 1920.0, 32.0))
+    film.add(shape("Braid", "", 0.0, 517.0, "rect", GOLD, 1920.0, 5.0))
+}
+
+// A handful of sheet-metal silhouettes, drawn as closed cubic curves in
+// a 1000-unit square. The same thin brass plate can be flipped and painted.
+priv fn outline(mut film: tessera.Project, id: str, points: [f32]) {
+    let source = ""
+    let face = "f"
+    let count = 0u64
+    for k in 0..(points.len()-2)/6 {
+        let i = k*6
+        for n in 0..12u32 {
+            let t = n.to_f32()/12.0
+            let a = 1.0-t
+            let x = a*a*a*points[i]+3.0*a*a*t*points[i+2]+3.0*a*t*t*points[i+4]+t*t*t*points[i+6]
+            let y = a*a*a*points[i+1]+3.0*a*a*t*points[i+3]+3.0*a*t*t*points[i+5]+t*t*t*points[i+7]
+            source.push("v ${x.round().to_i32()} ${-y.round().to_i32()} 0\n")
+            count += 1
+            face.push(" $count")
+        }
+    }
+    source.push(face)
+    film.assets.push(tessera.Asset {id: id.clone(), name: id.clone(), kind: "obj", data: move source})
+}
+
+priv fn plates(mut film: tessera.Project) {
+    outline(mut film, "Mask", [
+        500.0, 0.0,
+        775.0, 0.0, 925.0, 205.0, 936.0, 506.0,
+        940.0, 548.0, 970.0, 565.0, 1000.0, 574.0,
+        985.0, 612.0, 960.0, 651.0, 930.0, 675.0,
+        938.0, 683.0, 951.0, 692.0, 968.0, 696.0,
+        867.0, 922.0, 645.0, 1000.0, 500.0, 1000.0,
+        355.0, 1000.0, 133.0, 922.0, 32.0, 696.0,
+        49.0, 692.0, 62.0, 683.0, 70.0, 675.0,
+        40.0, 651.0, 15.0, 612.0, 0.0, 574.0,
+        30.0, 565.0, 60.0, 548.0, 64.0, 506.0,
+        75.0, 205.0, 225.0, 0.0, 500.0, 0.0,
+    ])
+    outline(mut film, "Ear", [
+        0.0, 545.0,
+        196.0, 326.0, 640.0, 38.0, 902.0, 0.0,
+        1010.0, -13.0, 1032.0, 663.0, 933.0, 939.0,
+        756.0, 1091.0, 162.0, 943.0, 0.0, 545.0,
+    ])
+    outline(mut film, "Quill", [
+        0.0, 925.0,
+        187.0, 464.0, 607.0, 84.0, 1000.0, 0.0,
+        635.0, 176.0, 380.0, 588.0, 172.0, 968.0,
+        131.0, 1030.0, 42.0, 995.0, 0.0, 925.0,
+    ])
+}
+
+priv fn plate(name: str, parent: str, x: f32, y: f32, model: str, color: str,
+              w: f32, h: f32) -> tessera.Layer {
+    let l = shape(name, parent, x, y, "mesh", color, w.abs(), h)
+    l.asset = model.clone()
+    if w < 0.0 { l.turn = 180.0 }
+    l
+}
+
+priv fn ear(mut film: tessera.Project, sign: f32) {
+    let right = sign > 0.0
+    let id = if right { "Right ear" } else { "Left ear" }
+    let hinge = shape(id, "Face", sign*233.0, -56.0, "disc", BRASS, 66.0, 66.0)
+    hinge.id = id.clone()
+    let cue = if right { 2.45f64 } else { 6.1f64 }
+    let dir = sign.to_f64()
+    poses(mut hinge, "rz", [cue-0.18, 0.0, cue, 20.0*dir, cue+0.12, -6.0*dir,
+                          cue+0.27, 8.0*dir, cue+0.5, 0.0])
+    sway(mut hinge, "rz", sign*3.0, 3.0, 0.2*sign)
+    film.add(move hinge)
+    film.add(plate("Gilt edge", id, 20.0*sign, -114.0, "Ear", GOLD, 295.0*sign, 346.0))
+    film.add(plate("Enamel", id, 20.0*sign, -111.0, "Ear", INK, 284.0*sign, 337.0))
+    film.add(plate("Rim", id, 29.0*sign, -103.0, "Ear", JADE, 248.0*sign, 286.0))
+    film.add(plate("Lining", id, 37.0*sign, -97.0, "Ear", "#732037", 218.0*sign, 236.0))
+    film.add(plate("Vermilion", id, 47.0*sign, -80.0, "Ear", "#e04c3a", 185.0*sign, 182.0))
+    film.add(plate("Glint", id, 59.0*sign, -115.0, "Quill", "#ff9756", 99.0*sign, 117.0))
+    film.add(glow(id, "#fd6633", 67.0*sign, -119.0, 180.0, 230.0, 0.32))
+}
+
+// The rotating head is the common parent for ears, eyes and whiskers.
+priv fn mask(mut film: tessera.Project) {
+    let face = shape("Watch the mouse", "", 0.0, -93.0, "disc", INK, 90.0, 90.0)
+    face.id = "Face"
+    poses(mut face, "x", [0.0, -104.0, 0.48, -123.0, 1.52, 0.0, 2.4, 0.0,
+                        3.42, 130.0, 4.7, 167.0, 5.6, 15.0, 6.32, -165.0, 8.0, -104.0])
+    poses(mut face, "y", [0.0, -88.0, 0.62, -110.0, 0.96, -50.0, 1.54, -89.0,
+                        2.33, -30.0, 2.7, -103.0, 3.19, -49.0, 3.6, -95.0,
+                        4.8, -73.0, 5.32, -111.0, 6.24, -64.0, 8.0, -88.0])
+    poses(mut face, "rz", [0.0, -4.0, 0.67, -9.0, 1.18, 5.0, 1.78, 0.0,
+                         2.35, -8.0, 2.9, 8.0, 3.38, -5.0, 4.54, 10.0, 5.44, -6.0,
+                         5.94, 1.0, 6.3, -11.0, 8.0, -4.0])
+    film.add(move face)
+    ear(mut film, -1.0)
+    ear(mut film, 1.0)
+    film.add(plate("Outline", "Face", 0.0, 5.0, "Mask", INK, 854.0, 552.0))
+    film.add(plate("Brass", "Face", 0.0, 0.0, "Mask", BRASS, 840.0, 540.0))
+    film.add(plate("Polished lip", "Face", 0.0, -5.0, "Mask", LIGHT, 832.0, 528.0))
+    film.add(plate("Bezel", "Face", 0.0, -3.0, "Mask", JADE, 822.0, 518.0))
+    film.add(plate("Midnight", "Face", 0.0, 3.0, "Mask", INK, 806.0, 501.0))
+    film.add(plate("Enamel", "Face", 0.0, -10.0, "Mask", ENAMEL, 800.0, 474.0))
+    film.add(glow("Face", "#2f8988", 0.0, -105.0, 632.0, 275.0, 0.43))
+    film.add(glow("Face", "#0f5f75", 0.0, 60.0, 720.0, 388.0, 0.32))
+}
+
+priv fn pupil(mut film: tessera.Project) fails { tessera.native.Invalid } {
+    let lens = tessera.Project {width: 84, height: 140, transparent: true}
+    lens.add(shape("Rim", "", 0.0, 0.0, "disc", "#d16d20", 84.0, 140.0))
+    lens.add(shape("Glass", "", 0.0, -1.0, "disc", INK, 80.0, 138.0))
+    lens.add(shape("Reflection", "", 3.0, 33.0, "disc", JADE, 50.0, 48.0))
+    lens.add(shape("Velvet", "", 0.0, 23.0, "disc", INK, 57.0, 54.0))
+    lens.add(shape("Gleam", "", -11.0, -30.0, "disc", "#fffdee", 27.0, 27.0))
+    lens.add(shape("Pin", "", 11.0, -15.0, "disc", "#ffffff", 9.0, 9.0))
+    stamp(mut film, "Pupil", move lens)?
+}
+
+// Keep horizontal tracking live under the lids. After two shared blinks
+// the right eye stays closed for a few frames to wink at the audience.
+priv fn blink(mut l: tessera.Layer) {
+    let sy = l.sy.to_f64()
+    for t in [1.32f64, 3.61f64] {
+        poses(mut l, "sy", [t-0.09, sy, t, sy*0.018, t+0.14, sy])
+    }
+    if l.parent == "Right eye" {
+        poses(mut l, "sy", [5.62, sy, 5.73, 0.002, 5.82, 0.002, 5.95, sy])
+        poses(mut l, "opacity", [5.7, 1.0, 5.73, 0.0, 5.82, 0.0, 5.85, 1.0])
+    }
+}
+
+priv fn eye(mut film: tessera.Project, sign: f32) {
+    let id = if sign < 0.0 { "Left eye" } else { "Right eye" }
+    let socket = shape(id, "Face", 164.0*sign, -12.0, "disc", INK, 269.0, 269.0)
+    socket.id = id.clone()
+    film.add(move socket)
+    film.add(clock("Escapement", id, 0.0, 0.0, "rect", BRASS, 32.0, 129.0, 19.0, 11.0, sign))
+    film.add(ring("Outer rim", id, "#88481e", 0.0, 3.0, 256.0, 17.0))
+    film.add(ring("Gilt rim", id, GOLD, 0.0, -2.0, 252.0, 9.0))
+    film.add(ring("Inner rim", id, BRASS, 0.0, 0.0, 226.0, 2.0))
+    film.add(clock("Fasteners", id, 0.0, 0.0, "disc", LIGHT, 8.0, 122.0, 6.0, 6.0, -sign))
+    let amber = shape("Amber", id, 0.0, 0.0, "disc", "#fa842a", 214.0, 214.0)
+    blink(mut amber)
+    film.add(move amber)
+    let iris = shape("Iris", id, 0.0, 0.0, "disc", GOLD, 194.0, 202.0)
+    blink(mut iris)
+    film.add(move iris)
+    let shell = shape("Iris light", id, 0.0, 0.0, "disc", "#ffe687", 167.0, 184.0)
+    blink(mut shell)
+    film.add(move shell)
+    let lens = tessera.Layer {
+        name: "Look", parent: id.clone(), shape: "image", asset: "Pupil",
+        size: 132.0, color: "#ffffff", y: 14.0,
+    }
+    let s = sign.to_f64()
+    poses(mut lens, "x", [0.0, -45.0, 0.62, -32.0, 1.3, -10.0, 1.64, -21.0*s,
+                        2.26, -34.0*s, 2.82, 21.0, 3.56, 36.0, 4.52, 49.0,
+                        5.18, 49.0, 5.35, 0.0, 5.9, 0.0, 6.08, -47.0, 8.0, -45.0])
+    poses(mut lens, "sx", [0.0, 0.88, 1.1, 0.69, 1.54, 0.9, 2.29, 1.21,
+                         2.61, 0.7, 4.2, 0.87, 5.36, 1.36, 6.08, 0.65, 8.0, 0.88])
+    poses(mut lens, "y", [0.0, 15.0, 0.85, 21.0, 1.32, 0.0, 1.53, 26.0, 2.33, 26.0,
+                         3.16, 12.0, 3.61, 0.0, 3.85, 18.0, 5.0, 15.0, 5.35, 0.0,
+                         5.93, 0.0, 6.12, 12.0, 8.0, 15.0])
+    blink(mut lens)
+    film.add(move lens)
+    let gleam = glow(id, "#ffa72c", 0.0, 0.0, 364.0, 364.0, 0.1)
+    sway(mut gleam, "opacity", 0.06, 5.0, 0.0)
+    film.add(move gleam)
+}
+
+priv fn muzzle(mut film: tessera.Project) {
+    for s in [-1.0f32, 1.0f32] {
+        film.add(shape("Muzzle", "Face", s*54.0, 126.0, "disc", "#174653", 145.0, 96.0))
+        let smile = line("Smile", "Face", INK, 10.0, [
+            0.0, 108.0, 0.0, 133.0, 9.0*s, 148.0, 25.0*s, 158.0, 44.0*s, 161.0,
+            63.0*s, 158.0, 83.0*s, 148.0, 94.0*s, 133.0,
+        ])
+        film.add(move smile)
+        let tooth = shape("Fang", "Face", 72.0*s, 168.0, "triangle", LIGHT, 22.0, 29.0)
+        tooth.roll = 180.0-21.0*s
+        film.add(move tooth)
+        film.add(shape("Freckle", "Face", s*58.0, 105.0, "disc", GOLD, 7.0, 7.0))
+        film.add(shape("Freckle", "Face", s*80.0, 115.0, "disc", BRASS, 6.0, 6.0))
+        film.add(shape("Freckle", "Face", s*54.0, 127.0, "disc", GOLD, 5.0, 5.0))
+        for i in 0..3u32 {
+            let k = i.to_f32()-1.0
+            let strand = line("Whisker", "Face", GOLD, 3.2, [
+                0.0, 0.0, 80.0*s, -5.0, 154.0*s, -7.0, 239.0*s, -2.0, 310.0*s, 11.0, 374.0*s, 27.0,
+            ])
+            strand.x = s*(242.0-i.to_f32()*21.0)
+            strand.y = 135.0+25.0*k
+            strand.rz = (11.0*k-4.5)*s
+            strand.palette = "gradient"
+            strand.end_color = "#ffc586"
+            sway(mut strand, "rz", s*4.8, 4.0, 0.15*k)
+            film.add(move strand)
+        }
+    }
+    let nose = shape("Nose", "Face", 0.0, 98.0, "triangle", INK, 101.0, 52.0)
+    nose.roll = 180.0
+    film.add(move nose)
+    let ruby = shape("Ruby", "Face", 0.0, 97.0, "triangle", "#ff5e43", 76.0, 38.0)
+    ruby.roll = 180.0
+    film.add(move ruby)
+    film.add(shape("Facet", "Face", -14.0, 85.0, "diamond", LIGHT, 18.0, 7.0))
+}
+
+// A parabola on each side of the apex. A linear time axis and Bézier
+// control heights 0, 2/3, 1, 1 give 2t−t² on ascent. Reverse for descent.
+priv fn leap(mut axle: tessera.Layer, start: f64, peak: f64, end: f64, height: f64) {
+    axle.keys.push(tessera.Key {
+        field: "y", time: start, value: 286.0, ease: "bezier",
+        x1: 1.0/3.0, y1: 2.0/3.0, x2: 2.0/3.0, y2: 1.0,
+    })
+    axle.keys.push(tessera.Key {
+        field: "y", time: peak, value: height, ease: "bezier",
+        x1: 1.0/3.0, y1: 0.0, x2: 2.0/3.0, y2: 1.0/3.0,
+    })
+    axle.key("y", end, 282.0, "out")
+}
+
+priv fn run(mut part: tessera.Layer) {
+    part.key("x", 0.0, -520.0, "linear")
+    part.key("x", 1.625, 0.0, "hold")
+    part.key("x", 2.45, 0.0, "linear")
+    // Both sides of the reset are in the wings.
+    part.key("x", 5.5, 1220.0, "linear")
+    part.key("x", 5.5, -1320.0, "linear")
+    part.key("x", 8.0, -520.0, "linear")
+}
+
+priv fn mouse(mut film: tessera.Project) {
+    outline(mut film, "Mouse", [
+        1000.0, 720.0,
+        884.0, 929.0, 581.0, 1000.0, 370.0, 1000.0,
+        119.0, 1000.0, 0.0, 868.0, 0.0, 592.0,
+        0.0, 283.0, 155.0, 0.0, 341.0, 0.0,
+        654.0, 0.0, 768.0, 324.0, 1000.0, 720.0,
+    ])
+    let axle = shape("Run and jump", "", 0.0, 278.0, "disc", INK, 34.0, 34.0)
+    axle.id = "Mouse"
+    let shadow = glow("", INK, 0.0, 337.0, 318.0, 50.0, 0.75)
+    shadow.name = "Ground shadow"
+    shadow.blend = "normal"
+    run(mut shadow)
+    film.add(move shadow)
+    run(mut axle)
+    axle.key("y", 0.54, 278.0, "in")
+    leap(mut axle, 0.58, 0.9, 1.22, 169.0)
+    poses(mut axle, "y", [1.33, 269.0, 1.49, 278.0, 1.84, 278.0, 2.2, 264.0, 2.45, 278.0])
+    leap(mut axle, 2.66, 3.11, 3.56, 111.0)
+    poses(mut axle, "y", [3.69, 256.0, 3.83, 278.0])
+    poses(mut axle, "rz", [0.54, 0.0, 0.76, -19.0, 1.08, 17.0, 1.31, -4.0, 1.51, 0.0,
+                         1.82, 0.0, 2.15, -22.0, 2.43, 5.0, 2.61, 0.0, 2.85, -25.0,
+                         3.38, 22.0, 3.59, -4.0, 3.78, 0.0])
+    sway(mut axle, "y", 2.0, 32.0, 0.0)
+    film.add(move axle)
+    let tail = line("Copper tail", "Mouse", "#ff9358", 5.0, [
+        0.0, 0.0, -20.0, -3.0, -37.0, -16.0, -49.0, -41.0, -63.0, -55.0,
+        -82.0, -57.0, -98.0, -52.0, -109.0, -39.0, -114.0, -20.0, -123.0, -4.0,
+        -137.0, 7.0, -158.0, 12.0, -181.0, 7.0,
+    ])
+    tail.x = -73.0
+    tail.y = 7.0
+    sway(mut tail, "rz", 11.0, 8.0, 0.0)
+    film.add(move tail)
+    film.add(glow("Mouse", "#fc863e", 0.0, 0.0, 375.0, 261.0, 0.3))
+    let stem = shape("Winder", "Mouse", -51.0, -45.0, "rect", GOLD, 8.0, 61.0)
+    stem.id = "Key"
+    stem.roll = -22.0
+    sway(mut stem, "ry", 71.0, 6.0, 0.0)
+    film.add(move stem)
+    for s in [-1.0f32, 1.0f32] {
+        film.add(ring("Key", "Key", GOLD, 12.0*s, -39.0, 29.0, 6.0))
+    }
+    film.add(shape("Far ear", "Mouse", 43.0, -44.0, "disc", "#861336", 52.0, 50.0))
+    film.add(plate("Outline", "Mouse", 0.0, 0.0, "Mouse", INK, 197.0, 109.0))
+    film.add(plate("Base", "Mouse", 0.0, -2.0, "Mouse", "#a41337", 187.0, 100.0))
+    film.add(plate("Lacquer", "Mouse", 0.0, -9.0, "Mouse", "#ff4435", 180.0, 86.0))
+    film.add(plate("Belly", "Mouse", 46.0, 17.0, "Mouse", LIGHT, 79.0, 34.0))
+    film.add(shape("Nose", "Mouse", 93.0, 12.0, "disc", INK, 22.0, 22.0))
+    film.add(shape("Nose glint", "Mouse", 89.0, 9.0, "disc", LIGHT, 7.0, 7.0))
+    film.add(shape("Porthole", "Mouse", 48.0, -7.0, "disc", GOLD, 29.0, 29.0))
+    film.add(shape("Eye", "Mouse", 48.0, -7.0, "disc", INK, 23.0, 23.0))
+    film.add(shape("Gleam", "Mouse", 52.0, -11.0, "disc", "#fffdf1", 8.0, 8.0))
+    film.add(shape("Ear rim", "Mouse", 10.0, -38.0, "disc", "#7d1230", 66.0, 66.0))
+    film.add(shape("Ear", "Mouse", 10.0, -39.0, "disc", GOLD, 60.0, 60.0))
+    film.add(shape("Lining", "Mouse", 11.0, -38.0, "disc", "#ff7750", 46.0, 46.0))
+    film.add(shape("Stud", "Mouse", 17.0, -29.0, "disc", LIGHT, 14.0, 14.0))
+    film.add(line("Seam", "Mouse", GOLD, 2.0, [-10.0, -12.0, -21.0, 5.0, -23.0, 21.0, -21.0, 41.0]))
+    film.add(line("Glint", "Mouse", LIGHT, 4.0, [-72.0, -19.0, -59.0, -32.0, -49.0, -37.0, -35.0, -40.0]))
+    for x in [-47.0f32, 42.0f32] {
+        film.add(shape("Tyre", "Mouse", x, 40.0, "disc", INK, 46.0, 46.0))
+        film.add(shape("Hub", "Mouse", x, 40.0, "disc", BRASS, 36.0, 36.0))
+        let wheel = clock("Spokes", "Mouse", x, 40.0, "rect", LIGHT, 6.0, 10.0, 14.0, 4.0, 0.0)
+        wheel.key("rz", 0.0, 0.0, "linear")
+        wheel.key("rz", 1.625, 1290.0, "hold")
+        wheel.key("rz", 2.45, 1290.0, "linear")
+        wheel.key("rz", 5.5, 4320.0, "linear")
+        wheel.key("rz", 8.0, 6300.0, "linear")
+        film.add(move wheel)
+        film.add(shape("Bolt", "Mouse", x, 40.0, "disc", INK, 10.0, 10.0))
+    }
+}
+
+priv fn coat(mut film: tessera.Project) {
+    film.add(shape("Shoulders", "", 0.0, 366.0, "disc", INK, 969.0, 565.0))
+    film.add(shape("Breastplate", "", 0.0, 364.0, "disc", JADE, 866.0, 531.0))
+    film.add(shape("Lacquer", "", 0.0, 365.0, "disc", ENAMEL, 848.0, 516.0))
+    film.add(shape("Shirt", "", 0.0, 320.0, "disc", INK, 536.0, 402.0))
+    film.add(shape("Collar", "", 0.0, 156.0, "disc", "#891336", 607.0, 173.0))
+    film.add(shape("Velvet", "", 0.0, 141.0, "disc", CRIMSON, 596.0, 161.0))
+    let clip = shape("Clasp", "", 0.0, 209.0, "disc", GOLD, 38.0, 38.0)
+    clip.id = "Clasp"
+    sway(mut clip, "rz", 13.0, 3.0, 0.125)
+    film.add(move clip)
+    film.add(shape("Bell", "Clasp", 0.0, 62.0, "disc", BRASS, 112.0, 112.0))
+    film.add(shape("Brass", "Clasp", 0.0, 56.0, "disc", GOLD, 106.0, 104.0))
+    film.add(shape("Keyhole", "Clasp", 0.0, 57.0, "disc", INK, 28.0, 28.0))
+    film.add(shape("Slot", "Clasp", 0.0, 93.0, "rect", INK, 7.0, 51.0))
+    film.add(shape("Glint", "Clasp", -17.0, 28.0, "disc", LIGHT, 20.0, 13.0))
+}
+
+// Wind up the piston, reach past the mouse and recoil on impact.
+// Mirroring the same mechanism keeps the two misses in character.
+priv fn paw(mut film: tessera.Project, sign: f32, hit: f64) {
+    let id = if sign < 0.0 { "Left paw" } else { "Right paw" }
+    let s = sign.to_f64()
+    let piston = shape(id, "", sign*452.0, 251.0, "rect", INK, 119.0, 125.0)
+    piston.id = id.clone()
+    poses(mut piston, "x", [hit-0.8, 452.0*s, hit-0.36, 550.0*s,
+                          hit-0.2, 506.0*s, hit, 292.0*s, hit+0.38, 330.0*s, hit+0.91, 452.0*s])
+    piston.key("y", hit-0.8, 251.0, "sine")
+    piston.key("y", hit-0.28, 41.0, "smooth")
+    piston.key("y", hit-0.18, 49.0, "in")
+    piston.key("y", hit, 257.0, "out")
+    piston.key("y", hit+0.11, 210.0, "in")
+    piston.key("y", hit+0.21, 255.0, "sine")
+    piston.key("y", hit+0.91, 251.0, "smooth")
+    poses(mut piston, "rz", [hit-0.8, 0.0, hit-0.25, 18.0*s,
+                           hit, -15.0*s, hit+0.31, -8.0*s, hit+0.91, 0.0])
+    sway(mut piston, "y", 5.0, 3.0, sign*0.1)
+    film.add(move piston)
+    film.add(shape("Piston", id, 0.0, 169.0, "rect", INK, 154.0, 334.0))
+    film.add(shape("Gilt shaft", id, 0.0, 169.0, "rect", BRASS, 135.0, 327.0))
+    film.add(shape("Shadow", id, 0.0, 169.0, "rect", "#562330", 94.0, 317.0))
+    film.add(shape("Pad rim", id, 0.0, 0.0, "disc", BRASS, 234.0, 169.0))
+    film.add(shape("Paw", id, 0.0, 4.0, "disc", INK, 234.0, 164.0))
+    film.add(shape("Fur", id, 0.0, -7.0, "disc", JADE, 219.0, 151.0))
+    film.add(shape("Shadow", id, 0.0, 0.0, "disc", ENAMEL, 219.0, 156.0))
+    let toes = shape("Toes", id, 0.0, 26.0, "disc", INK, 84.0, 120.0)
+    toes.layout = "line"
+    toes.count = 3.0
+    toes.radius = 71.0
+    film.add(move toes)
+    let enamel = shape("Toecaps", id, 0.0, 18.0, "disc", JADE, 72.0, 94.0)
+    enamel.layout = "line"
+    enamel.count = 3.0
+    enamel.radius = 71.0
+    film.add(move enamel)
+    let pads = shape("Shadows", id, 0.0, 27.0, "disc", "#15394a", 72.0, 93.0)
+    pads.layout = "line"
+    pads.count = 3.0
+    pads.radius = 71.0
+    film.add(move pads)
+    let tips = shape("Claws", id, 0.0, 67.0, "triangle", LIGHT, 30.0, 39.0)
+    tips.layout = "line"
+    tips.count = 3.0
+    tips.radius = 71.0
+    tips.roll = 180.0
+    poses(mut tips, "size", [hit-0.7, 17.0, hit-0.2, 53.0, hit+0.12, 53.0, hit+0.49, 17.0])
+    film.add(move tips)
+    let studs = shape("Knuckles", id, 0.0, -39.0, "disc", GOLD, 9.0, 9.0)
+    studs.layout = "line"
+    studs.count = 5.0
+    studs.radius = 65.0
+    film.add(move studs)
+}
+
+// The first paw launches a ripple along the arch. The second sends a
+// reflection back through its lamps. Angles also give us the normals.
+priv fn chimes(mut film: tessera.Project, lamps: bool) {
+    let count = 65u32
+    let row = tessera.Layer {
+        name: if lamps { "Return lights" } else { "Crown ripple" },
+        shape: if lamps { "disc" } else { "diamond" },
+        size: if lamps { 12.0 } else { 83.0 }, sy: if lamps { 1.0 } else { 0.19 },
+        layout: "path", y: 167.0, count: count.to_f32(), fan: 1.0,
+        radius: if lamps { 569.0 } else { 594.0 },
+        color: if lamps { "#f09445" } else { "#935037" }, end_color: GOLD,
+        palette: "pulse", turns: 8.0,
+        trace_mode: if lamps { "glint" } else { "spring" }, trace_loop: true,
+        trace_start: if lamps { 3.1 } else { 0.91 }, trace_span: 2.19,
+        trace_length: if lamps { 1.18 } else { 1.92 }, trace_lift: if lamps { 82.0 } else { 48.0 },
+    }
+    for i in 0..count {
+        let t = i.to_f32()/(count-1).to_f32()
+        let (s, c) = ((t-0.5)*std.f32.PI).sin_cos()
+        row.point(s, -c, 0.0)
+        mark(mut row, if lamps { 1.0-t } else { t }, s, -c)
+    }
+    film.add(move row)
+}
+
+priv fn backdrop(mut film: tessera.Project) {
+    film.add(glow("", "#0c707a", 0.0, 140.0, 2326.0, 1710.0, 0.93))
+    let rays = clock("Sunbeams", "", 0.0, 167.0, "triangle", "#174154", 48.0, 302.0, 47.0, 417.0, 0.125)
+    rays.roll = -90.0
+    film.add(move rays)
+    film.add(ring("Corona", "", "#367274", 0.0, 167.0, 1302.0, 2.0))
+    let outer = clock("Ratchet", "", 0.0, 167.0, "rect", "#a4633c", 128.0, 548.0, 51.0, 15.0, -0.125)
+    outer.palette = "alternate"
+    outer.end_color = "#88402c"
+    film.add(move outer)
+    film.add(ring("Clock rim", "", "#512433", 0.0, 167.0, 1144.0, 32.0))
+    film.add(ring("Rose gold", "", BRASS, 0.0, 167.0, 1128.0, 5.0))
+    film.add(ring("Inner band", "", "#66302d", 0.0, 167.0, 1062.0, 22.0))
+    film.add(ring("Trim", "", GOLD, 0.0, 167.0, 1051.0, 3.0))
+    film.add(clock("Ticks", "", 0.0, 167.0, "rect", "#dd9651", 120.0, 494.0, 21.0, 4.0, 0.125))
+    film.add(clock("Hours", "", 0.0, 167.0, "diamond", BRASS, 24.0, 481.0, 52.0, 16.0, 0.125))
+    film.add(glow("", "#ed8e2c", 0.0, 118.0, 1260.0, 1350.0, 0.68))
+    chimes(mut film, false)
+    chimes(mut film, true)
+}
+
+// Sweep one small swatch around the tieback. Every row of the mesh
+// uses the full width of the same cloth, from left seam to right seam.
+priv fn drapery(mut film: tessera.Project) fails { tessera.native.Invalid } {
+    let velvet = tessera.Project {width: 256, height: 16, background: "#210a1e"}
+    velvet.add(tessera.Layer {
+        shape: "rect", layout: "line", count: 256.0, radius: 127.5,
+        size: 20.0, sx: 0.05, color: "#2b0d25", end_color: "#b92132",
+        palette: "pulse", turns: 4.0,
+    })
+    for i in 0..4u32 {
+        velvet.add(shape("Fold", "", i.to_f32()*64.0-84.0, 0.0, "rect", "#511128", 7.0, 20.0))
+        velvet.add(shape("Glint", "", i.to_f32()*64.0-102.0, 0.0, "rect", "#d63338", 4.0, 20.0))
+    }
+    velvet.add(shape("Braid", "", -124.0, 0.0, "rect", GOLD, 3.0, 20.0))
+    stamp(mut film, "Velvet", move velvet)?
+    let strip = "vt 0 0.5\nvt 1 0.5\n"
+    for i in 0..=200u32 {
+        let y = i*5
+        let t = y.to_f32()/625.0
+        let x = if i < 125 { 741.0*t*(0.55+0.45*t) } else {
+            let v = (200-i).to_f32()/75.0
+            511.0+230.0*v*v
+        }
+        strip.push("v ${x.round().to_u32()} -$y 0\nv 1000 -$y 0\n")
+        if i > 0 {
+            let k = 2*i
+            strip.push("f ${k-1}/1 $k/2 ${k+2}/2 ${k+1}/1\n")
+        }
+    }
+    film.assets.push(tessera.Asset {id: "Curtain", name: "Curtain", kind: "obj", data: move strip})
+    for s in [-1.0f32, 1.0f32] {
+        let id = if s > 0.0 { "Stage right" } else { "Stage left" }
+        let base = plate(id, "", s*724.0, -96.0, "Curtain", "#ffffff", s*612.0, 958.0)
+        base.id = id.clone()
+        base.decal = "Velvet"
+        sway(mut base, "x", s*7.0, 2.0, s*0.1)
+        film.add(move base)
+        let rope = line("Tieback", id, GOLD, 14.0, [135.0, 117.0, 180.0, 109.0, 265.0, 74.0])
+        film.add(move rope)
+        let knot = shape("Rosette", id, 146.0, 118.0, "disc", BRASS, 49.0, 49.0)
+        let bob = "$id tassel"
+        knot.id = bob.clone()
+        sway(mut knot, "rz", s*7.0, 4.0, 0.35*s)
+        film.add(move knot)
+        film.add(ring("Braid", bob, LIGHT, 0.0, 0.0, 41.0, 4.0))
+        film.add(shape("Stone", bob, 0.0, 0.0, "diamond", CRIMSON, 18.0, 24.0))
+        film.add(shape("Cord", bob, 0.0, 62.0, "rect", GOLD, 5.0, 83.0))
+        film.add(shape("Fringe", bob, 0.0, 131.0, "triangle", BRASS, 45.0, 88.0))
+        film.add(shape("Tassel", bob, -4.0, 133.0, "triangle", GOLD, 23.0, 83.0))
+        film.add(shape("Bead", bob, 0.0, 97.0, "disc", GOLD, 30.0, 30.0))
+    }
+}
+
+priv fn decoration(mut film: tessera.Project) {
+    for s in [-1.0f32, 1.0f32] {
+        let arc = line("Filigree", "Face", "#3a8586", 3.0, [
+            33.0*s, -126.0, 60.0*s, -166.0, 96.0*s, -189.0, 145.0*s, -199.0, 188.0*s, -192.0,
+        ])
+        film.add(move arc)
+        let brow = shape("Eyebrow", "Face", 143.0*s, -166.0, "disc", BRASS, 90.0, 12.0)
+        brow.roll = -s*6.0
+        poses(mut brow, "y", [1.45, -166.0, 2.14, -162.0, 2.5, -172.0, 2.9, -166.0,
+                            5.38, -166.0, 5.75, -172.0+s.to_f64()*8.0, 6.21, -166.0])
+        film.add(move brow)
+    }
+    film.add(shape("Crest", "Face", 0.0, -153.0, "diamond", JADE, 65.0, 140.0))
+    film.add(shape("Inlay", "Face", 0.0, -152.0, "diamond", GOLD, 32.0, 83.0))
+    film.add(shape("Turquoise", "Face", 0.0, -146.0, "diamond", "#1a6975", 17.0, 44.0))
+}
+
+// A short aside to the audience while the mouse is offstage.
+priv fn wink(mut film: tessera.Project) {
+    let lid = line("Wink", "Right eye", GOLD, 7.0, [
+        -92.0, 1.0, -68.0, -12.0, -35.0, -21.0, 0.0, -24.0, 35.0, -21.0, 68.0, -12.0, 92.0, 1.0,
+    ])
+    poses(mut lid, "opacity", [5.69, 0.0, 5.73, 1.0, 5.82, 1.0, 5.86, 0.0])
+    film.add(move lid)
+    for k in 0..2u32 {
+        let flash = shape("Gleam", "Right eye", 126.0, -62.0, "diamond", LIGHT, 24.0, 94.0)
+        if k == 1 { flash.roll = 90.0 }
+        poses(mut flash, "size", [5.64, 0.0, 5.79, 94.0, 5.99, 46.0, 6.12, 0.0])
+        poses(mut flash, "x", [5.64, 99.0, 6.12, 168.0])
+        poses(mut flash, "y", [5.64, -48.0, 6.12, -106.0])
+        flash.key("rz", 5.64, -40.0, "linear")
+        flash.key("rz", 6.12, 66.0, "linear")
+        film.add(move flash)
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let film = scene() catch {
+        tessera.native.Invalid {message, ..} => {
+            std.sys.Stdio.eprintln("Could not build the theatre. $message")
+            return 2
+        },
+    }
+    film.save_cli("automata.tessera")
+}

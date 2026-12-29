@@ -46,7 +46,7 @@ const name=process.env.BROWSER||'webkit';
     },scenes);
     for(const row of rows) {
       console.log(row.name,row.adjacent.toFixed(3),'→',row.seam.toFixed(3),'ratio',row.ratio.toFixed(2));
-      if(['Solar silk','China blue','Undercurrent','Synapse','Cathode'].includes(row.name))
+      if(['Solar silk','China blue','Undercurrent','Synapse','Cathode','Cat & Clockwork'].includes(row.name))
         assert.ok(row.ratio<1.6 || row.seam<.7,row.name+' is not a continuous loop');
     }
   } finally {await b.close();}

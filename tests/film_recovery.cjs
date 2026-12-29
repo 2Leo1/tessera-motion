@@ -59,7 +59,8 @@ async function test(browser){
     step='demo, new and undo';
     await reload();
     await p.click('[data-go=scenes]');await p.click('#gallery-film');
-    assert.equal((await state()).frames,2520);
+    const edits=require('node:fs').readFileSync(path.resolve(__dirname,'../examples/film/signal-garden.tessera'),'utf8');
+    assert.equal((await state()).frames,JSON.parse(edits).clips.reduce((n,c)=>n+c.frames-(c.overlap||0),0));
     assert.equal((await read()).name,'Signal garden');
     await p.waitForTimeout(1100);
     assert.deepEqual(await draft(),original);

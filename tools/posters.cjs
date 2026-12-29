@@ -11,7 +11,7 @@ const digest=source=>createHash('sha256').update(source).digest('hex');
 const scenes=fs.readdirSync(examples).filter(f=>f.endsWith('.tessera')).sort().map(f=>{
   const src=file(join(examples,f));
   const model=JSON.parse(src);
-  return {name:f.slice(0,-8),model,offset:model.name==='Golden current'?.1375:model.name==='Aeolian engine'?.45625:model.name==='Snow line'?.60875:model.name==='Moon jelly'?.21875:.18,digest:digest(src)};
+  return {name:f.slice(0,-8),model,offset:model.name==='Cat & Clockwork'?.275:model.name==='Golden current'?.1375:model.name==='Aeolian engine'?.45625:model.name==='Snow line'?.60875:model.name==='Moon jelly'?.21875:.18,digest:digest(src)};
 });
 (async()=>{
   fs.mkdirSync(out,{recursive:true});

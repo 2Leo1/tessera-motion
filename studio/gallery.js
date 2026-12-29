@@ -1,5 +1,6 @@
 function gallery(insert=null){
   const kind={
+    'Cat & Clockwork':tr('timeBrush'),
     'Kingfisher':tr('warpTitle'),
     'Golden current':tr('contactTitle'),
     'Solar silk':L('Particles','Частицы'),'China blue':'3D','Undercurrent':tr('newShader'),
@@ -7,6 +8,8 @@ function gallery(insert=null){
     'Signal mono':L('3D type','3D-текст'),'Deep listening':L('Interactive','Курсор'),'Aeolian engine':tr('physics'),'Snow line':L('Mask','Маска'),'Moon jelly':L('Instrument','Инструмент')
   };
   const hints={
+    'Cat & Clockwork':L('Press W to repaint the footlights. Reduce the throw to 45 px for a gentler wave.',
+      'Нажми W и нарисуй другую волну огней рампы. Уменьши размах до 45 пкс для плавного движения.'),
     'Kingfisher':L('Open Motion pins → Animate picture, then move an arrow on either wing.',
       'Открой «Точки движения» → «Оживить картинку» и передвинь стрелку на крыле.'),
     'Golden current':L('Gilding · Set Trail to 0.6 s for a shorter wake behind the koi.',
@@ -31,6 +34,7 @@ function gallery(insert=null){
   // Land directly on an editable layer instead of the last decorative mark.
   const lesson={
     'Golden current':['Gilding','contactTitle','contact_time'],
+    'Cat & Clockwork':['Footlights','timeBrush','trace_lift'],
     'Kingfisher':['Wingbeat','warpTitle','warpEditor'],
     'Undercurrent':['Crest','motion','speed'],
     'Synapse':['Strands','links','stroke'],
@@ -45,7 +49,7 @@ function gallery(insert=null){
     'Deep listening':['Corona','geometry','size']
   };
   const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
-  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
+  cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Cat & Clockwork'?.275:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
     caption:insert?L('Adds a new clip after the selection.','Новый клип появится после выделенного.'):null,
     activate:async (_,i)=>{
       const project=LIBRARY[i];
