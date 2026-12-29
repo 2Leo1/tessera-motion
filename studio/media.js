@@ -91,7 +91,7 @@ function addCaptions(rows) {
   const duration=Math.max(...rows.map(r=>r.end));
   if(duration>3600)throw new RangeError(L('Caption after 1 hour','Титр выходит за предел в один час'));
   const captions=rows.map(({start,end,text},i)=>T.layer({name:(i+1)+' · '+text.replace(/\s+/g,' ').slice(0,30),
-    shape:'text',size:Math.min(size,Math.max(4,scene.width*1.35/Math.max(1,...text.split('\n').map(s=>s.length)))),
+    shape:'text',screen:true,size:Math.min(size,Math.max(4,scene.width*1.35/Math.max(1,...text.split('\n').map(s=>s.length)))),
     color:'#fffaf3',text,start,end,y:Math.round(scene.height*.35),id:uid('caption')}));
   edit(()=>{
     scene.layers.push(...captions);

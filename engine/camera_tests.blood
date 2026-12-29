@@ -1,0 +1,35 @@
+namespace tessera
+
+test "orbital camera keeps the chosen pivot still and unprojects drags" {
+    let pose = Vec.filled<f32>(16,0.0)
+    let view = Vec.filled<f32>(16,0.0)
+    let art = Vec.filled<f32>(16,0.0)
+    let basis = Vec.filled<f32>(6,0.0)
+    let p = initial(Layer { x: 30.0, y: 80.0, z: 120.0, ry: 90.0, scale: 2.0 })
+    assert carrier(p, [], 0, mut pose) == 1
+    assert lens(pose, 2.0, mut view) == 1
+    let l = initial(Layer { x: 30.0, y: 80.0, z: 120.0, size: 15.0 })
+    assert sample(l, [], mut art) == 1
+    assert view_batch(view, mut l, mut art) == 1
+    assert art[3].abs() < 0.0001 && art[7].abs() < 0.0001 && art[11].abs() < 0.0001
+    assert (art[8] - 30.0).abs() < 0.0001
+    assert grab(view, [], 0.0, 1000.0, mut basis) == 1
+    assert (basis[2]+0.5).abs() < 0.0001
+    assert (basis[4]-0.5).abs() < 0.0001
+    assert grab(view, pose, 500.0, 1000.0, mut basis) == 1
+    assert (basis[0]-0.25).abs() < 0.0001
+    assert (basis[4]-0.25).abs() < 0.0001
+    assert basis[2].abs() < 0.0001
+}
+
+test "camera API refuses bad lengths, unprojects orthographic drags" {
+    let view = Vec.filled<f32>(16,0.0)
+    let p = initial(Layer {})
+    let basis = Vec.filled<f32>(6,99.0)
+    assert lens([], 0.0, mut view) == 0
+    assert view_batch([], mut p, mut view) == 0
+    assert grab([], [], 10.0, 0.0, mut basis) == 1
+    assert basis[0] == 1.0 && basis[4] == 1.0
+    assert grab([], [], 10.0, 9.0, mut basis) == 0
+    assert grab(view, [1.0], 10.0, 20.0, mut basis) == 0
+}

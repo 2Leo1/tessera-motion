@@ -25,7 +25,7 @@ function choices(group,value,array=C[group]) {
 function field(name,title=name,glyph='') {
   const l=selected(),g=C.selectors[name];
   let values=C[g];
-  if (name==='shape') values=values.filter(v=>!['image','mesh'].includes(v)||v===l.shape);
+  if (name==='shape') values=values.filter(v=>!['image','mesh','camera'].includes(v)||v===l.shape);
   const none=name==='target' && l.morph==='manual' && !l.mix && (l.target===l.layout || !manualMorph.has(l.id)) && !l.keys.some(k=>k.field==='mix');
   const ops=(name==='target'?option('',tr('none'),none):'')+choices(g,none?'':l[name],values);
   return row(title,dropdown('data-pick="'+name+'"',ops,tr(title),glyph),'',name);
@@ -118,10 +118,17 @@ function inspect() {
     ((l.morph!=='manual'||l.mix||manualMorph.has(l.id)||l.keys.some(k=>k.field==='mix')) ? field('morph')+ (l.morph==='manual'?slider('mix'):'') : '')+
     (l.layout==='path'||l.target==='path'?command('sculpt','path'):'');
   const moving=field('motion','motionName','wave')+sliders('speed','amount','echoes');
-  const common=[
+  const fixed=row('screen','<label class="screen-check"><input type="checkbox" data-meta="screen" '+(l.screen?'checked':'')+'>'+
+    esc(L('Ignore camera','Без камеры'))+'</label>');
+  const common=l.shape==='camera'?[
+    group('shot',command('viewPath','camera')+sliders('scale','x','y','z','rx','ry','rz')+followControls(l)+
+      '<p class="notice">'+esc(L('The top active camera sets the view. Trim its clip to cut to another camera.','В кадре верхняя активная камера. Укороти её клип для переключения.'))+'</p>'),
+    group('motion',field('motion','motionName','wave')+sliders('radius','amount','speed','phase','turns','spin')),
+    group('stack',stackList(l)),group('bindingTitle',bindingList(l)),group('timing',timingRows(l)),group('fx',fxControls(),true)
+  ]:[
     group('geometry',geometry), type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     group('layout',matrix),group('motion',moving),group('stack',stackList(l)),
-    group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)),
+    group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
     group('colorTitle',colorRow('end_color')+field('palette')+field('material')+field('blend')+
       sliders('hue','shift','shine','glow')+command('accent','palette')),
     group('links',field('links')+sliders('stroke','skip','reveal','bevel')),
@@ -283,7 +290,7 @@ panel.addEventListener('change',e=>{
     if (a.type==='number'&&!Number.isFinite(a.valueAsNumber)) { inspect();return; }
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
-      if (k==='track')l.track=a.checked;
+      if (k==='track'||k==='screen')l[k]=a.checked;
       if (k==='seed')l.seed=clamp(Math.round(v),0,4294967295);
       if (k==='pin') l.pin=clamp(Math.round(v)-1,0,65535);
       if (k==='start')l.start=clamp(v,0,Math.max(0,Math.min(scene.duration,l.end||scene.duration)-1/scene.fps));
@@ -307,3 +314,26 @@ panel.addEventListener('dblclick',e=>{
   const k=row.dataset.row;
   edit(()=>setField(k,C.controls[k][0]));
 });
+// Camera recipes produce ordinary, editable keys. Replacing a recipe is one undo.
+function cameraMove(key) {
+  const l=selected();
+  if (!l || l.locked || l.shape!=='camera')return;
+  pause();
+  const a=l.start,b=l.end||scene.duration;
+  const travel=scene.width*.165;
+  const shot={
+    orbitShot:{ry:[0,360]}, panShot:{x:[-travel,travel],ry:[-10,10]},
+    pushShot:{scale:[.85,1.3]},stillShot:{}
+  }[key];
+  edit(()=>{
+    const fields=['x','y','z','rx','ry','rz','scale'];
+    l.keys=l.keys.filter(k=>!fields.includes(k.field));
+    for (const f of fields) l[f]=C.controls[f][0];
+    for (const [field,[start,end]] of Object.entries(shot)) {
+      l.keys.push({field,time:a,value:start,ease:key==='orbitShot'?'linear':'sine'},
+                  {field,time:b,value:end,ease:'linear'});
+    }
+    selectedKey=null;frame=frameFor(a);
+  });
+  if(key!=='stillShot'&&!hiddenMotion)start();
+}

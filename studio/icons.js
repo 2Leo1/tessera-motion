@@ -1,5 +1,6 @@
 /* Tessera line icons. Each symbol shares a 24-unit grid. */
 const iconPath = {
+  camera:"M3 5.5h12v13H3zM15 10l6-3v10l-6-3",
   pin:"M8 3h8v4l3 5v2H5v-2l3-5zM12 14v7",
   line:"M4 20L20 4",
   film:"M2 5h20v14H2zM2 9h20M2 15h20M7 5v4M17 5v4M7 15v4M17 15v4",

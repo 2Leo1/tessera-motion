@@ -111,3 +111,25 @@ test "OBJ is parsed once even if two layers share the same model" {
     assert pixels(r)[(32*96+30)*3] == 255
     assert pixels(r)[(32*96+66)*3+2] == 255
 }
+test "camera cuts, follow pins and screen overlays keep exact timing" {
+    let film = tessera.Project {
+        width: 96, height: 64,
+        layers: [
+            tessera.Layer { shape: "camera", x: 17.0, scale: 2.0 },
+            tessera.Layer { id: "anchor", x: 2.0, enabled: false },
+            tessera.Layer { shape: "camera", parent: "anchor", start: 0.5, end: 1.5, x: 6.0 },
+            tessera.Layer { shape: "camera", enabled: false, x: 10.0 },
+            tessera.Layer { screen: true, x: 1.0, size: 4.0, start: 3.0 },
+            tessera.Layer { x: 24.0, size: 4.0, end: 3.0 }
+        ]
+    }
+    let r = init(move film, Options {})?
+    seek(mut r, 0.5)
+    assert r.batch.values[tessera.P_X] == 16.0
+    seek(mut r, 1.5)
+    assert r.batch.values[tessera.P_X] == 14.0
+    seek(mut r, 3.0)
+    assert r.batch.values[tessera.P_X] == 1.0
+    seek(mut r, 0.2)
+    assert r.batch.values[tessera.P_X] == 14.0
+}

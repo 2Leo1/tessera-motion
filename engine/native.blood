@@ -18,6 +18,8 @@ pub struct Invalid {
 priv struct Plan {
     model: u64
     enabled: bool
+    camera: bool
+    screen: bool
     start: f64
     end: f64
     visible_from: f64
@@ -48,6 +50,9 @@ priv struct Batch {
     inherited: Vec<f32> = Vec.filled<f32>(tessera.WIDTH, 0.0)
     carrier: Vec<f32> = Vec.filled<f32>(16, 0.0)
     ancestor: Vec<f32> = Vec.filled<f32>(16, 0.0)
+    view: Vec<f32> = Vec.filled<f32>(16, 0.0)
+    pose: Vec<f32> = Vec.filled<f32>(16, 0.0)
+    has_view: bool = false
     instances: Vec<f32>
     links: Vec<f32>
 }
@@ -210,7 +215,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
     let lines: u64 = 0
     let i: u64 = 0
     for layer in move project.layers {
-        if layer.enabled {
+        if layer.enabled && layer.shape != "camera" {
             if tessera.shapes_id(layer.shape) >= 18 && layer.shape != "mesh" {
                 fail Invalid {
                     message: "layers[$i] uses ${layer.shape}. Render it in Tessera Studio",
@@ -227,7 +232,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
         } else { project.assets.len() }
         plans.push(Plan {
             model,
-            enabled: layer.enabled, start: layer.start, end,
+            enabled: layer.enabled, camera: layer.shape == "camera", screen: layer.screen, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: compile_tracks(layer), mods: tessera.compile_modifiers(layer.mods),
             path: move layer.path, path2: move layer.path2,
@@ -268,7 +273,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
 
 // One particle per ancestor, even when its layer has 65,536 instances. Walk
 // toward the root and concatenate into a single pose before pinning the batch.
-priv fn inherit(scene: Scene, plan: Plan, time: f64, mut b: Batch, used: u64) -> bool {
+priv fn parent_frame(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
     let at = plan.parent
     let pin = plan.pin
     let first = true
@@ -286,7 +291,7 @@ priv fn inherit(scene: Scene, plan: Plan, time: f64, mut b: Batch, used: u64) ->
         pin = parent.pin
         at = parent.parent
     }
-    tessera.pin_batch(b.carrier, mut b.values, mut b.instances.slice_mut(0, used)) == 1
+    true
 }
 
 priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
@@ -295,12 +300,39 @@ priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
                      plan.tracks, b.signals, mut b.values) == 1
 }
 
+// A cut is simply a higher enabled camera clip. Evaluate once at the
+// shutter's closing time, so past particle positions stay in world space.
+priv fn camera_at(scene: Scene, time: f64, mut b: Batch) -> bool {
+    b.has_view = false
+    let at = scene.plans.len()
+    while at > 0 {
+        at -= 1
+        let shot = scene.plans[at]
+        if !shot.camera || !shot.enabled || time < shot.visible_from || time >= shot.visible_to { continue }
+        if !evaluate(scene, shot, time, mut b) { return false }
+        if tessera.pin_at(b.values, shot.path, shot.path2, shot.mods, 0, mut b.pose) == 0 { return false }
+        if shot.parent < scene.plans.len() {
+            if !parent_frame(scene, shot, time, mut b) { return false }
+            if tessera.attach(b.carrier, mut b.pose) == 0 { return false }
+        }
+        b.has_view = tessera.lens(b.pose, b.values[tessera.P_SCALE], mut b.view) == 1
+        return b.has_view
+    }
+    true
+}
+
 priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u32,
                     mut b: Batch, mut image: tessera.raster.Image) -> bool {
     if b.values[tessera.P_OPACITY] <= 0.0 || b.values[tessera.P_REVEAL] <= 0.0 { return true }
     let used = 16 * tessera.instances(b.values, plan.path, plan.path2, plan.mods, mut b.instances).to_u64()
     if used == 0 { return false }
-    if plan.parent < scene.plans.len() && !inherit(scene, plan, time, mut b, used) { return false }
+    if plan.parent < scene.plans.len() {
+        if !parent_frame(scene, plan, time, mut b) { return false }
+        if tessera.pin_batch(b.carrier, mut b.values, mut b.instances.slice_mut(0, used)) == 0 { return false }
+    }
+    if b.has_view && !plan.screen {
+        if tessera.view_batch(b.view, mut b.values, mut b.instances.slice_mut(0, used)) == 0 { return false }
+    }
     let instances = b.instances.view_of()[0..used]
     let length = 16 * tessera.connect(b.values, instances, mut b.links).to_u64()
     let level: u32 = if detail != 4 { detail }
@@ -317,7 +349,7 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
 
 priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
                   mut b: Batch, mut image: tessera.raster.Image) -> bool {
-    if !plan.enabled || time < plan.visible_from || time >= plan.end { return true }
+    if plan.camera || !plan.enabled || time < plan.visible_from || time >= plan.end { return true }
     if !evaluate(scene, plan, time, mut b) { return false }
     let n = b.values[tessera.P_ECHOES].to_u32()
     let shutter = b.values[tessera.P_SHUTTER].to_f64()
@@ -348,6 +380,7 @@ pub fn draw(mut r: Renderer, time: f64) -> bool {
     r.batch.signals[4] = r.pointer_x
     r.batch.signals[5] = r.pointer_y
     r.batch.signals[6] = r.press
+    if !camera_at(r.scene, time, mut r.batch) { return false }
     for plan in r.scene.plans {
         if !composite(r.scene, plan, time, r.options.detail, mut r.batch, mut r.image) { return false }
     }

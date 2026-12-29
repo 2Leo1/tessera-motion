@@ -117,8 +117,8 @@ function stageDown(e,g) {
   const l=selected();
   if (l.locked) return false;
   g.mode='drag';g.particle=picked.index;g.held=was;
-  g.xy=[currentValue(l,'x'),currentValue(l,'y')];
-  g.k=scene.projection==='ortho'?1:1-picked.z/currentDistance;
+  g.xyz=['x','y','z'].map(k=>currentValue(l,k));
+  g.basis=picked.basis||[1,0,0,0,1,0];
   return true;
 }
 function stageMove(e,g){
@@ -137,12 +137,16 @@ function stageMove(e,g){
   if(g.mode!=='drag'||!g.moved)return;
   capture();
   const l=selected();
-  const dx=(pt[0]-g.point[0])*g.k,dy=(pt[1]-g.point[1])*g.k;
+  const dx=pt[0]-g.point[0],dy=pt[1]-g.point[1];
   const holdX=e.shiftKey&&Math.abs(dx)<Math.abs(dy);
   const holdY=e.shiftKey&&!holdX;
-  const a=setField('x',g.xy[0]+(holdX?0:dx));
-  const b=setField('y',g.xy[1]+(holdY?0:dy));
-  if(a||b){engine.motion.set(scene);arrange();}else engine.motion.patch(l);
+  let modified=false;
+  for (let i=0;i<3;i++) {
+    if (i===2 && Math.abs(g.basis[2])+Math.abs(g.basis[5])<1e-7) continue;
+    const value=g.xyz[i]+(holdX?0:dx)*g.basis[i]+(holdY?0:dy)*g.basis[3+i];
+    if (setField('xyz'[i],value)) modified=true;
+  }
+  if(modified){engine.motion.set(scene);arrange();}else engine.motion.patch(l);
   updateControls();invalidate();
 }
 function useDrawing(points) {
@@ -156,8 +160,9 @@ function useDrawing(points) {
   if (!path.length)return;
   const l=selected();
   edit(()=>{
-    const z= l && !l.locked && l.layout==='single' && l.shape!=='shader' && !l.parent && !l.keys.some(k=>['x','y','radius'].includes(k.field))
+    const z= l && !l.locked && l.layout==='single' && l.shape!=='shader' && l.shape!=='camera' && !l.parent && !l.keys.some(k=>['x','y','radius'].includes(k.field))
       ? l : addLayer({shape:'disc',name:L('Comet','Комета'),size:30,color:'#ffb36b',end_color:'#fff1d2',glow:1,echoes:16,shutter:.62,falloff:.9});
+    if(engine.motion.cameras.length)z.screen=true;
     z.x=T.adjust('x',x);
     z.y=T.adjust('y',y);
     z.radius=T.adjust('radius',r);

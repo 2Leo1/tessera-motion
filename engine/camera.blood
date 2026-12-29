@@ -1,0 +1,91 @@
+namespace tessera
+
+/// Turn an orthonormal camera rig into the inverse, scaled view transform.
+/// With an identity camera and unit zoom this is the original scene exactly.
+/// Anchor in world units, then rotate around that pivot, then magnify.
+/// Scale is kept strictly positive so the editor can always unproject a grab.
+pub fn lens(pose: [f32], zoom: f32, mut view: [f32]) -> u32 {
+    if pose.len() < 16 || view.len() < 16 || !zoom.is_finite() { return 0 }
+    for i in 0..12u64 { if !pose[i].is_finite() { return 0 } }
+    let scale = zoom.clamp(0.001, 50.0)
+    for i in 0..3u64 {
+        let n = 4*i
+        let a = pose[i]*scale
+        let b = pose[i+4]*scale
+        let c = pose[i+8]*scale
+        view[n] = a
+        view[n+1] = b
+        view[n+2] = c
+        view[n+3] = -(a * pose[3] + b * pose[7] + c * pose[11])
+    }
+    view[12] = scale
+    view[13] = 0.0
+    view[14] = 0.0
+    view[15] = 1.0
+    1
+}
+
+/// Transform a whole batch in the same space as the hub of a ray bundle.
+/// The full matrix acts on positions, the linear part on basis vectors.
+/// Only instances change. The shared mesh stays on the GPU.
+pub fn view_batch(view: [f32], mut values: [f32], mut dst: [f32]) -> u32 {
+    if view.len() < 16 || values.len() < WIDTH || dst.len() % 16 != 0 { return 0 }
+    let u = values[P_X]
+    let v = values[P_Y]
+    let w = values[P_Z]
+    values[P_X] = view[0]*u + view[1]*v + view[2]*w + view[3]
+    values[P_Y] = view[4]*u + view[5]*v + view[6]*w + view[7]
+    values[P_Z] = view[8]*u + view[9]*v + view[10]*w + view[11]
+    for i in 0..dst.len()/16 {
+        let n = i*16
+        for j in 0..4u64 {
+            let at = n+j
+            let x = dst[at]
+            let y = dst[at+4]
+            let z = dst[at+8]
+            dst[at] = view[0]*x + view[1]*y + view[2]*z
+            dst[at+4] = view[4]*x + view[5]*y + view[6]*z
+            dst[at+8] = view[8]*x + view[9]*y + view[10]*z
+        }
+        dst[n+3] += view[3]
+        dst[n+7] += view[7]
+        dst[n+11] += view[11]
+    }
+    1
+}
+
+/// Return local XYZ per one logical screen pixel right, then per pixel down.
+/// Pick depth is held constant even for edge-on or deeply parented artwork.
+@export("tm_grab")
+pub fn grab(view: [f32], parent: [f32], depth: f32, distance: f32, mut basis: [f32]) -> u32 {
+    if basis.len() < 6 || (!view.is_empty() && view.len() < 16) ||
+       (!parent.is_empty() && parent.len() < 16) { return 0 }
+    if !depth.is_finite() || !distance.is_finite() || distance < 0.0 { return 0 }
+    let factor = if distance > 0.0 { 1.0f32-depth/distance } else { 1.0f32 }
+    if factor <= 0.0 { return 0 }
+    let k = if view.is_empty() { factor } else { factor / (view[12]*view[12]).max(0.000001) }
+    for i in 0..2u64 {
+        let a = if !view.is_empty() { view[4*i]*k } else if i == 0 { k } else { 0.0 }
+        let b = if !view.is_empty() { view[4*i+1]*k } else if i == 1 { k } else { 0.0 }
+        let c = if !view.is_empty() { view[4*i+2]*k } else { 0.0 }
+        if parent.is_empty() {
+            basis[3*i] = a
+            basis[3*i+1] = b
+            basis[3*i+2] = c
+        } else {
+            for j in 0..3u64 {
+                basis[3*i+j] = a*parent[j] + b*parent[4+j] + c*parent[8+j]
+            }
+        }
+    }
+    1
+}
+@export("tm_lens")
+pub fn lens_api(pose: [f32], zoom: f32, mut view: [f32]) -> u32 {
+    lens(pose, zoom, mut view)
+}
+
+@export("tm_view")
+pub fn view_batch_api(view: [f32], mut values: [f32], mut dst: [f32]) -> u32 {
+    view_batch(view, mut values, mut dst)
+}

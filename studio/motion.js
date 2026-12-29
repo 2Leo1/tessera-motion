@@ -39,6 +39,11 @@
       this.parentAt = chunk(WIDTH*4);
       this.signalsAt = chunk(8*4);
       this.carrierAt = chunk(2*inst*4);
+      this.viewAt = chunk(inst*4);
+      this.poseAt = chunk(inst*4);
+      this.grabAt = chunk(6*4);
+      this.cameras = [];
+      this.camera = null;
       this.audioAt = chunk(4*scene.analyzer.length);
       this.cuesAt = chunk(8*scene.cues.length);
       let capacity = 1, needLinks = false;
@@ -49,6 +54,7 @@
           path:chunk(4*layer.path.length), points:layer.path.length,
           path2:chunk(4*layer.path2.length), points2:layer.path2.length, mods:chunk(16*12*4), modLen:mods.length, parent:null};
         this.byId.set(layer.id,row);
+        if (layer.shape==='camera') this.cameras.unshift(row);
         records.push({row,tracks,mods});
         if (layer.links !== 'none') needLinks = true;
         capacity = Math.max(capacity, layer.count);
@@ -105,7 +111,7 @@
     // A non-structural edit can skip allocation and only update a single base block.
     patch(layer) {
       const row = this.byId.get(layer.id);
-      if (!row || row.layer !== layer || layer.count > this.capacity ||
+      if (!row || (layer.shape==='camera')!==this.cameras.includes(row) || row.layer !== layer || layer.count > this.capacity ||
           row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
           layer.path2.length !== row.points2 ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {
@@ -147,18 +153,8 @@
       this.input(t);
       return row && this.channels(row,t,this.valuesAt,authored) ? this.values : null;
     }
-    sample(id,time,withLinks = true) {
-      const row = this.byId.get(id);
-      if (!row) return null;
-      this.input(time);
-      if (!this.channels(row,time,this.valuesAt)) return null;
-      return this.emit(row,time,withLinks);
-    }
-    emit(row,time,withLinks) {
-      const e = this.e, b = this.ptr, v = b+this.valuesAt, dst = b+this.dstAt;
-      if (this.values[P.count] > this.capacity) throw new RangeError('Recompile after changing count');
-      const count = e.tm_instances(v,WIDTH,b+row.path,row.points,b+row.path2,row.points2,b+row.mods,row.modLen,dst,this.capacity*inst);
-      if (!count) return null;
+    parentFrame(row,time) {
+      const e=this.e,b=this.ptr;
       if (row.parent) {
         const a = b+this.carrierAt, alt = a+inst*4;
         let child = row;
@@ -170,8 +166,50 @@
           if (out === alt) e.tm_attach(alt,inst,a,inst);
           child = parent;
         }
-        e.tm_pin(a,inst,v,WIDTH,dst,count*inst);
       }
+      return true;
+    }
+    cameraAt(time) {
+      const e=this.e,b=this.ptr;
+      this.camera=null;
+      for (const row of this.cameras) {
+        if (!row.layer.enabled) continue;
+        this.input(time);
+        if (!this.channels(row,time,this.valuesAt) || !this.parentFrame(row,time)) continue;
+        if (!e.tm_pin_at(b+this.valuesAt,WIDTH,b+row.path,row.points,b+row.path2,row.points2,b+row.mods,row.modLen,0,b+this.poseAt,inst)) continue;
+        if (row.parent) e.tm_attach(b+this.carrierAt,inst,b+this.poseAt,inst);
+        if (e.tm_lens(b+this.poseAt,inst,this.values[P.scale],b+this.viewAt,inst)) {
+          this.camera=row.layer.id;
+          break;
+        }
+      }
+    }
+    // Called immediately after the matching ray hit, before reusing the arena.
+    grabBasis(id,z,lens) {
+      const row=this.byId.get(id);
+      const n=this.camera && !row.layer.screen ? inst : 0;
+      const b=this.ptr;
+      if (!this.e.tm_grab(b+this.viewAt,n,b+this.carrierAt,row.parent?inst:0,z,lens,b+this.grabAt,6)) return null;
+      return this.f32.slice(this.grabAt/4,this.grabAt/4+6);
+    }
+    sample(id,time,withLinks = true,keepCamera = false) {
+      if (!keepCamera) this.cameraAt(time);
+      const row = this.byId.get(id);
+      if (!row || row.layer.shape==='camera') return null;
+      this.input(time);
+      if (!this.channels(row,time,this.valuesAt)) return null;
+      return this.emit(row,time,withLinks);
+    }
+    emit(row,time,withLinks) {
+      const e = this.e, b = this.ptr, v = b+this.valuesAt, dst = b+this.dstAt;
+      if (this.values[P.count] > this.capacity) throw new RangeError('Recompile after changing count');
+      const count = e.tm_instances(v,WIDTH,b+row.path,row.points,b+row.path2,row.points2,b+row.mods,row.modLen,dst,this.capacity*inst);
+      if (!count) return null;
+      if (row.parent) {
+        if (!this.parentFrame(row,time)) return null;
+        e.tm_pin(b+this.carrierAt,inst,v,WIDTH,dst,count*inst);
+      }
+      if (this.camera && !row.layer.screen) e.tm_view(b+this.viewAt,inst,v,WIDTH,dst,count*inst);
       const segments = withLinks && this.values[P.links] !== 0
         ? e.tm_join(v,WIDTH,dst,count*inst,b+this.linksAt,2*this.capacity*inst) : 0;
       return {time, layer:row.layer, values:this.values, count, segments, opacity:1,
@@ -181,8 +219,9 @@
     // Draw back-to-front, oldest exposure first. Never accumulate history from playback.
     each(t, draw, {trails=true} = {}) {
       let count = 0, segments = 0, batches = 0;
+      this.cameraAt(t);
       for (const row of this.byId.values()) {
-        if (!row.layer.enabled) continue;
+        if (!row.layer.enabled || row.layer.shape==='camera') continue;
         this.input(t);
         if (!this.channels(row,t,this.valuesAt)) continue;
         const n = trails ? this.values[P.echoes] : 0;
@@ -191,7 +230,7 @@
           for (let i=n; i>0; --i) {
             const past = t - shutter*i/n;
             if (past < row.layer.start) continue;
-            const sample = this.sample(row.layer.id,past);
+            const sample = this.sample(row.layer.id,past,true,true);
             if (!sample) continue;
             sample.opacity = falloff * (1-i/(n+1))**2;
             draw(sample);

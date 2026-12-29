@@ -61,6 +61,7 @@ function remix(l) {
 function newItem(type) {
   const r=Math.min(scene.width,scene.height);
   const shapeDefaults={
+    newCamera:{shape:'camera',color:'#b5a7fa',start:scene.layers.some(l=>l.shape==='camera')?seconds():0},
     newShape:{shape:'disc',size:r*.19,color:'#ffa15e'},
     newType:{shape:'text',size:r*.165,text:'TESSERA',color:'#f8f2e7'},
     newParticles:{shape:'disc',layout:'phyllotaxis',count:1100,radius:r*.34,size:r*.009,
@@ -81,7 +82,7 @@ function newItem(type) {
 }
 function layerMenu(target) {
   const types=[['newShape','circle'],['newType','text'],['new3d','box'],['newParticles','spark'],['newLines','line'],
-    ['newShader','shader'],['sculpt','flower'],'-',['newImage','image'],['newMesh','stack']];
+    ['newShader','shader'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newMesh','stack']];
   popup(target,types);
 }
 function layerOptions(target) {

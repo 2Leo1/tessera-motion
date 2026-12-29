@@ -59,7 +59,9 @@ async function action(key,target) {
     case 'choose':return select(target.closest('[data-id]').dataset.id,true);
     case 'newMesh':return chooseFile('mesh');
     case 'newImage':return chooseFile('image');
-    case 'newType':case 'newShader':case 'new3d':case 'newParticles':case 'newShape':case 'newLines':return newItem(key);
+    case 'viewPath':return popup(target,[['orbitShot','orbit'],['pushShot','zoom'],['panShot','line'],'-',['stillShot','reset']]);
+    case 'orbitShot':case 'panShot':case 'pushShot':case 'stillShot':return cameraMove(key);
+    case 'newCamera':case 'newType':case 'newShader':case 'new3d':case 'newParticles':case 'newShape':case 'newLines':return newItem(key);
     case 'stamp':case 'sculpt':return sculpt();
     case 'stampImage':return chooseFile('stamp');
     case 'editShader':return shaderEditor();

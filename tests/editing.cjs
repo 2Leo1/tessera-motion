@@ -49,6 +49,20 @@ async function test(name) {
     assert.ok(Math.abs(moved.x-192)<2 && Math.abs(moved.y+108)<2);
     await go('undo');
     await p.waitForFunction(()=>!JSON.parse(Tessera.studio.save()).layers[0].x);
+    step='camera and inherited drag';
+    await open({...base,layers:[
+      {id:'base',shape:'disc',enabled:false,rz:90},
+      {id:'art',shape:'disc',parent:'base',size:80},
+      {id:'cam',shape:'camera',scale:2,rz:180}
+    ]});
+    await drag('#view',[.5,.5],[.6,.6]);
+    const art=(await data()).layers[1];
+    assert.ok(Math.abs(art.y-48)<2 && Math.abs(art.x+27)<2, JSON.stringify([art.x,art.y]));
+    await go('layer');await go('newCamera');
+    await go('viewPath');await go('orbitShot');
+    assert.equal((await current()).keys.at(-1).value,360);
+    await shot('camera');
+    await open(base);
     step='animate and edit curve';
     await get('button[data-key="size"]').click();
     await seek(1.5);

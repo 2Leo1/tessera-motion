@@ -57,7 +57,8 @@
                                       : work(motion,geo.byteLength,hit);
       if (index) {
         const pos=motion.dstAt/4+(index-1)*16;
-        return {id:layer.id,index:index-1,x:motion.f32[pos+3],y:motion.f32[pos+7],z:motion.f32[pos+11]};
+        const basis=motion.grabBasis(layer.id,motion.f32[pos+11],lens);
+        return {id:layer.id,index:index-1,basis,x:motion.f32[pos+3],y:motion.f32[pos+7],z:motion.f32[pos+11]};
       }
     }
     return null;

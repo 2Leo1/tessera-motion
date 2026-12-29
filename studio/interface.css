@@ -328,3 +328,5 @@ kbd{font:12px var(--mono);border-radius:4px;background:var(--field);border:1px s
 .modRow>input{width:100%;min-width:0}
 .modRow .select{grid-column:span 2}
 .modContent>.select{margin-bottom:6px}
+.screen-check{display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer}
+.screen-check input{accent-color:var(--accent)}
