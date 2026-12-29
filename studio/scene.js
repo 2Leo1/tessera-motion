@@ -177,6 +177,13 @@
     pick(d.projection,'projection',['perspective','ortho']);
     d.cues = list(q.cues ?? [],'cues',262144).map((v,i) =>
       number(v,'cues',i ? q.cues[i-1] : 0,1e9));
+    const take=list(q.performance??[],'performance',524288*4);
+    check(take.length%4===0,'performance','expected time, x, y and pressure');
+    d.performance=take.map((value,i)=>{
+      const part=i%4;
+      if(!part)check(!i||value>take[i-4],'performance','times must increase');
+      return number(value,'performance['+i+']',!part||part===3?0:-1,!part?1e9:1);
+    });
     d.analyzer = list(q.analyzer ?? [],'analyzer',4*60*3600).map(v => number(v,'analyzer',0,1));
     check(d.analyzer.length%4 === 0, 'analyzer', 'groups of four bands');
     d.layers = list(q.layers, 'layers', 1024).map((l,i) => layer(l,'layers['+i+'].'));

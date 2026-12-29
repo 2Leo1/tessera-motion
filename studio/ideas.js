@@ -87,7 +87,7 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate}={}){
         const span=item.span||model.duration;
         const offset=live && tag==='typecard'?0:item.offset??.18;
         if(live && canvas.parentNode!==buttons[i])buttons[i].appendChild(canvas);
-        renderer.render((item.begin||0)+(dt+span*offset)%span,{quality:'draft'});
+        T.preview(renderer.backend,renderer.motion,renderer.assets,(item.begin||0)+(dt+span*offset)%span,{quality:'draft'});
         if(!live){
           const ctx=out.getContext('2d');
           ctx.fillStyle='#111216';ctx.fillRect(0,0,out.width,out.height);

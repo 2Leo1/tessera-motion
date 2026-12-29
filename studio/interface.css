@@ -452,3 +452,25 @@ dialog.collection.samples .cards small{margin-left:auto;color:var(--soft);font-s
   .collection.samples .cards span{padding-left:4px;font-size:12px}
   dialog.collection.samples .cards small i{display:none}
 }
+/* Perform mode leaves the artwork unobstructed. Only the transport and
+   the stage receive keyboard / touch input until the take is complete. */
+body.performing #matte{cursor:crosshair!important}
+body.performing #view{box-shadow:0 0 0 2px #ffb36b94}
+body.performing.recording #view{box-shadow:0 0 0 2px #ff657d}
+#performance-strip{position:absolute;display:flex;align-items:center;gap:7px;top:10px;left:50%;transform:translateX(-50%);cursor:default;
+  padding:4px 5px 4px 13px;background:#1a1b20f5;border:1px solid #fff2;box-shadow:0 6px 24px #0005;
+  border-radius:12px;width:max-content;max-width:96%;z-index:5}
+#performance-hint{display:flex;align-items:center;gap:7px;margin-right:6px;line-height:1.28}
+#performance-hint::before{content:'';flex:0 0 8px;height:8px;border-radius:50%;background:var(--amber)}
+body.recording #performance-hint::before{background:#ff657d}
+#performance-strip button{height:28px;flex-shrink:0}
+.gesture-plot{background:#141519;border-radius:10px;position:relative;overflow:hidden}
+.gesture-plot canvas{display:block;width:100%}
+.gesture-plot span{position:absolute;left:6px;bottom:5px;font:11px ui-monospace,monospace;background:#151519cd;padding:3px 5px;border-radius:4px}
+#gesture-erase{color:#ffa3a8}
+#ruler #gestureline{position:absolute;height:11px;bottom:0;left:0;right:0;width:100%;pointer-events:none}
+#ruler #waveform+#gestureline{height:4px}
+@media(max-width:1180px){#transport .add{gap:2px}}
+@media(max-width:1050px){#transport .add button[data-go="cue"]{display:none}}
+@media(max-width:940px) and (min-width:841px),(max-width:510px){#transport .add button[data-go="perform"]{display:none}}
+@media(max-width:450px){#performance-strip{font-size:11px;gap:3px}#performance-strip button{padding-inline:7px}}

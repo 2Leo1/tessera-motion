@@ -25,6 +25,7 @@
       this.extra = 0;
       this.ptr = 0;
       this.pointer = new Float32Array(3);
+      this.livePointer = false;
       this.meshCache = new Map();
       this.runs = new Map();
       this.set(scene);
@@ -81,6 +82,8 @@
       this.cameras = [];
       this.hasMasks = false;
       this.camera = null;
+      this.performanceAt = chunk(8*scene.performance.length);
+      this.eventTime = NaN;
       this.audioAt = chunk(4*scene.analyzer.length);
       this.cuesAt = chunk(8*scene.cues.length);
       let capacity = 1, needLinks = false;
@@ -116,6 +119,7 @@
       this.signals.fill(0);
       this.f32.set(scene.analyzer,this.audioAt/4);
       this.f64.set(scene.cues,this.cuesAt/8);
+      this.f64.set(scene.performance,this.performanceAt/8);
       for (const {row,tracks,mods} of records) {
         const {layer} = row;
         row.parent = this.byId.get(layer.parent);
@@ -184,7 +188,15 @@
     }
     input(time) {
       const b = this.ptr;
-      this.signals.set(this.pointer,4);
+      if(this.scene.performance.length&&!this.livePointer) {
+        if(this.eventTime!==time){
+          this.e.tm_perform(time,b+this.performanceAt,this.scene.performance.length,b+this.signalsAt+16,3);
+          this.eventTime=time;
+        }
+      } else {
+        this.signals.set(this.pointer,4);
+        this.eventTime=NaN;
+      }
       this.e.tm_inputs(time,b+this.audioAt,this.scene.analyzer.length,b+this.cuesAt,this.scene.cues.length,b+this.signalsAt,8);
     }
     channels(row,t,out,authored=false) {
@@ -310,7 +322,7 @@
         // and echoes. Source visibility only affects its standalone draw.
         const mode=this.values[P.mask_mode],source=row.mask.layer;
         const reuse=source===lastSource && (mode&1)===lastLuma;
-        masks.begin(mode,strength,reuse);
+        masks.begin(mode,strength,reuse,row.layer);
         if(!reuse){
           paint(row.mask);
           masks.cover();

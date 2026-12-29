@@ -56,6 +56,11 @@
       <div id="matte" tabindex="-1">
         <div id="view"><canvas id="canvas" width="960" height="540"></canvas><canvas id="overlay"></canvas></div>
         <div id="hint" hidden></div>
+        <div id="performance-strip" hidden>
+          <span id="performance-hint" role="status"></span>
+          <button type="button" class="primary" id="performance-stop"></button>
+          <button type="button" id="performance-cancel" data-l="cancel"></button>
+        </div>
       </div>
       <footer id="timeline">
         <div id="grab"></div>
@@ -63,6 +68,7 @@
           <div class="cluster add">
             <button data-go="layer" class="soft"><i data-icon="plus"></i><span data-l="layer"></span><i data-icon="down"></i></button>
             <button data-go="audio" data-icon="music"></button>
+            <button data-go="perform" data-icon="perform"></button>
             <button data-go="cue" data-icon="diamond"></button>
           </div>
           <div class="cluster play">

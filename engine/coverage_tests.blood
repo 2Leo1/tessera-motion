@@ -1,0 +1,51 @@
+namespace tessera.coverage
+
+test "small, large and offscreen copies have different pixel costs" {
+    let m: Vec<f32> = [10.0,0.0,0.0,0.0, 0.0,20.0,0.0,0.0, 0.0,0.0,1.0,0.0, 1.0,1.0,1.0,1.0]
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,m,[],[]) == 231.0
+    assert estimate(200,100,200,100,1,100.0,100.0,0.0,m,[],[]) == 20000.0
+    assert estimate(100,50,200,100,1,1.0,1.0,0.0,m,[],[]) == 66.0
+    m[3] = 100.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,m,[],[]) == 115.5
+    m[3] = 106.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,m,[],[]) == 0.0
+    m[3] = 0.0
+    m[15] = 0.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,m,[],[]) == 0.0
+}
+
+test "lens projects the near and far ends and clips the eye plane" {
+    let m: Vec<f32> = [10.0,0.0,0.0,0.0, 0.0,20.0,0.0,0.0, 0.0,0.0,40.0,160.0, 1.0,1.0,1.0,1.0]
+    assert estimate(200,100,200,100,0,1.0,1.0,0.0,m,[],[]) == 861.0
+    assert estimate(200,100,200,100,0,1.0,1.0,1.0,m,[],[]) > 861.0
+    m[11] = 320.0
+    assert estimate(200,100,200,100,0,1.0,1.0,1.0,m,[],[]) == 20000.0
+    m[11] = 360.0
+    assert estimate(200,100,200,100,0,1.0,1.0,1.0,m,[],[]) == 0.0
+}
+
+test "a moving block can be wider than its resting bounds" {
+    let m: Vec<f32> = [10.0,0.0,0.0,0.0, 0.0,20.0,0.0,0.0, 0.0,0.0,1.0,0.0, 1.0,1.0,1.0,1.0]
+    let v: Vec<f32> = [-3.0,-0.5,0.0,0.0,0.0,0.0,0.0,0.0, 3.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0]
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,m,[],v) == 1281.0
+    v[0] = 13.0
+    v[8] = 15.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,m,[],v) == 0.0
+}
+
+test "estimate is additive for strokes and instance boxes" {
+    let m: Vec<f32> = [10.0,0.0,0.0,0.0, 0.0,20.0,0.0,0.0, 0.0,0.0,1.0,0.0, 1.0,1.0,1.0,1.0]
+    let line: Vec<f32> = [0.0,0.0,0.0,3.0, 40.0,0.0,0.0,3.0, 1.0,1.0,1.0,1.0, 1.0,1.0,1.0,1.0]
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,[],line,[]) == 176.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,m,line,[]) == 407.0
+    line[2] = 330.0
+    line[6] = 340.0
+    assert estimate(200,100,200,100,0,1.0,1.0,0.0,[],line,[]) == 0.0
+}
+
+test "malformed lengths and zero dimensions are rejected" {
+    assert estimate(0,100,200,100,1,1.0,1.0,0.0,[],[],[]) < 0.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,[0.0],[],[]) < 0.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,[],[0.0],[]) < 0.0
+    assert estimate(200,100,200,100,1,1.0,1.0,0.0,[],[],[0.0]) < 0.0
+}

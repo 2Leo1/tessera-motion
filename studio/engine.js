@@ -9,7 +9,7 @@
       if (!this.ctx) throw new Error('Canvas 2D unavailable');
       this.images=new WeakMap();
     }
-    render(motion,assets,time,{quality='auto',trails=true}={}) {
+    render(motion,assets,time,{quality='auto',trails=true,budget=null}={}) {
       const {width:w,height:h}=this.canvas, scene=motion.scene, warnings=new Set();
       const pixels=w*h;
       // The software path has a bounded, reusable framebuffer plus one sprite scratch tile.
@@ -41,7 +41,8 @@
       const extra=ptr+pixels*8,before=extra+scratch,coverage=before+4*pixels;
       let masking=false,kind=0,strength=0;
       const masks=motion.hasMasks?{
-        begin:(mode,amount,reuse)=>{
+        begin:(mode,amount,reuse,layer)=>{
+          budget?.mask(layer,reuse);
           masking=!reuse;kind=mode;strength=amount;
           new Uint8Array(buf,before,pixels*4).set(bytes);
           if(!reuse)new Uint8Array(buf,coverage,pixels).fill(0);
@@ -56,6 +57,7 @@
         if (s.layer.shape==='shader') { warnings.add('gpuShader'); return; }
         if (!masking && s.values[T.P.glow]>0) warnings.add('gpuFX');
         const geo=T.geometry(motion,assets,s,quality);
+        budget?.take(motion,assets,s,geo);
         if (!geo) return;
         const texture=assets.mapped(s.layer);
         const texBytes=texture?texture.width*texture.height*4:0;
@@ -126,11 +128,15 @@
       if (h!==this.canvas.height) this.canvas.height=h;
       return this;
     }
+    liveInput(on=true) {
+      this.motion.livePointer=!!on;
+      return this;
+    }
     pointer(x,y,down=false) {
       const v=this.motion.pointer;
       v[0]=T.clamp(x,-1,1);
       v[1]=T.clamp(y,-1,1);
-      v[2]=Number(down);
+      v[2]=T.clamp(Number(down)||0,0,1);
     }
     render(time=0,options) {
       if (!Number.isFinite(time)) throw new TypeError('Expected seconds');

@@ -129,7 +129,10 @@
       this.matteImage=this.under=null;
       this.masking=false;
       this.masks={
-        begin:(kind,strength,reuse)=>this.beginMatte(kind,strength,reuse),
+        begin:(kind,strength,reuse,layer)=>{
+          this.budget?.mask(layer,reuse);
+          this.beginMatte(kind,strength,reuse);
+        },
         cover:()=>this.coverMatte(),
         end:()=>this.mixMatte(true)
       };
@@ -383,6 +386,8 @@
       const {layer,values:v,segments,links,count,instances}=s;
       if (v[P.opacity]===0 || v[P.scale]===0 || v[P.reveal]===0) return;
       const g=this.gl, shape=v[P.shape], mat=v[P.material];
+      const data=v[P.size]?T.geometry(this.motion,this.assets,s,this.quality):null;
+      this.budget?.take(this.motion,this.assets,s,data);
       if (segments) {
         this.configure(this.strokes,s);
         g.disable(g.DEPTH_TEST);
@@ -393,7 +398,6 @@
       }
       if (v[P.size]===0) return;
       if(shape===23 && this.assets.title(layer)?.fallbacks)this.warnings.add('letterFallback');
-      const data = T.geometry(this.motion,this.assets,s,this.quality);
       if (!data) return;
       let prog=this.base;
       if (shape===20) {
@@ -504,12 +508,12 @@
       g.uniform4f(u.effects,scene.vignette,scene.fringe*this.density,scene.grain,Number(this.lit));
       g.drawArrays(g.TRIANGLES,0,3);
     }
-    render(motion,assets,time,{quality='auto',aa=false,trails=true}={}) {
+    render(motion,assets,time,{quality='auto',aa=false,trails=true,budget=null}={}) {
       const g=this.gl;
       if (this.lost || g.isContextLost()) throw new Error('WebGL context lost');
       const scene=motion.scene;
       this.prepare(this.canvas.width,this.canvas.height,aa);
-      this.scene=scene; this.motion=motion; this.assets=assets; this.quality=quality;
+      this.scene=scene; this.motion=motion; this.assets=assets; this.quality=quality; this.budget=budget;
       this.density=this.canvas.width/scene.width;
       this.lens=1.6*Math.max(scene.width,scene.height);
       this.ortho=+(scene.projection==='ortho');

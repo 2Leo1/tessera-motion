@@ -8,7 +8,7 @@ function commandSearch() {
   const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
   const basic=['newType','newLetters','newShape','new3d','newParticles','newLab','newCamera','newLines','newShader','newFilter','newSvg','newMesh','newImage'];
   const layer=selected();
-  const ops=['ideas','scenes','take','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
+  const ops=['ideas','scenes','take','perform','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
     'linkMode','time','focus','zoomReset','language','help'];
   if(layer) {
     ops.push('copy',layer.locked?'unlock':'lock','visibility');
@@ -20,7 +20,7 @@ function commandSearch() {
   }
   const glyphs={newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
-  const aliases={mattes:'alpha track matte mask cutout luma яркость альфа маска вырезать',newLab:'physics физика симуляция частицы ткань gravity school marbles billiards string cloth',newLetters:'3d шрифт надпись заголовок type signal mono текст',sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
+  const aliases={perform:'mouse interaction capture cursor pressure pointer input жесты движения курсор мышь нажатия запись управление сцена',mattes:'alpha track matte mask cutout luma яркость альфа маска вырезать',newLab:'physics физика симуляция частицы ткань gravity school marbles billiards string cloth',newLetters:'3d шрифт надпись заголовок type signal mono текст',sculpt:'ink particle morph text word текст слово переход морфинг частицы',new3d:'3d cube куб сфера',newShape:'диск квадрат фигура',
     importAudio:'audio звук музыка ритм bpm',newMesh:'obj модель',newSvg:'path кривая',
     newCamera:'облет наезд zoom pan',language:'английский русский english russian язык',ideas:'animate presets анимировать пресеты шаблон',export:'video png gif mp4 webm zip html видео',settings:'canvas size duration fps resolution размер холст длительность фон background'};
   for(const key of ops){

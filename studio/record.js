@@ -51,6 +51,9 @@ function takeTime(g) {
 function moveTake(g,pt) {
   const t=takeTime(g);
   const dx=pt[0]-g.point[0],dy=pt[1]-g.point[1];
+  const k=g.raw.length-3;
+  if(g.raw.length<65534*3 && t>g.raw[k]+.060 && (dx!==g.raw[k+1]||dy!==g.raw[k+2]))
+    g.raw.push(t-1/60,g.raw[k+1],g.raw[k+2]);
   if(g.raw.length<65535*3)g.raw.push(t,dx,dy);
   g.fields.forEach((field,i)=>{g.layer[field]=takeValue(g,i,dx,dy);});
   engine.motion.patch(g.layer);
@@ -60,7 +63,7 @@ function moveTake(g,pt) {
   if (g.raw.length>=65535*3 || t>=g.end) endGesture();
 }
 function finishTake(g) {
-  const stop=takeTime(g);
+  const stop=Math.min(g.end,Math.max(g.begin+1/scene.fps,takeTime(g)));
   document.body.classList.remove('recording');
   pause();
   changeMode('select');
@@ -69,11 +72,15 @@ function finishTake(g) {
     if(old)restore(old).catch(report);
     if(message)status(message);
   };
-  if(!g.moved || stop-g.begin<1/scene.fps || g.raw.length<6) {
+  if(!g.moved || g.raw.length<6) {
     rollback(L('Hold and drag to record a movement','Веди мышью с зажатой кнопкой для записи'));return;
   }
   const {layer:l,raw,fields,source}=g;
   try {
+    // A flick can finish within one video frame. Keep the start and end
+    // poses even on clocks rounded to milliseconds by the browser.
+    if(raw[raw.length-3]-g.begin<1/scene.fps)
+      for(let j=3;j<raw.length;j+=3)raw[j]=g.begin+(stop-g.begin)*j/(raw.length-3);
     raw.push(stop,raw[raw.length-2],raw[raw.length-1]);
     const reduced=T.take(engine.motion,raw,Math.max(.125,scene.width/1280));
     l.keys=source.filter(k=>!fields.includes(k.field)||k.time<g.begin||k.time>stop);

@@ -69,7 +69,7 @@
       return coords(buf,ptr+bytes,n);
     });
   }
-  function pick(engine,x,y,time,{slop=3,skip=[]}={}) {
+  function pick(engine,x,y,time,{slop=3,skip=[],budget=null}={}) {
     const {scene,motion,assets}=engine;
     const lens=scene.projection==='ortho'?0:1.6*Math.max(scene.width,scene.height);
     for (let i=scene.layers.length-1;i>=0;i--) {
@@ -78,6 +78,7 @@
       const shot=motion.sample(layer.id,time,false);
       if (!shot) continue;
       const geo=T.geometry(motion,assets,shot,'auto');
+      budget?.take(motion,assets,shot,geo);
       if (!geo) continue;
       const hit=(ptr,buf)=>{
         new Float32Array(buf,ptr,geo.length).set(geo);
@@ -109,5 +110,17 @@
       return new Float64Array(motion.e.memory.buffer,ptr+bytes,n*3).slice();
     });
   }
-  Object.assign(T,{ink,path,pick,take,work,pair,cloud});
+  function reducePerformance(motion,events,tolerance=.001){
+    if(!events.length)return [];
+    if(events.length%4||events.length>524288*4||!Number.isFinite(tolerance)||tolerance<0)
+      throw new RangeError('Pointer recording');
+    const bytes=8*events.length;
+    return work(motion,bytes*2,(ptr,buf)=>{
+      new Float64Array(buf,ptr,events.length).set(events);
+      const n=motion.e.tm_reduce_performance(ptr,events.length,tolerance,ptr+bytes,events.length);
+      if(!n||n*4>events.length)throw new RangeError('Invalid pointer recording');
+      return Array.from(new Float64Array(motion.e.memory.buffer,ptr+bytes,n*4));
+    });
+  }
+  Object.assign(T,{ink,path,pick,take,work,pair,cloud,reducePerformance});
 })(globalThis.Tessera);

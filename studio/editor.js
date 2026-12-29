@@ -71,6 +71,7 @@ function topState() {
   byAction('undo').disabled=!previous.length;
   byAction('redo').disabled=!future.length;
   byAction('loop').classList.toggle('active',loop);
+  byAction('perform').classList.toggle('active',!!scene.performance.length);
   byAction('audio').classList.toggle('active',!!track || !!scene.analyzer.length);
   const mark=el('gpu-status');
   mark.hidden=engine.kind!=='software' && preview==='auto';
@@ -92,7 +93,7 @@ function updateDirty() {
   topState();
 }
 function stash(force=false) {
-  if ((!dirty&&!force) || gesture?.mode==='take') return;
+  if ((!dirty&&!force) || gesture?.mode==='take' || performanceTake) return;
   const data=T.serialize(scene);
   if (data.length<=3200000 && pref(storageKey,data)) return;
   if (!el('dirty').dataset.warned) {
@@ -118,19 +119,20 @@ function pendingInput(){
 // by snapshots. Dragging a slider records a single edit and no image copies.
 function snapshot() {
   const shapes=scene.layers.map(l=>[l.path,l.path2]);
-  const flat={...scene,assets:[],analyzer:[],layers:scene.layers.map(l=>({...l,path:[],path2:[]}))};
-  return {body:T.serialize(flat),shapes,assets:scene.assets,analyzer:scene.analyzer,sel,frame,rev,
+  const flat={...scene,assets:[],analyzer:[],performance:[],layers:scene.layers.map(l=>({...l,path:[],path2:[]}))};
+  return {body:T.serialize(flat),shapes,assets:scene.assets,analyzer:scene.analyzer,performance:scene.performance,sel,frame,rev,
     sound:track?.buffer || null,soundName};
 }
 function unpack(s) {
   const raw=JSON.parse(s.body);
   raw.assets=s.assets;
   raw.analyzer=s.analyzer;
+  raw.performance=s.performance;
   raw.layers.forEach((l,i)=>{[l.path,l.path2]=s.shapes[i];});
   return raw;
 }
 function changed(a,b) {
-  return a.body!==b.body || a.sound!==b.sound || a.assets!==b.assets || a.analyzer!==b.analyzer ||
+  return a.body!==b.body || a.sound!==b.sound || a.assets!==b.assets || a.analyzer!==b.analyzer || a.performance!==b.performance ||
     a.shapes.some((q,i)=>q[0]!==b.shapes[i]?.[0] || q[1]!==b.shapes[i]?.[1]);
 }
 // Limit history by retained bytes as well as action count. A ten-minute
@@ -147,6 +149,7 @@ function rememberState(stack,state){
     const s=stack[i];
     total+=2*s.body.length;
     account(s.analyzer,s.analyzer.length*8);
+    account(s.performance,s.performance.length*8);
     if(s.sound)account(s.sound,s.sound.length*s.sound.numberOfChannels*4);
     for(const asset of s.assets)account(asset,asset.data.length*2);
     for(const [a,b] of s.shapes){account(a,a.length*8);account(b,b.length*8);}
@@ -269,7 +272,7 @@ function addLayer(config) {
   return layer;
 }
 function refresh() {
-  interactive=scene.layers.some(l=>l.enabled&&(l.source||l.mods.some(m=>['pointerX','pointerY','press'].includes(m.source))||l.bindings.some(b=>['pointerX','pointerY','press'].includes(b.source))));
+  interactive=scene.layers.some(usesPointer);
   if (!selected()) sel=last(scene.layers)?.id || '';
   frame=clamp(frame,0,frames()-1);
   topState();
@@ -322,6 +325,7 @@ function tick(now) {
     endGesture();return;
   }
   if (t>=scene.duration) {
+    if (performanceTake) {finishPerformance(false,scene.duration);return;}
     if (!loop) { jump(frames()-1); return; }
     t%=scene.duration;
     origin=now;

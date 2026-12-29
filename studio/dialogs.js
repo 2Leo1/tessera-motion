@@ -97,6 +97,12 @@ function projectSettings() {
           for(const k of l.keys)k.time*=time;
         }
       }
+      if(time!==1&&scene.performance.length){
+        const next=scene.performance.map((v,i)=>i%4?v:v*time);
+        for(let i=0;i<next.length;i+=4) if(next[i]>1e9 || (i&&next[i]<=next[i-4]))
+          throw new RangeError(L('This gesture cannot be stretched that far','Невозможно растянуть жест на такое время'));
+        scene.performance=next;
+      }
       Object.assign(scene,{name:el('project-title').value.trim()||'Untitled',width,height,duration,
         fps:+el('fps-value').value,bpm:+el('bpm').value,background:el('bg').value,
         transparent:el('alpha').checked,projection:el('projection').value});

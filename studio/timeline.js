@@ -41,7 +41,9 @@ function arrange() {
       previous=cue;
     }
   }
+  if(scene.performance.length)ruler+='<canvas id="gestureline" aria-hidden="true"></canvas>';
   el('ruler').innerHTML=ruler;
+  if(scene.performance.length)gestureLine();
   if(scene.analyzer.length) waveform();
   el('tracks').innerHTML='<span>'+tr('layers')+' · '+scene.layers.length+'</span><div class="cluster">'+
     '<button data-go="linkMode" class="'+(autoKey?'active':'')+'" aria-pressed="'+autoKey+'" '+attr('linkMode')+'>'+icon('diamond',13,autoKey)+'</button>'+

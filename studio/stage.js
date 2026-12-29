@@ -35,6 +35,10 @@ function adaptPreview(){
 function compatiblePreview(){
   return !scene.transparent && !scene.layers.some(l=>l.enabled && (l.shape==='shader'||l.glow>0));
 }
+function previewWarning(e){
+  const label=e.label?e.label+' · ':'';
+  return label+L('Preview limit. Edit the layer in the timeline or try Full.','Лимит предпросмотра. Измени слой на шкале времени или выбери полное качество.');
+}
 function previewFrame(t){
   const dynamic=preview==='auto'&&playing;
   if(dynamic && alternate===1){
@@ -49,8 +53,8 @@ function previewFrame(t){
         }
         if(cpuStage.width!==canvas.width)cpuStage.width=canvas.width;
         if(cpuStage.height!==canvas.height)cpuStage.height=canvas.height;
-        const stats=cpuPreview.render(engine.motion,engine.assets,t,{quality:'auto'});
-        if(!stats.warnings.length){
+        const stats=T.preview(cpuPreview,engine.motion,engine.assets,t,{quality:'auto'});
+        if(!stats.warnings.some(w=>w!=='previewReduced')){
           cpuStage.hidden=false;
           return stats;
         }
@@ -61,7 +65,7 @@ function previewFrame(t){
   if(cpuStage)cpuStage.hidden=true;
   const quality=preview==='draft'||(dynamic&&qualityScale<.6)?'fast':dynamic&&qualityScale<.76?'draft':'auto';
   const aa=!playing||preview==='full'||(dynamic&&qualityScale>.84&&canvas.width<1350);
-  return engine.render(t,{quality,aa});
+  return T.preview(engine.backend,engine.motion,engine.assets,t,{quality,aa,budgetScale:preview==='full'?3:1});
 }
 function resizeBuffer() {
   const ratio=devicePixelRatio||1;
@@ -141,7 +145,8 @@ function draw() {
     warnings=message;
   } catch(e) {
     if (playing) pause();
-    if (warnings!==String(e)) { report(e); warnings=String(e); }
+    if(performanceTake)finishPerformance(true);
+    if (warnings!==String(e)) { report(e instanceof T.PreviewLimit?previewWarning(e):e); warnings=String(e); }
   }
   drawOverlay();
 }
@@ -165,10 +170,18 @@ function stageDown(e,g) {
     return true;
   }
   if (e.shiftKey && interactive) {
-    g.mode='perform';
+    engine.liveInput(true);
+    g.override=true;g.mode='perform';
     return true;
   }
-  const picked=T.pick(engine,x,y,previewTime(),{slop:4*scene.width/viewW,skip:e.altKey?[sel]:[]});
+  let picked;
+  try {
+    picked=T.pick(engine,x,y,previewTime(),{slop:4*scene.width/viewW,skip:e.altKey?[sel]:[],
+      budget:new T.PreviewBudget(scene,canvas,'pick',preview==='full'?3:1)});
+  } catch(e) {
+    engine.pointer(0,0,false);
+    report(e instanceof T.PreviewLimit?previewWarning(e):e);return false;
+  }
   if (!picked) { g.mode='perform'; return true; }
   const was=playing;
   pause();
@@ -255,6 +268,7 @@ function endGesture(cancel=false) {
   if (!gesture)return;
   const g=gesture;
   gesture=null;
+  if(g.override)engine.liveInput(false);
   if(cancel) {
     if(g.mode==='order'){reorderEnd(g,true);return;}
     engine.pointer(0,0,false);
@@ -266,11 +280,12 @@ function endGesture(cancel=false) {
 }
 matte.addEventListener('wheel',e=>{
   e.preventDefault();
+  if(performanceTake)return;
   viewZoom(Math.exp(clamp(-e.deltaY*.002,-.5,.5)),e.clientX,e.clientY);
 },{passive:false});
-matte.addEventListener('pointermove',e=>{if(!gesture)inputPointer(e,false);});
+matte.addEventListener('pointermove',e=>{if(!gesture&&!performanceTake)inputPointer(e,false);});
 document.addEventListener('pointerdown',e=>{
-  if (e.button===2||dialog.open||busy||gesture||e.target.closest('#popover'))return;
+  if (performanceTake||e.button===2||dialog.open||busy||gesture||e.target.closest('#popover'))return;
   if (!pop.hidden && !e.target.closest('[data-go]'))closePop();
   // Pointer capture suppresses the browser's normal focus transfer. Finish
   // any inspector edit and move shortcuts off the previously focused key.

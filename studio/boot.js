@@ -2,13 +2,14 @@ async function action(key,target) {
   const menuClick=target?.closest('#popover');
   if (menuClick) closePop();
   if (key==='close')return dismiss();
-  if (busy) return;
+  if (busy || performanceTake) return;
   const l=selected();
   switch(key) {
     case 'menu': return popup(target,[
       ['find','search'],['ideas','spark'],'-',['fresh','plus'],['open','open'],['save','save'],pref(storageKey)&&['restore','reset'],'-',
-      ['settings','frame'],['perf','scan'],['audio','music'],['export','export'],'-',['language','globe'],['help','help']
+      ['settings','frame'],['perf','scan'],['audio','music'],['perform','perform'],['export','export'],'-',['language','globe'],['help','help']
     ]);
+    case 'perform':return interactionDialog();
     case 'find':return commandSearch();
     case 'ideas':return ideas();
     case 'mattes':return maskIdeas();
@@ -134,7 +135,7 @@ dialog.addEventListener('click',e=>{
   if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dismiss();
 });
 document.addEventListener('keydown',e=>{
-  if(e.isComposing || dialog.open || busy)return;
+  if(e.isComposing || dialog.open || busy || performanceTake)return;
   let key=e.key.toLowerCase();
   const mod=e.ctrlKey||e.metaKey;
   if(!/^[a-z]$/.test(key) && /^Key[A-Z]$/.test(e.code))key=e.code.slice(-1).toLowerCase();
@@ -231,7 +232,7 @@ document.addEventListener('keydown',e=>{
     jump(frame+(key==='arrowright'?1:-1)*(e.shiftKey?10:1));return;
   }
   if(key==='end'){jump(frames()-1);e.preventDefault();return;}
-  const k=({home:'start',g:'scenes',v:'select',h:'hand',r:'take',p:'pen',t:'text',f:'focus',m:'cue',
+  const k=({home:'start',g:'scenes',v:'select',h:'hand',r:'take',i:'perform',p:'pen',t:'text',f:'focus',m:'cue',
     '?':'help',a:'linkMode','=':'zoomIn','+':'zoomIn','-':'zoomOut','0':'zoomReset'})[key];
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });

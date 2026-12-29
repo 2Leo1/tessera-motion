@@ -23,7 +23,7 @@ function setAudio(buffer,name=''){
 }
 function playAudio(t) {
   if (!track || muted) return;
-  track.play(t,{loop:loop&&tool!=='take'?scene.duration:0,end:scene.duration}).catch(err=>{
+  track.play(t,{loop:loop&&!performanceTake&&tool!=='take'?scene.duration:0,end:scene.duration}).catch(err=>{
     muted=true;
     origin=performance.now();
     startSeconds=seconds();
@@ -166,11 +166,11 @@ function fileType(f) {
   return 'open';
 }
 el('file').addEventListener('change',e=>importFile(e.target.files[0],pendingImport).catch(report));
-window.addEventListener('dragover',e=>{ e.preventDefault();if(!dialog.open)document.body.classList.add('importing'); });
+window.addEventListener('dragover',e=>{ e.preventDefault();if(!dialog.open&&!performanceTake)document.body.classList.add('importing'); });
 window.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('importing');});
 window.addEventListener('drop',e=>{
   e.preventDefault();document.body.classList.remove('importing');
-  if(dialog.open||!e.dataTransfer.files.length)return;
+  if(performanceTake||dialog.open||!e.dataTransfer.files.length)return;
   const file=e.dataTransfer.files[0];
   importFile(file,fileType(file)).catch(report);
 });

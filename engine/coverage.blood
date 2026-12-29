@@ -1,0 +1,123 @@
+namespace tessera.coverage
+
+// Interactive cost hint in screen pixels. Every exposure is counted, including
+// overdraw. This measures the footprint of projected boxes and strokes, not
+// the number of fragments that survive depth testing or a later mask.
+@derive(Copy)
+priv struct Box {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    w: f32
+    h: f32
+    d: f32
+}
+
+@derive(Copy)
+priv struct View {
+    w: f32
+    h: f32
+    sx: f32
+    sy: f32
+    inv: f32
+}
+
+// Animated letters leave their resting cap box. Bound the exact current
+// vertex stream once per title, then reuse it for all copies of that title.
+priv fn glyphs(v: [f32]) -> Box {
+    let a = v[0]
+    let b = v[1]
+    let c = v[2]
+    let d = a
+    let e = b
+    let f = c
+    for i in 1..v.len()/8 {
+        let j = i*8
+        a = a.min(v[j])
+        b = b.min(v[j+1])
+        c = c.min(v[j+2])
+        d = d.max(v[j])
+        e = e.max(v[j+1])
+        f = f.max(v[j+2])
+    }
+    Box { x: (a+d)*0.5, y: (b+e)*0.5, z: (c+f)*0.5,
+          w: (d-a)*0.5, h: (e-b)*0.5, d: (f-c)*0.5 }
+}
+
+@inline(always)
+priv fn span(a: f32, b: f32, near: f32, far: f32, scale: f32, width: f32) -> f32 {
+    let left = a * (if a < 0.0 { near } else { far }) * scale
+    let right = b * (if b > 0.0 { near } else { far }) * scale
+    let edge = width*0.5
+    ((right+0.5).min(edge) - (left-0.5).max(-edge)).max(0.0)
+}
+
+@inline(always)
+priv fn extent(m: [f32], i: u64, b: Box) -> f32 {
+    m[i].abs()*b.w + m[i+1].abs()*b.h + m[i+2].abs()*b.d
+}
+
+@inline(always)
+priv fn center(m: [f32], i: u64, b: Box) -> f32 {
+    m[i]*b.x + m[i+1]*b.y + m[i+2]*b.z + m[i+3]
+}
+
+priv fn boxes(v: View, m: [f32], b: Box) -> f64 {
+    let area = 0.0f64
+    for i in 0..m.len()/16 {
+        let j = i*16
+        if m[j+15] <= 0.0 { continue }
+        let z = 1.0-center(m,j+8,b)*v.inv
+        let dz = extent(m,j+8,b)*v.inv
+        if z+dz < 0.001 { continue }
+        let near = 1.0/(z-dz).max(0.001)
+        let far = 1.0/(z+dz)
+        let x = center(m,j,b)
+        let dx = extent(m,j,b)
+        let w = span(x-dx,x+dx,near,far,v.sx,v.w)
+        if w == 0.0 { continue }
+        let y = center(m,j+4,b)
+        let dy = extent(m,j+4,b)
+        let h = span(y-dy,y+dy,near,far,v.sy,v.h)
+        area += (w*h).to_f64()
+    }
+    area
+}
+
+priv fn strokes(v: View, m: [f32]) -> f64 {
+    let area = 0.0f64
+    let scale = v.sx.max(v.sy)
+    for i in 0..m.len()/16 {
+        let j = i*16
+        if m[j+11] <= 0.0 && m[j+15] <= 0.0 { continue }
+        let a = 1.0-m[j+2]*v.inv
+        let b = 1.0-m[j+6]*v.inv
+        if a.max(b) < 0.001 { continue }
+        let r = 1.0/a.max(0.001)
+        let s = 1.0/b.max(0.001)
+        let width = (m[j+3]*r).max(m[j+7]*s)*scale + 1.0
+        let x = (m[j]*r-m[j+4]*s).abs()*v.sx
+        let y = (m[j+1]*r-m[j+5]*s).abs()*v.sy
+        let length = (x+y).min(v.w+v.h)
+        area += ((length+width)*width).min(v.w*v.h).to_f64()
+    }
+    area
+}
+
+/// Full local box dimensions apply to ordinary instances. A nonempty
+/// nonindexed vertex stream replaces those dimensions for deformed titles.
+/// Invalid buffer lengths and dimensions return -1 without accessing data.
+@export("tm_coverage")
+pub fn estimate(width: u32, height: u32, logical_width: u32, logical_height: u32, ortho: u32,
+                x: f32, y: f32, z: f32, instances: [f32], links: [f32], title: [f32]) -> f64 {
+    if width == 0 || height == 0 || logical_width == 0 || logical_height == 0 ||
+       instances.len()%16 != 0 || links.len()%16 != 0 || title.len()%8 != 0 ||
+       !x.is_finite() || !y.is_finite() || !z.is_finite() || x < 0.0 || y < 0.0 || z < 0.0 { return -1.0 }
+    let sx = logical_width.to_f32()
+    let sy = logical_height.to_f32()
+    let view = View { w:width.to_f32(), h:height.to_f32(),
+        sx:width.to_f32()/sx, sy:height.to_f32()/sy,
+        inv:if ortho == 0 { 1.0/(1.6*sx.max(sy)) } else { 0.0 } }
+    let b = if title.is_empty() { Box { w:x*0.5, h:y*0.5, d:z*0.5 } } else { glyphs(title) }
+    boxes(view,instances,b) + strokes(view,links)
+}

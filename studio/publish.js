@@ -40,7 +40,7 @@ function playerDocument() {
     document.addEventListener('visibilitychange',()=>{then=0;request();});
     function pointer(ev,pressed) {
       const r=c.getBoundingClientRect();
-      e.pointer(2*(ev.clientX-r.left)/r.width-1,2*(ev.clientY-r.top)/r.height-1,pressed);
+      e.liveInput().pointer(2*(ev.clientX-r.left)/r.width-1,2*(ev.clientY-r.top)/r.height-1,pressed);
       dirty=true;
       request();
     }
@@ -48,6 +48,7 @@ function playerDocument() {
     c.onpointerdown=ev=>{pointer(ev,true);c.setPointerCapture(ev.pointerId);};
     c.onpointerup=ev=>pointer(ev,false);
     c.onpointercancel=ev=>pointer(ev,false);
+    c.onpointerleave=ev=>{if(!ev.buttons){e.liveInput(false);dirty=true;request();}};
     c.ondblclick=toggle;
     document.addEventListener('keydown',ev=>{
       if(ev.code==='Space'){if(!ev.repeat)toggle();ev.preventDefault();}
