@@ -37,7 +37,18 @@ function compatiblePreview(){
 }
 function previewWarning(e){
   const label=e.label?e.label+' · ':'';
-  return label+L('Preview limit. Edit the layer in the timeline or try Full.','Лимит предпросмотра. Измени слой на шкале времени или выбери полное качество.');
+  return label+tr('previewLimit');
+}
+function stageLimit(error){
+  const warning=el('preview-limit');
+  if(!error&&warning.hidden)return;
+  warning.hidden=!error;
+  view.style.visibility=error?'hidden':'';
+  if(!error)return;
+  lastStats=null;
+  el('limit-cause').textContent=error.label||error.layer||scene.name;
+  el('try-full').hidden=preview==='full';
+  el('try-full').textContent=L('Try full quality','Попробовать полное качество');
 }
 function previewFrame(t){
   const dynamic=preview==='auto'&&playing;
@@ -139,6 +150,7 @@ function draw() {
   try {
     resizeBuffer();
     lastStats=previewFrame(previewTime());
+    stageLimit(null);
     lastPaint=frame;
     const message=lastStats.warnings.map(tr).join(' · ');
     if(message && message!==warnings)status(message,4500);
@@ -146,7 +158,9 @@ function draw() {
   } catch(e) {
     if (playing) pause();
     if(performanceTake)finishPerformance(true);
-    if (warnings!==String(e)) { report(e instanceof T.PreviewLimit?previewWarning(e):e); warnings=String(e); }
+    if(e instanceof T.PreviewLimit)stageLimit(e);
+    else if(warnings!==String(e))report(e);
+    warnings=String(e);
   }
   drawOverlay();
 }
@@ -156,7 +170,7 @@ function inputPointer(e,pressed) {
   if (!playing && interactive) invalidate();
 }
 function stageDown(e,g) {
-  if(!e.target.closest('#matte'))return false;
+  if(!e.target.closest('#matte')||!el('preview-limit').hidden)return false;
   const [x,y]=local(e);
   g.point=g.here=[x,y];
   if(tool==='hand'||e.button===1||spaceHeld) {

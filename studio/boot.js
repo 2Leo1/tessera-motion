@@ -6,10 +6,11 @@ async function action(key,target) {
   const l=selected();
   switch(key) {
     case 'menu': return popup(target,[
-      ['find','search'],['ideas','spark'],['story','film'],!editingSource&&pref(filmDraft)&&['restoreFilm','reset'],'-',['fresh','plus'],['open','open'],['save','save'],pref(storageKey)&&['restore','reset'],'-',
+      ['find','search'],['ideas','spark'],['story','film'],!editingSource&&['filmDemo','play'],!editingSource&&pref(filmDraft)&&['restoreFilm','reset'],'-',['fresh','plus'],['open','open'],['save','save'],pref(storageKey)&&['restore','reset'],'-',
       ['settings','frame'],['perf','scan'],['audio','music'],['perform','perform'],['export','export'],'-',['language','globe'],['help','help']
     ]);
     case 'story':return openStory();
+    case 'filmDemo':return playShowcase();
     case 'applySource':return finishSource(true);
     case 'cancelSource':return finishSource(false);
     case 'restoreFilm':return openStory(pref(filmDraft),true);

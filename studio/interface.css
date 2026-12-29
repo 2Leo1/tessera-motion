@@ -474,3 +474,7 @@ body.recording #performance-hint::before{background:#ff657d}
 @media(max-width:1050px){#transport .add button[data-go="cue"]{display:none}}
 @media(max-width:940px) and (min-width:841px),(max-width:510px){#transport .add button[data-go="perform"]{display:none}}
 @media(max-width:450px){#performance-strip{font-size:11px;gap:3px}#performance-strip button{padding-inline:7px}}
+.limit-card{position:absolute;text-align:center;padding:16px;max-width:min(400px,96%);color:var(--text);line-height:1.55;overflow-wrap:anywhere;user-select:text}
+.limit-card p{color:var(--amber);margin:4px 0}
+.limit-card small{display:block;color:var(--soft);font-size:12px}
+.limit-card button{margin-top:12px}

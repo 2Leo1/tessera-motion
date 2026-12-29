@@ -1,4 +1,5 @@
 const dictionary={
+  filmDemo:'Play the sample film|Открыть демофильм',
   story:'Montage|Монтаж',applySource:'Update film|В монтаж',cancelSource:'Discard scene edits|Отменить правки сцены',
   restoreFilm:'Recover montage|Вернуть монтаж',
   typeIdeas:'Animate text…|Оживить текст…',lettering:'Entrance|Эффект',text_unit:'Group by|Деление',
@@ -6,6 +7,8 @@ const dictionary={
   open:'Open project…|Открыть проект…',fresh:'New project|Новый проект',menu:'Project menu|Меню проекта',
   find:'Find commands and properties|Поиск команд и свойств',ideas:'Motion ideas|Идеи движения',
   inspector:'Properties|Свойства',
+  previewLimit:'Too much detail for preview|Сцена слишком тяжёлая для предпросмотра',
+  previewTip:'Select a layer in the timeline and reduce copies or echoes.|Выбери слой на шкале времени и уменьши число копий или шлейфов.',
   previewReduced:'Preview simplified · Export keeps full quality|Предпросмотр упрощён · Экспорт в полном качестве',
   perform:'Record interaction…|Запись взаимодействия…',
   take:'Record movement|Записать движение',takeHint:'Drag to perform · Shift adds a comet · Esc cancels|Веди мышью · Shift добавит комету · Esc для отмены',

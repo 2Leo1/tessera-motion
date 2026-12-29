@@ -60,6 +60,11 @@
       </div>
       <div id="matte" tabindex="-1">
         <div id="view"><canvas id="canvas" width="960" height="540"></canvas><canvas id="overlay"></canvas></div>
+        <div id="preview-limit" class="limit-card" role="alert" hidden>
+          <strong data-l="previewLimit"></strong><p id="limit-cause"></p>
+          <small data-l="previewTip"></small>
+          <button type="button" class="soft" data-go="preview-full" id="try-full"></button>
+        </div>
         <div id="hint" hidden></div>
         <div id="performance-strip" hidden>
           <span id="performance-hint" role="status"></span>

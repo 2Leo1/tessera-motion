@@ -14,6 +14,7 @@ function montageBody(){
     '<div class="cluster">'+b('help','help',tr('help'))+b('open','open',tr('open'))+
     b('save','save',tr('save'),tr('save'))+b('export','export',tr('export'),tr('export'),'primary')+'</div></div>'+
     '<div id="film-stage"><canvas id="film-preview"></canvas>'+
+      '<div id="film-warning" class="limit-card" role="alert" hidden></div>'+
       '<div id="film-note" role="status" hidden></div></div>'+
     '<div id="film-inspect" aria-label="'+esc(tr('props'))+'"></div>'+
     '<div class="film-time"><div class="film-controls"><div class="cluster">'+
@@ -31,6 +32,33 @@ function montageBody(){
     '<input type="file" id="film-file" hidden>'+
     b('props','layers',tr('props'),tr('props'),'soft');
 }
+// Keep targets stable across blur/change. A pointer can already be down
+// over an adjacent control when the previous field commits its value.
+function updateFilmFields(parent,fresh){
+  let node=parent.firstChild;
+  for(const next of Array.from(fresh.childNodes)){
+    const after=node?.nextSibling;
+    if(!node || node.nodeType!==next.nodeType || node.nodeName!==next.nodeName ||
+      node.id!==next.id || node.dataset?.cut!==next.dataset?.cut){
+      if(node)node.replaceWith(next);else parent.appendChild(next);
+    }else if(next.nodeType===3){
+      if(node.data!==next.data)node.data=next.data;
+    }else{
+      for(const a of Array.from(node.attributes))if(!next.hasAttribute(a.name))node.removeAttribute(a.name);
+      for(const a of Array.from(next.attributes))if(node.getAttribute(a.name)!==a.value)node.setAttribute(a.name,a.value);
+      if(next.nodeName==='INPUT'){
+        if(node.value!==next.value)node.value=next.value;
+        node.checked=next.checked;
+      }else if(next.nodeName==='SELECT'){
+        const value=next.value;
+        if(node.innerHTML!==next.innerHTML)node.replaceChildren(...Array.from(next.childNodes));
+        if(node.value!==value)node.value=value;
+      }else updateFilmFields(node,next);
+    }
+    node=after;
+  }
+  while(node){const old=node;node=node.nextSibling;old.remove();}
+}
 function inspectFilm(r){
   const c=r.clip(),p=r.project(),i=r.index,b=filmButton,clips=r.doc.clips;
   const shared=clips.reduce((n,x)=>n+Number(x.source===c.source),0);
@@ -45,7 +73,8 @@ function inspectFilm(r){
   const join=T.transitions.indexOf(c.transition),names=joinNames();
   const field=(id,text,value,min,max)=>formRow(text,numField('film-'+id,value,min,max,1));
   const reference=T.visibleLayers(p).some(l=>l.source&&!shadeStore.has(l.source));
-  box.innerHTML='<div class="film-selected"><div><small>'+L('Clip','Клип')+' '+(i+1)+' / '+clips.length+'</small>'+
+  const fresh=document.createElement('template');
+  fresh.innerHTML='<div class="film-selected"><div><small>'+L('Clip','Клип')+' '+(i+1)+' / '+clips.length+'</small>'+
     '<h2 title="'+esc(p.name)+'">'+esc(p.name)+'</h2></div>'+b('dismiss','close',tr('close'))+'</div>'+
     '<div class="film-link">'+b('edit','edit',L('Edit source scene','Править сцену'),L('Edit scene','Править сцену'),'soft')+
     b('earlier','backArrow',L('Move earlier','Сдвинуть влево'),'','',!i?'disabled':'')+
@@ -76,6 +105,7 @@ function inspectFilm(r){
       '<p>'+esc(!i?L('Add a second clip to blend scenes.','Добавь второй клип, чтобы соединить сцены.'):
         L('Leave at least three frames on both sides.','Нужно хотя бы три свободных кадра с каждой стороны.'))+'</p>')+
     '</div>';
+  updateFilmFields(box,fresh.content);
   box.scrollTop=scroll;
   el('film-delete').disabled=clips.length===1;
   el('film-copy').disabled=clips.length>=32768;
@@ -158,6 +188,9 @@ function filmSources(){
   modal(L('Add to montage','Добавить в монтаж'),'<div class="dialogActions film-sources">'+
     more('gallery','scenes',tr('scenes'))+more('current','frame',L('Current Studio scene','Текущая сцена'),scene.name)+
     more('file','open',L('From file…','Из файла…'),'.tessera')+
+    '<h3>'+L('Open another montage','Открыть другой монтаж')+'</h3>'+
+    more('new','plus',L('Start from the current scene','Начать с текущей сцены'),L('Can undo','Можно отменить'))+
+    more('demo','play',tr('filmDemo'),'Signal garden')+
     '<h3>'+L('Reuse a scene','Повторить сцену')+'</h3>'+
     film.doc.sources.map((s,i)=>more(i,'stack',s.project.name,s.project.duration.toFixed(2)+'s')).join('')+'</div>');
   for(const node of $all('[data-insert]',dialog))node.onclick=()=>{
@@ -165,6 +198,12 @@ function filmSources(){
       dismiss(false);
       const key=node.dataset.insert;
       if(key==='file')chooseForFilm('insert');
+      else if(key==='new'){
+        const name=scene.name.slice(0,480)+' · '+tr('story');
+        film.replace(T.cutList([scene],{name}));
+        if(track){film.setMusic(track.buffer,soundName,muted);film.top();}
+      }
+      else if(key==='demo')playShowcase();
       else if(key==='current')addSceneToFilm(scene);
       else if(key==='gallery')gallery(p=>addSceneToFilm(p));
       else addSceneToFilm(null,film.doc.sources[+key].id);
@@ -224,9 +263,9 @@ async function filmAction(key,button){
   const r=film;
   if(!r||!montage.open||dialog.open)return;
   if(key.startsWith('touch-'))key=key.slice(6);
-  const i=r.index,d=r.doc,clip=r.clip(),range=r.range();
   const skipPause=['play','loop','props','dismiss','more','less','fit'].includes(key);
   if(!skipPause)r.pause();
+  const i=r.index,d=r.doc,clip=r.clip(),range=r.range();
   switch(key){
     case 'exit':r.hide();return;
     case 'props':montage.classList.add('props');return;
@@ -320,7 +359,8 @@ montage.addEventListener('change',ev=>{
 // Replacing inspector fields can return focus to body in Chromium.
 document.addEventListener('keydown',e=>{
   if(e.isComposing||dialog.open||!montage.open||!film)return;
-  if(e.target.closest('input,select,textarea,[contenteditable=true]')){
+  if(e.target.type==='checkbox'&&e.key===' ')return;
+  if(e.target.closest('input:not([type=checkbox]),select,textarea,[contenteditable=true]')){
     if(e.key==='Enter'&&e.target.type==='number'){e.preventDefault();e.target.blur();}
     if(e.key==='Escape'){e.preventDefault();inspectFilm(film);}
     return;

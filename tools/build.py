@@ -8,6 +8,8 @@ import os
 import subprocess
 import sys
 
+from showcase import assemble
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build'
 ENGINE = ROOT / 'engine'
@@ -74,7 +76,8 @@ def studio():
     library = [json.loads(read(f)) for f in example_files]
     ui = ['icons','labels','editor','panel','modifiers','timeline','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','montage','splice','strip','find','boot']
     editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';',
-              'const POSTERS = '+json_string(posters(example_files))+';']
+              'const POSTERS = '+json_string(posters(example_files))+';',
+              'const SHOWCASE = '+json_string(assemble(library, compact=True))+';']
     editor.extend(read(WEB/(module+'.js')) for module in ui)
     editor.append('})(globalThis.Tessera);')
     blocks = [('runtime',runtime), ('io',read(WEB/'exports.js')+'\n'+read(WEB/'sound.js')),

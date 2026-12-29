@@ -223,11 +223,35 @@ def smoke(exe, folder, long=False):
         require(len(last) == stride and last[(8*16+8)*3] == 255, "last frame of a 1 hour freeze at 240 fps")
         print("PASS 12,780 timed RGB frames, exact final second and frame 863,999 of a one-hour freeze")
 
+        # One output surface should serve the entire source library. A
+        # renderer allocating one 720p surface per source would need more
+        # than 3 GiB just for color and depth. Seek without writing the film.
+        def swatch(i):
+            return bytes((i % 256, i // 256, 255 - i % 256))
+
+        sources = {f"s{i}": scene(1280, 720, "#" + swatch(i).hex()) for i in range(512)}
+        edits = [clip(f"s{(i*103+47) % 512}", 1, num=0) for i in range(32768)]
+        full = doc(1280, 720, 60, sources, edits)
+        store(path, full)
+        run("validate", path)
+        last = run("render", path, "-", "--start", str(32767/60))
+        expected = bytes.fromhex(sources[edits[-1]["source"]]["background"][1:])
+        require(last == expected*(1280*720), "last frame at maximum capacity changed sources")
+        full["sources"].append({"id": "extra", "project": scene(16, 16, "#000000")})
+        store(path, full)
+        run("validate", path, expected=2)
+        full["sources"].pop()
+        full["clips"].append({"id": "extra", "source": "s0", "frames": 1})
+        store(path, full)
+        run("render", path, "-", expected=2)
+        print("PASS 512 sources, 32,768 clips, exact final 720p seek and limits")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--long", action="store_true", help="also check a 213 s render and a one-hour edit")
+    parser.add_argument("--long", action="store_true",
+                        help="also test a 213 s render, a one-hour edit and maximum capacity")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="tessera-sequence-") as directory:
         smoke(args.executable.resolve(), Path(directory).resolve(), args.long)

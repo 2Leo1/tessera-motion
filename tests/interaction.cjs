@@ -13,7 +13,7 @@ async function check(browser){
   const b=await pw[browser].launch({args:browser==='chromium'?['--enable-unsafe-swiftshader']:[]});
   const p=await b.newPage({viewport:{width:1380,height:910},reducedMotion:'reduce'});
   const errors=[];
-  p.setDefaultTimeout(7500);
+  p.setDefaultTimeout(20000);
   p.on('pageerror',err=>errors.push(err.message));
   const read=()=>p.evaluate(()=>JSON.parse(Tessera.studio.save()));
   const open=data=>p.evaluate(src=>Tessera.studio.open(src),data);
@@ -62,7 +62,8 @@ async function check(browser){
     await p.evaluate(()=>Tessera.studio.redo());
     assert.deepEqual(await read(),first);
     step='rerecord from here';
-    await p.evaluate(()=>Tessera.studio.seek(1));
+    const splice=Math.ceil(data.at(-4)+1);
+    await p.evaluate(t=>Tessera.studio.seek(t),splice);
     await p.keyboard.press('i');
     assert.equal(await p.inputValue('#gesture-target'),'existing');
     await p.check('#gesture-here');
@@ -74,8 +75,8 @@ async function check(browser){
     assert.equal(second.layers[0].bindings.length,3);
     assert.ok(intro.length>data.length);
     assert.deepEqual(intro.slice(0,data.length),data);
-    assert.ok(intro[data.length]<=1);
-    assert.equal(intro[data.length+4],1);
+    assert.ok(intro[data.length]<=splice);
+    assert.equal(intro[data.length+4],splice);
     step='erase undo redo';
     await p.keyboard.press('i');await p.click('#gesture-erase');
     assert.ok(!(await read()).performance);

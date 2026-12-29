@@ -23,6 +23,15 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
     dialog.classList.add('samples');
     if(items.length>9)dialog.classList.add('many');
     dialog.querySelector('.heading button').before(sub);
+    if(!caption&&!editingSource){
+      const demo=document.createElement('button');
+      demo.id='gallery-film';demo.type='button';demo.className='soft';
+      demo.innerHTML=icon('play',15,true)+'<span>'+tr('filmDemo')+'</span>';
+      demo.title=tr('filmDemo')+' · Signal garden';
+      demo.setAttribute('aria-label',demo.title);
+      demo.onclick=()=>{dismiss(false);go('filmDemo');};
+      dialog.querySelector('.heading button').before(demo);
+    }
   }
   const buttons=$all('.cards button',dialog),queue=[];
   function navigate(e){

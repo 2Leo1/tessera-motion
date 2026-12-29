@@ -3,6 +3,13 @@
 // transaction replaces a scene shared by several cuts.
 const montage=el('montage'),filmDraft='montage.v2';
 let film=null,editingSource=null;
+function playShowcase(){
+  if(editingSource)throw new Error(L('Finish editing your scene first','Заверши правку сцены перед открытием фильма'));
+  const sources=SHOWCASE.sources.map(s=>s.project?s:{id:s.id,project:{...LIBRARY[s.library],
+    ...(s.performance?{performance:s.performance}:{})}});
+  openStory({...SHOWCASE,sources});
+  if(!hiddenMotion&&montage.open)film.play();
+}
 async function openDocument(source){
   const doc=typeof source==='string'?JSON.parse(source):source;
   if(doc?.kind==='sequence'){
@@ -17,7 +24,24 @@ function movieIssue(e){
   if(dialog.open||!montage.open)return report(e);
   film.note(e instanceof T.PreviewLimit?previewWarning(e):e?.message||String(e),true);
 }
-function openStory(source=null,recovered=false){
+function resumeFilm(draft){
+  let summary='';
+  try {
+    const doc=JSON.parse(draft);
+    summary=doc.name+' · '+doc.clips.length+' '+L('clips','кл.');
+  }catch{summary=L('Local montage','Локальный монтаж');}
+  modal(L('Continue editing','Продолжить монтаж'),
+    '<p>'+esc(summary)+'</p><div class="dialogActions">'+
+    '<button type="button" class="primary" id="film-restore">'+icon('reset')+L('Open draft','Открыть черновик')+'</button>'+
+    '<button type="button" class="soft" id="film-fresh">'+icon('plus')+L('Start from the current scene','Начать с текущей сцены')+'</button></div>');
+  const proceed=restore=>{
+    try{dismiss(false);openStory(restore?draft:null,restore,true);}catch(e){report(e);}
+  };
+  el('film-restore').onclick=()=>proceed(true);
+  el('film-fresh').onclick=()=>proceed(false);
+  el('film-restore').focus();
+}
+function openStory(source=null,recovered=false,fresh=false){
   if(editingSource) {
     if(source)throw new Error(L('Finish editing the scene first','Сначала заверши правку сцены'));
     return finishSource(true);
@@ -32,8 +56,10 @@ function openStory(source=null,recovered=false){
     }
     film=new Reel(doc,recovered);
   }else if(!film){
+    const draft=!fresh&&pref(filmDraft);
+    if(draft)return resumeFilm(draft);
     const name=scene.name.slice(0,480)+' · '+tr('story');
-    film=new Reel(T.cutList([scene],{name}),true);
+    film=new Reel(T.cutList([scene],{name}));
     if(track){film.music=new T.Soundtrack(track.buffer);film.muted=muted;film.sound=soundName;}
   }
   if(!montage.open)film.show();
@@ -95,6 +121,7 @@ class Reel {
   constructor(doc,changed=false){
     this.doc=doc;this.pos=this.index=0;
     this.rev=1;this.sequence=1;this.saved=changed?0:1;
+    this.documentID=1;this.draftID=changed?1:0;
     this.past=[];this.next=[];
     this.music=null;this.sound='';this.muted=false;
     this.zoom=1;this.loop=true;
@@ -127,7 +154,7 @@ class Reel {
     this.observer.observe(el('film-stage'));
     this.observer.observe(el('film-scroll'));
     this.refresh();
-    if(this.dirty)this.queue();
+    if(this.dirty&&this.documentID===this.draftID)this.queue();
     el('film-play').focus({preventScroll:true});
   }
   hide(){
@@ -169,6 +196,7 @@ class Reel {
       try{
         const stats=await this.viewer.frame(frame,this.doc.fps,{aa:!this.playing,quality:this.playing?'draft':'auto',preview:true});
         if(token!==this.epoch)return;
+        el('film-warning').hidden=true;el('film-preview').style.visibility='';
         this.stats=stats;
         const warn=stats.warnings.map(tr).join(' · ');
         if(warn&&warn!==this.currentWarning)this.note(warn,true);
@@ -178,7 +206,11 @@ class Reel {
       }catch(e){
         if(token===this.epoch&&e.name!=='AbortError'){
           if(this.playing)this.pause();
-          movieIssue(e);
+          this.stats=null;
+          el('film-preview').style.visibility='hidden';
+          const error=el('film-warning');
+          error.textContent=e instanceof T.PreviewLimit?previewWarning(e):e.message;
+          error.hidden=false;
         }
       }finally{
         if(token===this.epoch){
@@ -228,15 +260,23 @@ class Reel {
     el('film-split').disabled=!T.cuts.canSplit(this.doc,focus,this.pos-this.viewer.plan.ranges[focus].start);
     this.strip?.position();
   }
-  pause(){
+  pause(select=true){
     cancelAnimationFrame(this.request);
     if(!this.playing)return;
     this.playing=false;
     this.music?.pause();
+    if(select&&!this.audition){
+      const visible=this.at(this.pos);
+      if(visible!==this.index){
+        this.index=visible;inspectFilm(this);this.strip.mark();
+      }
+    }
+    this.audition=false;
     this.clock();this.layout();
   }
   play(first=this.pos,last=this.doc.frames,preview=false){
-    this.pause();
+    this.pause(false);
+    this.audition=preview;
     const doc=this.doc;
     this.pos=first>=last-1?0:first;
     const anchor=this.pos/doc.fps,then=performance.now();
@@ -250,7 +290,7 @@ class Reel {
       let t=this.music&&!this.muted?this.music.time():anchor+Math.max(0,now-then)/1000;
       if(repeat)t%=doc.duration;
       const f=Math.floor(t*doc.fps);
-      if(f>=last){this.pause();this.seek(last-1);return;}
+      if(f>=last){this.pos=last-1;this.pause();this.seek(last-1);return;}
       if(f!==this.pos){this.pos=f;this.repaint();this.clock();this.strip.reveal();}
       this.request=requestAnimationFrame(step);
     };
@@ -269,12 +309,12 @@ class Reel {
     return this.viewer.plan.count===2&&a[7]>=.5?a[3]:a[0];
   }
   select(i,jump=true){
-    this.pause();this.index=clamp(i,0,this.doc.clips.length-1);
+    this.pause(false);this.index=clamp(i,0,this.doc.clips.length-1);
     if(jump)this.pos=this.range().start+this.clip().overlap;
     inspectFilm(this);this.strip.mark();this.clock();this.repaint();
     if(jump)this.strip.reveal();
   }
-  snapshot(){return {doc:this.doc,index:this.index,pos:this.pos,rev:this.rev,music:this.music?.buffer,sound:this.sound,muted:this.muted};}
+  snapshot(){return {doc:this.doc,index:this.index,pos:this.pos,rev:this.rev,documentID:this.documentID,saved:this.saved,music:this.music?.buffer,sound:this.sound,muted:this.muted};}
   remember(stack){
     stack.push(this.snapshot());
     if(stack.length>64)stack.shift();
@@ -290,7 +330,7 @@ class Reel {
     }
   }
   install(doc,index=this.index,pos=null){
-    this.pause();
+    this.pause(false);
     this.viewer.set(doc);
     this.remember(this.past);
     this.next.length=0;
@@ -301,10 +341,14 @@ class Reel {
     this.rev=++this.sequence;this.queue();this.refresh();
   }
   replace(doc,changed=false){
-    this.install(doc,0,0);this.setMusic(null);
-    this.zoom=1;
+    if(this.dirty)this.stash();
+    this.install(doc,0,0);
+    clearTimeout(this.timer);
+    this.documentID=this.rev;
+    if(changed)this.draftID=this.documentID;
+    this.setMusic(null);this.zoom=1;
     if(!changed)this.saved=this.rev;
-    this.refresh();this.queue(true);
+    this.refresh();
   }
   setMusic(buffer,name='',quiet=false){
     this.music?.dispose();
@@ -320,14 +364,16 @@ class Reel {
     this.viewer.set(s.doc);
     this.remember(b);a.pop();
     this.doc=this.viewer.scene;
+    if(s.documentID!==this.documentID)this.saved=s.saved;
+    this.documentID=s.documentID;
     this.pos=s.pos;this.index=s.index;this.rev=s.rev;
     if(s.music!==this.music?.buffer)this.setMusic(s.music,s.sound,s.muted);
-    this.refresh();this.queue(true);
+    this.refresh();this.queue(this.documentID===this.draftID);
   }
   stash(){
     clearTimeout(this.timer);
     const json=T.serialize(this.doc);
-    if(json.length<=3200000&&pref(filmDraft,json))return;
+    if(json.length<=3200000&&pref(filmDraft,json)){this.draftID=this.documentID;return;}
     if(!this.warned){
       this.note(L('Save the montage as a file. There is no room for a local draft.',
         'Сохрани монтаж в файл. Для локального черновика не хватает места.'),true);
@@ -342,7 +388,9 @@ class Reel {
     const name=(this.doc.name||'Montage')+'.tessera';
     download(name,T.serialize(this.doc,true),'application/json');
     this.saved=this.rev;
-    this.stash();this.top();this.note(tr('saved'));
+    if(this.documentID===this.draftID||!pref(filmDraft))this.stash();
+    else clearTimeout(this.timer);
+    this.top();this.note(tr('saved'));
   }
 }
 window.addEventListener('pagehide',()=>{if(film?.dirty)film.stash();});
