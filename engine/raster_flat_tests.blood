@@ -1,0 +1,90 @@
+namespace tessera.raster
+
+// These poses span the whole viewport. Check every fragment against the
+// untrimmed analytic mask, including edges too faint for a full color byte.
+priv fn full_plane(inst: [f32], ortho: bool, expect_band: bool) -> bool {
+    let img = init(63,55,0,ortho)
+    let cam = img.camera
+    let a = point(inst[0],inst[4],-inst[8]*cam.inv)
+    let b = point(inst[1],inst[5],-inst[9]*cam.inv)
+    let q = point(inst[3],inst[7],1.0-inst[11]*cam.inv)
+    let scale = 1.0/dot(a,cross(b,q))
+    let u = mul(cross(b,q),scale)
+    let v = mul(cross(q,a),scale)
+    let w = mul(cross(a,b),scale)
+    let gradients = (square(u.x)+square(u.y)).sqrt()+(square(v.x)+square(v.y)).sqrt()
+    let band = scan_band(cam,u,v,w,gradients,0,cam.width,0,cam.height)
+    if expect_band && band.inv == 0.0 { return false }
+    let white: Vec<u8> = [255,255,255,255]
+    let empty: Vec<f32> = []
+    let p = tessera.initial(tessera.Layer { shape: "rect", size: 10.0, stroke: 1.6 })
+    for variant in 0..6u32 {
+        let s = style(p,1.0)
+        if variant == 1 { s.bevel = 0.21 }
+        if variant == 2 { s.material = 4 }
+        if variant == 3 { s.shape = 1 }
+        if variant == 4 { s.shape = 2 }
+        if variant == 5 {
+            s.shape = 18
+            s.texture_width = 1
+            s.texture_height = 1
+        }
+        clear(mut img,0)
+        draw(cam,s,inst,empty,empty,white,mut img.pixels,mut img.depth)
+        let edges = 0u32
+        for y in 0..cam.height {
+            let py = y.to_f32()+0.5-cam.cy
+            for x in 0..cam.width {
+                let px = x.to_f32()+0.5-cam.cx
+                let z = 1.0/(w.x*px+(w.y*py+w.z))
+                let local_x = (u.x*px+(u.y*py+u.z))*z
+                let local_y = (v.x*px+(v.y*py+v.z))*z
+                let opacity = mask(s,local_x,local_y,u,v,w,z)
+                let i = y*cam.width+x
+                if opacity >= 0.001 {
+                    if img.pixels[3*i] != rounded(255.0*opacity) { return false }
+                    if img.depth[i] != inst[11]+local_x*inst[8]+local_y*inst[9] { return false }
+                    if opacity < 1.0 { edges += 1 }
+                } else if img.pixels[3*i] != 0 || img.depth[i] != std.f32.NEG_INFINITY {
+                    return false
+                }
+            }
+        }
+        if edges < 10 { return false }
+    }
+    true
+}
+
+test "subpixel strips retain both AA edges through perspective and axis swaps" {
+    let strip: Vec<f32> = [
+        0.39,196.0,0.0,0.23, -0.41,164.0,0.0,-0.52, 0.03,22.0,1.0,2.4, 1.0,1.0,1.0,1.0,
+    ]
+    assert full_plane(strip,true,true)
+    assert full_plane(strip,false,true)
+    let reflected: Vec<f32> = [
+        -196.0,-0.39,0.0,0.5, 164.0,-0.41,0.0,0.0, -22.0,0.03,1.0,-8.0, 1.0,1.0,1.0,1.0,
+    ]
+    assert full_plane(reflected,true,true)
+    assert full_plane(reflected,false,true)
+}
+
+test "large slanted ellipses and rings retain the full analytic mask" {
+    let strip: Vec<f32> = [
+        31.2,210.0,0.0,-0.5, -28.4,140.0,0.0,0.15, 2.0,4.0,1.0,1.5, 1.0,1.0,1.0,1.0,
+    ]
+    assert full_plane(strip,true,false)
+    strip[8] = 0.0
+    strip[9] = 0.0
+    assert full_plane(strip,false,false)
+}
+
+test "scanline clipping falls back near a perspective singularity" {
+    let cam = camera(64,64,64,64,false,3)
+    let u = point(2.0,-1.0,0.0)
+    let v = point(0.01,0.01,0.0)
+    let near = point(0.125,0.0,0.1)
+    assert scan_band(cam,u,v,near,2.3,0,64,0,64).inv == 0.0
+    let far = point(0.0,0.0,1.0)
+    let band = scan_band(cam,u,v,far,2.3,0,64,0,64)
+    assert band.inv == 0.5 && band.half < 1.0
+}

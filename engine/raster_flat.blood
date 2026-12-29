@@ -148,6 +148,40 @@ priv fn extend(mut b: Bounds, cam: View, p: Point) {
     b.bottom = b.bottom.max(y)
 }
 
+// A long, tilted plane can cover a tiny fraction of its bounding box.
+// Keep the original mask for all candidates. For each scanline, solve the
+// tighter of the U/V constraints in homogeneous coordinates before shading.
+@derive(Copy)
+priv struct Band {
+    along_u: bool = false
+    inv: f32 = 0.0
+    half: f32 = 0.0
+}
+
+@inline
+priv fn scan_band(cam: View, u: Point, v: Point, w: Point, gradients: f32,
+                  x0: u64, x1: u64, y0: u64, y1: u64) -> Band {
+    let ax = (x0.to_f32()+0.5-cam.cx)*w.x
+    let bx = (x1.to_f32()-0.5-cam.cx)*w.x
+    let ay = (y0.to_f32()+0.5-cam.cy)*w.y + w.z
+    let by = (y1.to_f32()-0.5-cam.cy)*w.y + w.z
+    let w_min = ax.min(bx) + ay.min(by)
+    let w_max = ax.max(bx) + ay.max(by)
+    let dw = w.x.abs()+w.y.abs()
+    // The local shape fits in a unit square. At distance d outside it,
+    // |(u,v)| <= d + 1 and mask needs d*W <= (gradients + (d+1)*dw)/2.
+    // If W >= 3*dw this implies d*W <= 0.6*(gradients+dw). Otherwise
+    // retain the full box, including any near-plane singularity.
+    if w_min <= 3.0*dw { return Band {} }
+    let along_u = u.x.abs() >= v.x.abs()
+    let x = if along_u { u.x } else { v.x }
+    let limit = 0.50001*w_max + 0.601*(gradients+dw)
+    // If the strip covers 80% of the box, clipping costs more than it saves.
+    if !(x.abs()*(x1-x0).to_f32() > 2.5*limit) { return Band {} }
+    let inv = 1.0/x
+    Band { along_u, inv, half: limit*inv.abs() + 0.000002*cam.width.to_f32() }
+}
+
 @inline(never)
 priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [u8],
     mut pixels: [u8], mut depth: [f32]) {
@@ -194,8 +228,24 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
     let flat = s.material == 0 || s.material == 4
     let orthographic = cam.inv == 0.0
     let affine = a.z == 0.0 && b.z == 0.0
+    if affine && (row_w.z <= 0.0 || row_w.z > 1000.0) { return }
+    let constant_w = if affine { 1.0/row_w.z } else { 0.0f32 }
     let rect = affine && (s.shape == 0 || s.texture_width != 0)
-    let pad = 0.5*q.z*((row_u.x*row_u.x+row_u.y*row_u.y).sqrt()+(row_v.x*row_v.x+row_v.y*row_v.y).sqrt())
+    let try_band = max_x-min_x >= 5 && max_y-min_y >= 3
+    let du = square(row_u.x)+square(row_u.y)
+    let dv = square(row_v.x)+square(row_v.y)
+    let gradients = if try_band || rect { du.sqrt()+dv.sqrt() } else { 0.0f32 }
+    let pad = 0.5*q.z*gradients
+    // Frobenius norm bounds the directional derivative of an affine
+    // ellipse for every normal. Keep an extra margin for f32 rounding.
+    let radius = if affine && !rect {
+        0.50001*constant_w*(du+dv).sqrt()+0.000001
+    } else { 0.0f32 }
+    let rim_outer = square(0.5+radius)
+    let rim_inner = if s.shape == 1 && s.material != 4 { square((0.5-radius).max(0.0)) } else { 0.0f32 }
+    let band = if try_band {
+        scan_band(cam,row_u,row_v,row_w,gradients,min_x,max_x,min_y,max_y)
+    } else { Band {} }
     let solid = if !flat && orthographic {
         light(color,normal,cam.cx,cam.cy,cam,s)
     } else { color }
@@ -204,11 +254,22 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
         let a_u = row_u.y*py + row_u.z
         let a_v = row_v.y*py + row_v.z
         let a_w = row_w.y*py + row_w.z
-        for x in min_x..max_x {
+        let first = min_x
+        let last = max_x
+        if band.inv != 0.0 {
+            let center = cam.cx - (if band.along_u { a_u } else { a_v })*band.inv
+            first = std.num.max(first, low(center-band.half+0.5,cam.width))
+            last = std.num.min(last, high(center+band.half-0.5,cam.width))
+            if first >= last { continue }
+        }
+        for x in first..last {
             let px = x.to_f32()+0.5-cam.cx
-            let inv = row_w.x*px + a_w
-            if inv <= 0.0 || inv > 1000.0 { continue }
-            let w = 1.0/inv
+            let w = constant_w
+            if !affine {
+                let inv = row_w.x*px + a_w
+                if inv <= 0.0 || inv > 1000.0 { continue }
+                w = 1.0/inv
+            }
             let u = (row_u.x*px + a_u)*w
             let v = (row_v.x*px + a_v)*w
             let z = inst[i+11]+u*inst[i+8]+v*inst[i+9]
@@ -223,6 +284,10 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
                         if max_d <= -s.thickness-pad { continue }
                     } else { solid_interior = true }
                 }
+            } else if affine {
+                let r2 = u*u+v*v
+                if r2 > rim_outer { continue }
+                if r2 < rim_inner { solid_interior = true }
             }
             let alpha = if solid_interior { 1.0f32 } else { mask(s,u,v,row_u,row_v,row_w,w) }
             if alpha <= 0.0 { continue }
