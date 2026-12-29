@@ -1,0 +1,135 @@
+namespace tessera.warp
+
+priv struct Axis {
+    uv: [f32; 97] = [0.0; 97]
+}
+
+priv struct Gaps {
+    distance: [f32; 64] = [0.0; 64]
+    cells: [u64; 96] = [1u64; 96]
+}
+
+@inline(always)
+priv fn coord(p: Pin, horizontal: bool) -> f32 {
+    if horizontal { p.u } else { p.v }
+}
+
+priv fn insert(mut axis: Axis, spans: u64, key: f32) {
+    let at = spans+1
+    while at>0 && axis.uv[at-1]>key {
+        axis.uv[at] = axis.uv[at-1]
+        at -= 1
+    }
+    axis.uv[at] = key
+}
+
+priv fn crowded(rig: Rig, n: u64, horizontal: bool) -> bool {
+    if rig.n<n { return false }
+    let distinct = 0u64
+    for i in 0..rig.n {
+        let key = coord(rig.pins[i],horizontal)
+        if key<=0.0 || key>=1.0 { continue }
+        let used = for j in 0..i {
+            if coord(rig.pins[j],horizontal)==key { break true }
+        } else { false }
+        if !used {
+            distinct += 1
+            if distinct>=n { return true }
+        }
+    }
+    false
+}
+
+// A very small radius can fit between regular samples. Place extra rows
+// at half and full radius to keep tiny ripples local to a petal or eyelid.
+// Reserve at least a third of the intervals for the surrounding picture.
+priv fn refine(rig: Rig, n: u64, horizontal: bool, filled: u64, mut axis: Axis) -> u64 {
+    let spans = filled
+    let metric = if horizontal { rig.ratio2 } else { 1.0f64 }
+    for i in 0..rig.n {
+        if spans+4>n*2/3 { break }
+        let pin = rig.pins[i]
+        let radius = (1.0/(metric*pin.inverse).sqrt()).to_f32()
+        if radius*n.to_f32()>=3.0 || radius<0.000001 { continue }
+        let center = coord(pin,horizontal)
+        for j in 0..4u64 {
+            let shift = match j { 0 => -1.0f32, 1 => 1.0f32, 2 => -0.5f32, _ => 0.5f32 }
+            let key = center+radius*shift
+            if key<=0.0 || key>=1.0 { continue }
+            let near = for k in 0..spans+1 {
+                if (axis.uv[k]-key).abs()<0.2*radius { break true }
+            } else { false }
+            if !near {
+                insert(mut axis,spans,key)
+                spans += 1
+            }
+        }
+    }
+    spans
+}
+
+// Place exact UV columns and rows through the pin centers. The rest-pose
+// lattice is independent of animation time. In a crowd there may be more
+// distinct pin coordinates than rows. Favor well-separated constraints.
+priv fn grid(rig: Rig, n: u64, horizontal: bool, mut axis: Axis) {
+    let gaps = Gaps {}
+    axis.uv[1] = 1.0
+    let spans = 1u64
+    let spacing = if crowded(rig,n,horizontal) { 0.3f32/n.to_f32() } else { 0.0f32 }
+    for j in 0..rig.n {
+        let v = coord(rig.pins[j],horizontal)
+        gaps.distance[j] = v.min(1.0-v)
+    }
+    while spans<n {
+        let best = 0.0f32
+        let key = 0.0f32
+        for j in 0..rig.n {
+            let pin = rig.pins[j]
+            let rank = if pin.locked { 1.25*gaps.distance[j] } else { gaps.distance[j] }
+            let v = coord(pin,horizontal)
+            if rank>best || (rank==best && v<key) {
+                best = rank
+                key = v
+            }
+        }
+        if best==0.0 || (spans>1 && best<spacing) { break }
+        insert(mut axis,spans,key)
+        spans += 1
+        for j in 0..rig.n {
+            let d = (coord(rig.pins[j],horizontal)-key).abs()
+            gaps.distance[j] = gaps.distance[j].min(d)
+        }
+    }
+    if n>=12 && spans+4<=n*2/3 { spans = refine(rig,n,horizontal,spans,mut axis) }
+    // Allocate each remaining cell where it reduces the integral of
+    // cell width most. This avoids collecting surplus rows near a cluster.
+    for _i in spans..n {
+        let best = 0.0f32
+        let at = 0u64
+        for j in 0..spans {
+            let span = axis.uv[j+1]-axis.uv[j]
+            let cells = gaps.cells[j].to_f32()
+            let rank = span*span/(cells*(cells+1.0))
+            if rank>best {
+                best = rank
+                at = j
+            }
+        }
+        gaps.cells[at] += 1
+    }
+    // Expand backwards in place, keeping pin coordinates bit exact.
+    let at = n
+    for i in 0..spans {
+        let j = spans-i-1
+        let left = axis.uv[j]
+        let right = axis.uv[j+1]
+        let count = gaps.cells[j]
+        axis.uv[at] = right
+        at -= 1
+        for k in 1u64..count {
+            let t = (count-k).to_f32()/count.to_f32()
+            axis.uv[at] = left+(right-left)*t
+            at -= 1
+        }
+    }
+}

@@ -1,0 +1,206 @@
+namespace tessera.warp
+
+// Dimensions in texture coordinates, before fit_sprites scales the X basis.
+// A normal is transformed once by the renderer's inverse transpose.
+@derive(Copy)
+priv struct Vertex {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    nx: f32 = 0.0
+    ny: f32 = 0.0
+    nz: f32 = 1.0
+    u: f32 = 0.0
+    v: f32 = 0.0
+}
+
+@derive(Copy)
+priv struct Pin {
+    u: f32 = 0.0
+    v: f32 = 0.0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    sine: f32 = 0.0
+    cosine: f32 = 0.0
+    edge_x: f32 = 0.0
+    edge_y: f32 = 0.0
+    locked: bool = false
+    inverse: f64 = 0.0
+}
+
+priv struct Rig {
+    pins: [Pin; 64] = [Pin {}; 64]
+    n: u64 = 0
+    ratio2: f64
+    framed: bool
+    ripple: bool
+    moving: bool = false
+}
+
+// Reduce time before adding the pin phase. Large integral times must not
+// swallow the offset. Shared quarter turns give exact zeros at rest.
+priv fn cycle(time: f64, phase: f32) -> (f32,f32) {
+    let a = time+phase.to_f64()
+    let t = a-a.floor()
+    if t==0.0 { return (0.0,1.0) }
+    if t==0.25 { return (1.0,0.0) }
+    if t==0.5 { return (0.0,-1.0) }
+    if t==0.75 { return (-1.0,0.0) }
+    let signed = if t<=0.5 { t } else { t-1.0 }
+    std.f32.sin_cos(std.f32.TAU*signed.to_f32())
+}
+
+priv fn valid(p: [f32], k: u64) -> bool {
+    for j in 0..7u64 { if !p[k+j].is_finite() { return false } }
+    p[k]>=0.0 && p[k]<=1.0 && p[k+1]>=0.0 && p[k+1]<=1.0 &&
+    p[k+2].abs()<=1.0 && p[k+3].abs()<=1.0 && p[k+4]>=0.01 &&
+    p[k+4]<=2.0 && p[k+5].abs()<=10.0 && p[k+6].abs()<=1.0
+}
+
+priv fn transition(t: f32, radius: f64, travel: f64, unit: f64) -> f32 {
+    let band = (0.055*unit+1.25*travel).min(0.4*radius*unit)
+    band.min(t.to_f64()).min(1.0-t.to_f64()).to_f32()
+}
+
+priv fn prepare(src: [f32], ratio: f64, turns: f32, amount: f32, mode: u32,
+                mut rig: Rig) -> bool {
+    let t = turns.to_f64()
+    let time = t-t.floor()
+    for i in 0..src.len()/7 {
+        let k = 7*i
+        if !valid(src,k) { return false }
+        let u = src[k]
+        let v = src[k+1]
+        let r = src[k+4].to_f64()
+        let fixed = (src[k+2]==0.0 && src[k+3]==0.0 && src[k+6]==0.0) ||
+            (rig.framed && (u==0.0 || v==0.0 || u==1.0 || v==1.0))
+        // A coincident tack always wins. Two coincident moving arrows use
+        // the most recently supplied one, independent of animation phase.
+        let slot = rig.n
+        for j in 0..rig.n {
+            if rig.pins[j].u==u && rig.pins[j].v==v {
+                slot = j
+                break
+            }
+        }
+        if slot<rig.n && rig.pins[slot].locked { continue }
+        if slot==rig.n { rig.n += 1 }
+        let pin = Pin { u,v,inverse:1.0/(r*r),locked:fixed }
+        if !fixed && amount!=0.0 {
+            let (s,c) = cycle(time,src[k+5])
+            let dx = src[k+2].to_f64()*amount.to_f64()
+            let dy = src[k+3].to_f64()*amount.to_f64()
+            let dz = src[k+6]*amount
+            // Taper belongs to the rest pose. Animating amount therefore
+            // interpolates positions linearly, even close to the frame.
+            let travel_x = src[k+2].to_f64().abs()
+            let travel_y = src[k+3].to_f64().abs()
+            if mode==2 {
+                let x = dx*ratio
+                let width = travel_x*ratio
+                let length = (width*width+travel_y*travel_y).sqrt()
+                travel_x = length/ratio
+                travel_y = length
+                pin.x = ((x*c.to_f64()-dy*s.to_f64())/ratio).to_f32()
+                pin.y = (x*s.to_f64()+dy*c.to_f64()).to_f32()
+                pin.z = dz*c
+                if !pin.x.is_finite() || !pin.y.is_finite() { return false }
+            } else {
+                let gain = match mode { 0 => s, 1 => 0.5*(1.0-c), _ => 1.0f32 }
+                pin.x = dx.to_f32()*gain
+                pin.y = dy.to_f32()*gain
+                pin.z = dz*gain
+                pin.sine = s
+                pin.cosine = c
+            }
+            if rig.framed {
+                pin.edge_x = transition(u,r,travel_x,1.0/ratio)
+                pin.edge_y = transition(v,r,travel_y,1.0)
+            }
+            if pin.x!=0.0 || pin.y!=0.0 || pin.z!=0.0 { rig.moving = true }
+        }
+        rig.pins[slot] = pin
+    }
+    true
+}
+
+@inline(always)
+priv fn put(mut dst: [f32], i: u64, p: Vertex) {
+    dst[i] = p.x
+    dst[i+1] = p.y
+    dst[i+2] = p.z
+    dst[i+3] = p.nx
+    dst[i+4] = p.ny
+    dst[i+5] = p.nz
+    dst[i+6] = p.u
+    dst[i+7] = p.v
+}
+
+priv struct Row {
+    items: [Vertex; 97] = [Vertex {}; 97]
+}
+
+// Retain just the preceding row. Each unique vertex is evaluated once,
+// then shared exactly across both diagonals and neighboring cells.
+priv fn emit(rig: Rig, n: u64, mut dst: [f32]) {
+    let column = Axis {}
+    let row = Axis {}
+    grid(rig,n,true,mut column)
+    grid(rig,n,false,mut row)
+    let above = Row {}
+    let at = 0u64
+    for j in 0..n+1 {
+        let a = Vertex {}
+        let d = Vertex {}
+        for i in 0..n+1 {
+            let b = above.items[i]
+            let c = sample(rig,column.uv[i],row.uv[j])
+            if i>0 && j>0 {
+                put(mut dst,at,a)
+                put(mut dst,at+8,b)
+                put(mut dst,at+16,c)
+                put(mut dst,at+24,a)
+                put(mut dst,at+32,c)
+                put(mut dst,at+40,d)
+                at += 48
+            }
+            above.items[i] = c
+            a = b
+            d = c
+        }
+    }
+}
+
+/// Generate a UV-mapped sheet. Pin records are [u,v,du,dv,radius,phase,dz].
+/// Modes 0..4 select sine, return, orbit, direct and ripple. Add 8 to free
+/// the frame. Returns a count of vertices or zero without a partial write.
+pub fn mesh(pins: [f32], ratio: f32, turns: f32, amount: f32, mode: u32,
+            detail: u32, mut dst: [f32]) -> u32 {
+    if pins.is_empty() || pins.len()%7!=0 || pins.len()>448 ||
+        !ratio.is_finite() || ratio<=0.0 || !turns.is_finite() ||
+        !amount.is_finite() || amount.abs()>2.0 || detail<2 || detail>96 ||
+        mode>12 || (mode>4 && mode<8) { return 0 }
+    let n = detail.to_u64()
+    if dst.len()<48*n*n { return 0 }
+    let kind = mode & 7
+    let aspect = ratio.to_f64()
+    let rig = Rig { ratio2:aspect*aspect,framed:mode<8,ripple:kind==4 }
+    if !prepare(pins,aspect,turns,amount,kind,mut rig) { return 0 }
+    emit(rig,n,mut dst)
+    6*detail*detail
+}
+
+/// Keep the shared sheet near a 200,000 transformed vertex budget.
+pub fn detail(count: u32) -> u32 {
+    (200000.0f32/(6.0*count.to_f32().max(1.0))).sqrt().clamp(2.0,56.0).to_u32()
+}
+
+@export("tm_warp")
+pub fn mesh_api(pins: [f32], ratio: f32, turns: f32, amount: f32, mode: u32,
+                detail: u32, mut dst: [f32]) -> u32 {
+    mesh(pins,ratio,turns,amount,mode,detail,mut dst)
+}
+
+@export("tm_warp_detail")
+pub fn detail_api(count: u32) -> u32 { detail(count) }

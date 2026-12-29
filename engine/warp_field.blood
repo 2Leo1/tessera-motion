@@ -1,0 +1,144 @@
+namespace tessera.warp
+
+// The two derivative columns accompany each displacement through the
+// weighted blend. Normals stay smooth across triangles and detail changes.
+priv struct Field {
+    mass: f64 = 1.0
+    mass_u: f64 = 0.0
+    mass_v: f64 = 0.0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    z: f64 = 0.0
+    xu: f64 = 0.0
+    yu: f64 = 0.0
+    zu: f64 = 0.0
+    xv: f64 = 0.0
+    yv: f64 = 0.0
+    zv: f64 = 0.0
+}
+
+// Hermite ramp with a gentle slope on the boundary and zero slope at
+// the inner endpoint. Width is limited by the distance to the pin itself.
+@inline(always)
+priv fn rim(t: f64, width: f32) -> (f64,f64) {
+    let edge = t.min(1.0-t)
+    if edge>=width.to_f64() { return (1.0,0.0) }
+    let q = edge/width.to_f64()
+    let slope = (1.0-q)*(1.0+3.0*q)/width.to_f64()
+    (q+q*q*(1.0-q),if t<=0.5 { slope } else { -slope })
+}
+
+// Unlike the clock, the squared radial phase is already in [0,1].
+// Reflect about the nearest quarter turn, then evaluate sin/cos on
+// [-pi/2,pi/2] with Taylor remainders below 7e-10. This saves one
+// general trigonometric reduction per vertex per overlapping ripple.
+@inline(always)
+priv fn wave(q: f64) -> (f64,f64) {
+    let t = ((q-0.5).abs()-0.25)*std.f64.TAU
+    let k = -t*t
+    let a = 1.0/362880.0+k*(1.0/39916800.0+k/6227020800.0)
+    let b = 1.0/3628800.0+k*(1.0/479001600.0+k/87178291200.0)
+    let sine = t*(1.0+k*(1.0/6.0+k*(1.0/120.0+k*(1.0/5040.0+k*a))))
+    let cosine = 1.0+k*(0.5+k*(1.0/24.0+k*(1.0/720.0+k*(1.0/40320.0+k*b))))
+    (if q<0.5 { cosine } else { -cosine },sine)
+}
+
+// Spline response F(q)=(1-q)^3*(1+q), q=squared normalized distance.
+// The odds F/(1-F) plus one unit of rest weight preserve this response
+// for a single pin. Overlapping influences are bounded convex combinations.
+// Both derivatives vanish at the outer edge of the disk.
+@inline
+priv fn influence(mut f: Field, pin: Pin, q: f64, qu: f64, qv: f64, u: f64, v: f64, ripple: bool) {
+    let a = 1.0-q
+    let inverse = 1.0/(q*(2.0-q*q*(2.0-q)))
+    let w = a*a*a*(1.0+q)*inverse
+    let slope = -2.0*a*a*(1.0+2.0*q)*inverse*inverse
+    f.mass += w
+    f.mass_u += slope*qu
+    f.mass_v += slope*qv
+    if pin.locked { return }
+    let gain = 1.0f64
+    let gain_q = 0.0f64
+    if ripple {
+        // Phase fronts expand in texture space. Quadratic lag keeps the
+        // spatial derivative finite and zero at the center of the ripple.
+        let (s,c) = wave(q)
+        gain = pin.sine.to_f64()*c-pin.cosine.to_f64()*s
+        gain_q = -std.f64.TAU*(pin.sine.to_f64()*s+pin.cosine.to_f64()*c)
+    }
+    let (a0,a1) = rim(u,pin.edge_x)
+    let (b0,b1) = rim(v,pin.edge_y)
+    let base = w*gain
+    let g = base*a0*b0
+    let grad = (slope*gain+w*gain_q)*a0*b0
+    let gu = grad*qu+base*a1*b0
+    let gv = grad*qv+base*b1*a0
+    let x = pin.x.to_f64()
+    let y = pin.y.to_f64()
+    let z = pin.z.to_f64()
+    f.x += g*x
+    f.y += g*y
+    f.z += g*z
+    f.xu += gu*x
+    f.yu += gu*y
+    f.zu += gu*z
+    f.xv += gv*x
+    f.yv += gv*y
+    f.zv += gv*z
+}
+
+@inline
+priv fn surface(f: Field, mut p: Vertex) {
+    let inv = 1.0/f.mass
+    let x = f.x*inv
+    let y = f.y*inv
+    let z = f.z*inv
+    p.x = (p.u.to_f64()-0.5+x).to_f32()
+    p.y = (p.v.to_f64()-0.5+y).to_f32()
+    p.z = z.to_f32()
+    let xu = 1.0+(f.xu-x*f.mass_u)*inv
+    let yu = (f.yu-y*f.mass_u)*inv
+    let zu = (f.zu-z*f.mass_u)*inv
+    let xv = (f.xv-x*f.mass_v)*inv
+    let yv = 1.0+(f.yv-y*f.mass_v)*inv
+    let zv = (f.zv-z*f.mass_v)*inv
+    let nx = yu*zv-zu*yv
+    let ny = zu*xv-xu*zv
+    let nz = xu*yv-yu*xv
+    let norm = nx*nx+ny*ny+nz*nz
+    if norm>1e-28 && norm.is_finite() {
+        let scale = 1.0/norm.sqrt()
+        p.nx = (nx*scale).to_f32()
+        p.ny = (ny*scale).to_f32()
+        p.nz = (nz*scale).to_f32()
+    }
+}
+
+priv fn sample(rig: Rig, u: f32, v: f32) -> Vertex {
+    let p = Vertex { x:u-0.5,y:v-0.5,u,v }
+    if !rig.moving { return p }
+    let f = Field {}
+    let x = u.to_f64()
+    let y = v.to_f64()
+    for i in 0..rig.n {
+        let pin = rig.pins[i]
+        let dx = (x-pin.u.to_f64())*rig.ratio2
+        let dy = y-pin.v.to_f64()
+        let q = ((x-pin.u.to_f64())*dx+dy*dy)*pin.inverse
+        if q>=1.0 { continue }
+        if q<=1e-24 {
+            // The analytic limit at a pin is its exact target with zero
+            // displacement slope. Avoid the singular weight entirely.
+            if !pin.locked && (!rig.framed || (u>0.0 && u<1.0 && v>0.0 && v<1.0)) {
+                let gain = if rig.ripple { pin.sine } else { 1.0f32 }
+                p.x = (x-0.5+pin.x.to_f64()*gain.to_f64()).to_f32()
+                p.y = (y-0.5+pin.y.to_f64()*gain.to_f64()).to_f32()
+                p.z = pin.z*gain
+            }
+            return p
+        }
+        influence(mut f,pin,q,2.0*dx*pin.inverse,2.0*dy*pin.inverse,x,y,rig.ripple)
+    }
+    if f.mass!=1.0 { surface(f,mut p) }
+    p
+}
