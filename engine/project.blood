@@ -27,6 +27,12 @@ pub struct Project {
     pub layers: Vec<Layer> = []
 }
 
+/// A pose on an ink layer. One vector of (x, y, pressure) triples per stroke.
+@derive(std.Json)
+pub struct Cel {
+    pub strokes: Vec<Vec<f32>> = []
+}
+
 /// Embedded assets keep projects portable and offline.
 @derive(std.Json)
 pub struct Asset {

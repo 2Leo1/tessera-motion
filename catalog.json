@@ -1,5 +1,5 @@
 {
-  "shapes":["rect","disc","ring","triangle","hexagon","star","heart","diamond","cube","sphere","cylinder","cone","torus","octahedron","icosahedron","knot","mobius","surface","text","image","shader","mesh","camera","letters","tube","lathe","solid"],
+  "shapes":["rect","disc","ring","triangle","hexagon","star","heart","diamond","cube","sphere","cylinder","cone","torus","octahedron","icosahedron","knot","mobius","surface","text","image","shader","mesh","camera","letters","tube","lathe","solid","sketch"],
   "layouts":["single","ring","grid","line","spiral","phyllotaxis","sphere","torus","helix","wave","lissajous","heart","cloud","path","trefoil","rose","tunnel","mobius","cube","pendulum","shell","dna","hopf","butterfly","galaxy","hilbert","snowflake","crown","vortex","fern"],
   "traces":["spring","arrive","leave","turn","scatter","glint"],
   "warps":["sine","swing","orbit","manual","ripple"],
@@ -93,11 +93,14 @@
     "trace_mix":[1,0,1,0.01,"Strength","Сила кисти"],
     "warp_mix":[1,-2,2,0.01,"Pin strength","Сила движения"],
     "warp_rate":[1,-32,32,0.01,"Pin cycles","Циклы"],
-    "warp_phase":[0,-32,32,0.01,"Pin phase","Фаза"]
+    "warp_phase":[0,-32,32,0.01,"Pin phase","Фаза"],
+    "nib":[0.028,0.001,1,0.001,"Brush width","Толщина кисти"],
+    "pointed":[0.35,0,1,0.01,"Taper tips","Острота"],
+    "pose":[1,1,33,0.01,"Drawing","Рисунок"]
   },
   "modifiers":["flow","tornado","attract","repel","follow","bend","twistX","twistY","twistZ","zigzag","strobe","lens","accordion","shear","lattice","wake","kaleidoscope","peel"],
   "modifierControls":{"amount":[1,-4,4,0.01],"rate":[1,-32,32,0.05],"phase":[0,-32,32,0.01],"spread":[0,-32,32,0.01],"turns":[3,0.1,32,0.1],"x":[0,-8,8,0.01],"y":[0,-8,8,0.01],"z":[0,-8,8,0.01],"reach":[1,0.01,8,0.01],"gain":[0,-4,4,0.01]},
   "selectors":{"layout":"layouts","target":"layouts","motion":"motions","morph":"modes","palette":"palettes","shape":"shapes","links":"connections","material":"materials","blend":"blends","lettering":"entrances","text_unit":"units","simulation":"simulations","sweep":"sweeps","mask_mode":"masks","contact_mode":"contacts","warp_mode":"warps","trace_mode":"traces"},
-  "defaults":{"shape":"disc","layout":"single","target":"ring","motion":"still","material":"flat","morph":"manual","links":"none","blend":"normal","palette":"gradient","color":"#ff663d","end_color":"#ffe991","name":"Layer","folder":"","enabled":true,"seed":1,"start":0,"end":0,"text":"HELLO","font":"sans-serif","lettering":"none","text_unit":"glyph","extrusion":0.16,"tracking":0,"leading":1.25,"shader":"silk","source":"","id":"","locked":false,"parent":"","pin":0,"asset":"","decal":"","matte":"","mask_mode":"alpha","contact":"","contact_pin":0,"contact_depth":false,"contact_mode":"part","simulation":"none","sweep":"horizontal","lab_auto":true,"track":false,"screen":false,"backdrop":false,"wrap_trails":false,"path":[],"path2":[],"profile":[],"profile_closed":false,"shared_depth":false,"contours":[],"trace":[],"trace_mode":"spring","trace_loop":false,"warp":[],"warp_mode":"sine","warp_free":false,"keys":[],"bindings":[],"mods":[]},
+  "defaults":{"shape":"disc","layout":"single","target":"ring","motion":"still","material":"flat","morph":"manual","links":"none","blend":"normal","palette":"gradient","color":"#ff663d","end_color":"#ffe991","name":"Layer","folder":"","enabled":true,"seed":1,"start":0,"end":0,"text":"HELLO","font":"sans-serif","lettering":"none","text_unit":"glyph","extrusion":0.16,"tracking":0,"leading":1.25,"shader":"silk","source":"","id":"","locked":false,"parent":"","pin":0,"asset":"","decal":"","matte":"","mask_mode":"alpha","contact":"","contact_pin":0,"contact_depth":false,"contact_mode":"part","simulation":"none","sweep":"horizontal","lab_auto":true,"track":false,"screen":false,"backdrop":false,"wrap_trails":false,"path":[],"path2":[],"profile":[],"profile_closed":false,"shared_depth":false,"contours":[],"cels":[],"match_strokes":true,"hold_cels":false,"loop_cels":false,"trace":[],"trace_mode":"spring","trace_loop":false,"warp":[],"warp_mode":"sine","warp_free":false,"keys":[],"bindings":[],"mods":[]},
   "tail":["seed","red","green","blue","red2","green2","blue2","progress","seconds","beat","low","mid","high","level","pointer_x","pointer_y","press","cue","track","lab_auto"]
 }

@@ -185,7 +185,7 @@ pub fn measure(p: [f32], m: [f32], mesh: [f32], links: [f32], lens: f32, mut out
         !p[tessera.P_SIZE].is_finite() || !p[tessera.P_BEVEL].is_finite() ||
         p[tessera.P_OPACITY]<=0.0 || p[tessera.P_REVEAL]<=0.0 { return 0 }
     let kind = p[tessera.P_SHAPE].to_u32_sat()
-    if kind==22 || kind>26 || kind.to_f32()!=p[tessera.P_SHAPE] { return 0 }
+    if kind==22 || kind>27 || kind.to_f32()!=p[tessera.P_SHAPE] { return 0 }
     let sprite = (kind==19 && mesh.len()<=6*8) || kind==20 || (kind==18 && p[tessera.P_LETTERING]==0.0)
     let flat = kind<=2 || sprite
     let wire = kind==2 || (kind<=2 && p[tessera.P_MATERIAL]==4.0)

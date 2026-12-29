@@ -56,6 +56,10 @@ pub struct Layer {
     pub profile_closed: bool = false
     pub shared_depth: bool = false
     pub contours: Vec<Vec<f32>> = []
+    pub cels: Vec<Cel> = []
+    pub match_strokes: bool = true
+    pub hold_cels: bool = false
+    pub loop_cels: bool = false
     pub trace: Vec<f32> = []
     pub trace_mode: str = "spring"
     pub trace_loop: bool = false
@@ -141,10 +145,13 @@ pub struct Layer {
     pub warp_mix: f32 = 1.0
     pub warp_rate: f32 = 1.0
     pub warp_phase: f32 = 0.0
+    pub nib: f32 = 0.028
+    pub pointed: f32 = 0.35
+    pub pose: f32 = 1.0
 }
 
-pub const WIDTH: u64 = 113
-pub const CHANNELS: u64 = 76
+pub const WIDTH: u64 = 116
+pub const CHANNELS: u64 = 79
 pub const P_X: u64 = 0
 pub const P_Y: u64 = 1
 pub const P_Z: u64 = 2
@@ -221,43 +228,46 @@ pub const P_TRACE_MIX: u64 = 72
 pub const P_WARP_MIX: u64 = 73
 pub const P_WARP_RATE: u64 = 74
 pub const P_WARP_PHASE: u64 = 75
-pub const P_LAYOUT: u64 = 76
-pub const P_TARGET: u64 = 77
-pub const P_MOTION: u64 = 78
-pub const P_MORPH: u64 = 79
-pub const P_PALETTE: u64 = 80
-pub const P_SHAPE: u64 = 81
-pub const P_LINKS: u64 = 82
-pub const P_MATERIAL: u64 = 83
-pub const P_BLEND: u64 = 84
-pub const P_LETTERING: u64 = 85
-pub const P_TEXT_UNIT: u64 = 86
-pub const P_SIMULATION: u64 = 87
-pub const P_SWEEP: u64 = 88
-pub const P_MASK_MODE: u64 = 89
-pub const P_CONTACT_MODE: u64 = 90
-pub const P_WARP_MODE: u64 = 91
-pub const P_TRACE_MODE: u64 = 92
-pub const P_SEED: u64 = 93
-pub const P_RED: u64 = 94
-pub const P_GREEN: u64 = 95
-pub const P_BLUE: u64 = 96
-pub const P_RED2: u64 = 97
-pub const P_GREEN2: u64 = 98
-pub const P_BLUE2: u64 = 99
-pub const P_PROGRESS: u64 = 100
-pub const P_SECONDS: u64 = 101
-pub const P_BEAT: u64 = 102
-pub const P_LOW: u64 = 103
-pub const P_MID: u64 = 104
-pub const P_HIGH: u64 = 105
-pub const P_LEVEL: u64 = 106
-pub const P_POINTER_X: u64 = 107
-pub const P_POINTER_Y: u64 = 108
-pub const P_PRESS: u64 = 109
-pub const P_CUE: u64 = 110
-pub const P_TRACK: u64 = 111
-pub const P_LAB_AUTO: u64 = 112
+pub const P_NIB: u64 = 76
+pub const P_POINTED: u64 = 77
+pub const P_POSE: u64 = 78
+pub const P_LAYOUT: u64 = 79
+pub const P_TARGET: u64 = 80
+pub const P_MOTION: u64 = 81
+pub const P_MORPH: u64 = 82
+pub const P_PALETTE: u64 = 83
+pub const P_SHAPE: u64 = 84
+pub const P_LINKS: u64 = 85
+pub const P_MATERIAL: u64 = 86
+pub const P_BLEND: u64 = 87
+pub const P_LETTERING: u64 = 88
+pub const P_TEXT_UNIT: u64 = 89
+pub const P_SIMULATION: u64 = 90
+pub const P_SWEEP: u64 = 91
+pub const P_MASK_MODE: u64 = 92
+pub const P_CONTACT_MODE: u64 = 93
+pub const P_WARP_MODE: u64 = 94
+pub const P_TRACE_MODE: u64 = 95
+pub const P_SEED: u64 = 96
+pub const P_RED: u64 = 97
+pub const P_GREEN: u64 = 98
+pub const P_BLUE: u64 = 99
+pub const P_RED2: u64 = 100
+pub const P_GREEN2: u64 = 101
+pub const P_BLUE2: u64 = 102
+pub const P_PROGRESS: u64 = 103
+pub const P_SECONDS: u64 = 104
+pub const P_BEAT: u64 = 105
+pub const P_LOW: u64 = 106
+pub const P_MID: u64 = 107
+pub const P_HIGH: u64 = 108
+pub const P_LEVEL: u64 = 109
+pub const P_POINTER_X: u64 = 110
+pub const P_POINTER_Y: u64 = 111
+pub const P_PRESS: u64 = 112
+pub const P_CUE: u64 = 113
+pub const P_TRACK: u64 = 114
+pub const P_LAB_AUTO: u64 = 115
 
 pub fn initial(l: Layer) -> Vec<f32> {
     let data = Vec.filled<f32>(WIDTH, 0.0)
@@ -337,6 +347,9 @@ pub fn initial(l: Layer) -> Vec<f32> {
     data[P_WARP_MIX] = l.warp_mix
     data[P_WARP_RATE] = l.warp_rate
     data[P_WARP_PHASE] = l.warp_phase
+    data[P_NIB] = l.nib
+    data[P_POINTED] = l.pointed
+    data[P_POSE] = l.pose
     data[P_LAYOUT] = layouts_id(l.layout).to_f32()
     data[P_TARGET] = layouts_id(l.target).to_f32()
     data[P_MOTION] = motions_id(l.motion).to_f32()
@@ -438,6 +451,9 @@ pub fn channels_id(key: str) -> i32 {
     if key == "warp_mix" { return 73 }
     if key == "warp_rate" { return 74 }
     if key == "warp_phase" { return 75 }
+    if key == "nib" { return 76 }
+    if key == "pointed" { return 77 }
+    if key == "pose" { return 78 }
     -1
 }
 
@@ -554,6 +570,7 @@ pub fn shapes_id(key: str) -> i32 {
     if key == "tube" { return 24 }
     if key == "lathe" { return 25 }
     if key == "solid" { return 26 }
+    if key == "sketch" { return 27 }
     -1
 }
 
@@ -783,6 +800,9 @@ pub fn clamp_control(id: u64, x: f32) -> f32 {
         73 => x.clamp(-2.0, 2.0),
         74 => x.clamp(-32.0, 32.0),
         75 => x.clamp(-32.0, 32.0),
+        76 => x.clamp(0.001, 1.0),
+        77 => x.clamp(0.0, 1.0),
+        78 => x.clamp(1.0, 33.0),
         _ => x,
     }
 }
@@ -864,6 +884,9 @@ pub fn validate_options(l: Layer) -> str {
     if !l.warp_mix.is_finite() || l.warp_mix != clamp_control(P_WARP_MIX, l.warp_mix) { return "warp_mix" }
     if !l.warp_rate.is_finite() || l.warp_rate != clamp_control(P_WARP_RATE, l.warp_rate) { return "warp_rate" }
     if !l.warp_phase.is_finite() || l.warp_phase != clamp_control(P_WARP_PHASE, l.warp_phase) { return "warp_phase" }
+    if !l.nib.is_finite() || l.nib != clamp_control(P_NIB, l.nib) { return "nib" }
+    if !l.pointed.is_finite() || l.pointed != clamp_control(P_POINTED, l.pointed) { return "pointed" }
+    if !l.pose.is_finite() || l.pose != clamp_control(P_POSE, l.pose) { return "pose" }
     if layouts_id(l.layout) < 0 { return "layout" }
     if layouts_id(l.target) < 0 { return "target" }
     if motions_id(l.motion) < 0 { return "motion" }

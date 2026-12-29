@@ -89,8 +89,8 @@ priv fn batch(p: [f32], path: [f32], path2: [f32], mods: [f32], cache: [f32], pi
     let radius = p[P_RADIUS] * p[P_SCALE]
     let reach = p[P_REVEAL] * count.to_f32()
     let kind = p[P_MOTION].to_u32_sat()
-    // A profile draws on by cutting the spine. Other shapes scale on.
-    if kind==26 && (p[P_SHAPE]==24.0 || p[P_SHAPE]==25.0) { kind=0 }
+    // Profiles and ink draw on by cutting their spines. Other shapes scale on.
+    if kind==26 && (p[P_SHAPE]==24.0 || p[P_SHAPE]==25.0 || p[P_SHAPE]==27.0) { kind=0 }
     let inv: f32 = if count > 1 { 1.0 / (count - 1).to_f32() } else { 0.0 }
     let fixed = p[P_SPIN] == 0.0 && p[P_TWIST] == 0.0 && p[P_FAN] == 0.0
     let facing = group.compose(axes(p[P_TILT] * DEG, p[P_TURN] * DEG, p[P_ROLL] * DEG))
