@@ -57,8 +57,9 @@ function vectors(text,name) {
         frame=frameFor(mode==='ride'?l.start:0);
       });
       wasPlaying=!hiddenMotion;
-    },{ok:tr('traceSvg')});
+    },{ok:tr('traceSvg'),extras:'<button type="button" class="soft" id="outline-3d">'+icon('cube3d',16)+L('Make 3D','В объём')+'</button>'});
   const parts=()=>el('outline-part').value==='all'?paths:[paths[+el('outline-part').value]];
+  el('outline-3d').onclick=()=>drawVolume(null,parts(),name);
   const radius=()=>Math.min(8192,.78*scene.width/Math.max(shape.aspect[0],.001),.78*scene.height/Math.max(shape.aspect[1],.001));
   const redraw=()=>{
     const mode=el('outline-mode').value, item=el('outline-part'), route=mode==='comet'||mode==='ride';

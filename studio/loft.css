@@ -1,0 +1,65 @@
+dialog.wide.loft-dialog{width:min(1110px,96vw,calc(190dvh - 202px));max-height:96dvh;padding:14px 18px 0}
+.loft-dialog [hidden]{display:none!important}
+.loft-tabs,.loft-footer,.loft-label,.loft-colour,#loft-stamps{display:flex;align-items:center;gap:7px;min-width:0}
+.loft-tabs{margin-top:11px;padding:9px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.loft-tabs button{font-size:13px;font-weight:520;gap:7px;padding-inline:12px}
+.loft-tabs .on,#loft-add.on{color:var(--amber);background:var(--selected)}
+.loft-work{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(176px,21%);gap:14px;margin-top:8px;align-items:start}
+.loft-half{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:7px;grid-template-rows:28px auto 32px}
+.loft-half canvas{width:100%;height:auto;display:block;touch-action:none;aspect-ratio:1;border:1px solid #ffffff0f;border-radius:8px;background:#10141b}
+.loft-icon{padding:0 6px}
+.loft-label{gap:4px;color:var(--soft);font-size:12px}
+#loft-draw{cursor:crosshair}
+#loft-view{cursor:grab}
+#loft-view:active{cursor:grabbing}
+#loft-view.empty{opacity:.13}
+#loft-stamps button.soft{white-space:normal;font-size:12px;min-width:0;flex:1;padding:0 4px;line-height:1.15;height:31px}
+.loft-options{display:grid;gap:13px;padding:4px 0 0 3px;min-width:0}
+.loft-pick,.loft-prop{display:grid;color:var(--soft);gap:4px;font-size:12px}
+.loft-pick .select{min-width:0}
+.loft-pick select{width:100%;color:var(--text);font-size:13px}
+.loft-prop{grid-template-columns:1fr max-content}
+.loft-prop output{font-family:var(--mono);color:var(--text)}
+.loft-prop input{width:100%;height:18px;grid-column:1/-1}
+.loft-colour{justify-content:center;gap:12px}
+.loft-colour input[type=color]{height:28px;width:42px}
+.loft-colour button{min-width:0;min-height:0;width:22px;height:22px;padding:0;flex-shrink:0;border-radius:50%;background:var(--swatch);border:1px solid #ffffff35}
+.loft-colour button:hover:not(:disabled),.loft-colour button.chosen{background:var(--swatch);outline:1.5px solid var(--text);outline-offset:2px}
+#loft-hint{margin:0;font-size:12px}
+.loft-footer{position:sticky;bottom:0;padding:12px 0 15px;border-top:1px solid var(--line);margin-top:12px;background:var(--bar);z-index:2}
+#loft-info{font-size:12px;color:var(--soft)}
+#loft-info.warn{color:var(--amber)}
+@media(max-height:700px){.loft-options{gap:6px}.loft-tabs{padding:5px 0;margin-top:5px}.loft-footer{padding:7px 0}}
+@media(max-width:890px){
+  .loft-work{gap:9px}
+  .loft-options{gap:9px}
+  .loft-colour{gap:7px}
+  #loft-stamps{gap:4px}
+  #loft-stamps button.soft{font-size:11px}
+}
+@media(max-width:761px), (max-height:513px){
+  dialog.wide.loft-dialog{padding:10px 11px 0;width:min(760px,96vw)}
+  .loft-label{font-size:11px;gap:2px}
+  .loft-icon{min-width:24px;padding:0 3px}
+  .loft-work{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px}
+  .loft-options{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:8px 14px;padding:6px 0}
+  .loft-options .muted{grid-column:1/-1}
+  .loft-tabs{gap:3px}
+  .loft-tabs button{font-size:12px;padding-inline:7px;gap:4px}
+  #loft-info{font-size:11px}
+  .loft-footer{padding:9px 0;gap:4px}
+  .loft-colour{gap:9px}
+}
+@media(max-width:560px){
+  .loft-label>svg,.loft-tabs svg,.loft-footer svg{display:none}
+  .loft-tabs button,.loft-tabs button.soft,.loft-footer button{font-size:11px;padding:0 5px}
+  .loft-half{gap:3px;grid-template-rows:30px auto 36px}
+  .loft-colour{gap:5px}
+  .loft-colour button{width:clamp(12px,4vw,18px);height:auto;aspect-ratio:1}
+  .loft-colour input[type=color]{width:25px;height:22px}
+  #loft-stamps button.soft{font-size:10px;overflow-wrap:anywhere;padding-inline:1px}
+  .loft-label{line-height:1.2}
+  .loft-footer{flex-wrap:wrap}
+  #loft-info.warn{order:-1;width:100%}
+}
+@media(max-width:386px){.loft-label{font-size:10px}.loft-colour{gap:3px}.loft-tabs button,.loft-tabs button.soft{font-size:10px;padding-inline:3px}#loft-info{font-size:10px}}

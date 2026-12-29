@@ -188,7 +188,12 @@ function inspect() {
     group('motion',field('motion','motionName','wave')+sliders('radius','amount','speed','phase','turns','spin')),
     group('stack',stackList(l)),group('bindingTitle',bindingList(l)),group('timing',timingRows(l)),group('fx',fxControls(),true)
   ]:[
-    group('geometry',geometry),l.shape==='image'?group('warpTitle',warpPanel(l)):'', type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
+    group('geometry',geometry+(exportableMesh(l)&&!['tube','lathe'].includes(l.shape)?command('exportMesh','download'):'')),
+    ['lathe','tube'].includes(l.shape)?group('drawing3d',command('editDrawing','pen')+
+      (l.shape==='tube'?slider('pipe')+(l.profile.length>=9?row('profile_closed','<input type="checkbox" aria-label="'+
+        tr('profile_closed')+'" data-meta="profile_closed" '+(l.profile_closed?'checked':'')+'>'):''):'')+
+      sliders('growth','ripple','facets','speed','phase')+command('exportMesh','download')):'',
+    l.shape==='image'?group('warpTitle',warpPanel(l)):'', type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     l.simulation!=='none'?group('physics',labPanel(l)):'',
     l.trace.length?group('timeBrush',tracePanel(l)):'',
     l.contact?group('contactTitle',contactPanel(l)):'',
@@ -354,6 +359,11 @@ function applyChoice(k,value) {
         l.material='satin';
         if (!l.tilt && !l.turn) {l.tilt=-22;l.turn=31;}
       }
+      if (value==='tube'||value==='lathe') {
+        if(l.material==='flat')l.material='satin';
+        if(l.count>12){l.count=1;l.layout='single';}
+        expanded.add('drawing3d');
+      }
       if (value==='text') {l.sx=1;l.sy=1;l.size=128;}
       if (value==='letters'){
         l.sx=1;l.sy=1;l.size=128;
@@ -437,7 +447,7 @@ panel.addEventListener('change',e=>{
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
       if(k==='screen')checkSpace(l,a.checked);
-      if (k==='track'||k==='screen'||k==='wrap_trails'||k==='trace_loop'||k==='contact_depth')l[k]=a.checked;
+      if (k==='profile_closed'||k==='track'||k==='screen'||k==='wrap_trails'||k==='trace_loop'||k==='contact_depth')l[k]=a.checked;
       if(k==='contact_pin')l.contact_pin=clamp(Math.round(v)-1,0,65535);
       if(k==='matteVisible'){
         const source=scene.layers.find(q=>q.id===l.matte);

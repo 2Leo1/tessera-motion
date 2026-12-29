@@ -84,6 +84,9 @@ async function action(key,target) {
     case 'choose':return select(target.closest('[data-id]').dataset.id,true);
     case 'texture':return chooseFile('texture');
     case 'decalImage':return chooseFile('decal');
+    case 'newDrawing':return drawVolume();
+    case 'editDrawing':return drawVolume(selected());
+    case 'exportMesh':return saveMesh(selected());
     case 'newSvg':return chooseFile('svg');
     case 'newMesh':return chooseFile('mesh');
     case 'warpEditor':return pinEditor();
@@ -256,7 +259,7 @@ document.addEventListener('keydown',e=>{
     jump(frame+(key==='arrowright'?1:-1)*(e.shiftKey?10:1));return;
   }
   if(key==='end'){jump(frames()-1);e.preventDefault();return;}
-  const k=({home:'start',g:'scenes',v:'select',l:'organize',w:'timeBrush',e:'handles',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
+  const k=({home:'start',g:'scenes',v:'select',l:'organize',w:'timeBrush',d:'newDrawing',e:'handles',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
     '?':'help',a:'linkMode','=':'zoomIn','+':'zoomIn','-':'zoomOut','0':'zoomReset'})[key];
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });

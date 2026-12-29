@@ -112,7 +112,7 @@ function newItem(type) {
   }
 }
 function layerMenu(target) {
-  const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newParticles','spark'],['newLab','orbit'],['newContact','spark'],['newLines','line'],
+  const types=[['newShape','circle'],['newType','text'],['newLetters','letters'],['new3d','box'],['newDrawing','cube3d'],['newParticles','spark'],['newLab','orbit'],['newContact','spark'],['newLines','line'],
     ...(selected()&&!selected().locked&&selected().shape!=='camera'?[['mattes','layers']]:[]),
     ['newShader','shader'],['newFilter','layers'],['newCamera','camera'],['sculpt','flower'],'-',['newImage','image'],['newPins','pins'],['newSvg','path'],['newMesh','stack']];
   popup(target,types);
@@ -140,6 +140,7 @@ function removeLayer(l) {
 function quickGuide() {
   const sections=lang==='ru'?[
     ['Начни со сцены','Открой «Сцены», выбери пример. Пробел включает и останавливает просмотр. Меняй число копий, раскладку и движение. Все изменения можно отменить.'],
+    ['Нарисуй в объёме','Нажми D. Проведи линию, чтобы сделать трубку. В режиме «Вращение» нарисуй одну сторону вазы. В режиме «Объём» нарисуй силуэт и вырежи в нём отверстие.'],
     ['Проведи волну','Нажми W. Нарисуй линию по объектам и выбери «Переворот». Ползунок «Проход» меняет скорость всей волны. L открывает список слоёв, где можно отметить сразу несколько.'],
     ['Работай на холсте','Нажми E. Потяни угол, чтобы изменить размер, или используй круглые ручки для поворота и наклона. Стрелки сдвигают на пиксель. Shift удерживает ось, Ctrl или ⌘ отключает привязку. V убирает рамку.'],
     ['Создай движение','Выбери слой и поставь ромб рядом с параметром. Перемести оранжевый указатель и измени значение. Нажми ромб на шкале для настройки кривой.'],
@@ -151,6 +152,7 @@ function quickGuide() {
     ['Сохрани результат','Проект .tessera можно редактировать. Для готового видео открой «Экспорт». Выбери HTML, если движение должно реагировать на курсор.']
   ]:[
     ['Start from a scene','Open Scenes and choose an example. Space toggles playback. Try changing the copies, pattern and motion. Each edit can be undone.'],
+    ['Draw in 3D','Press D. Trace one line to make a tube. In Lathe, sketch one side of a vase. In Solid, draw a silhouette and cut a hole in it.'],
     ['Send a wave','Press W. Trace a line across your objects and choose Flip. Adjust Travel to change how quickly the wave crosses the picture. Use L to check multiple layers first.'],
     ['Work on the canvas','Press E. Drag a corner to scale, or use the round handles to rotate and tilt. Arrows nudge by a pixel. Hold Shift to lock an axis, Ctrl or ⌘ to bypass snapping. V hides the handles.'],
     ['Animate a parameter','Click a diamond beside a value. Move the orange playhead and change the value. Click a diamond on the timeline to edit its easing.'],

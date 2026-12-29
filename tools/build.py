@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build'
 ENGINE = ROOT / 'engine'
 WEB = ROOT / 'studio'
-CORE = ['scene', 'collections', 'budget', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing', 'trace', 'svg', 'type', 'typography', 'sequence', 'cuts', 'movie']
+CORE = ['scene', 'collections', 'budget', 'motion', 'obj', 'assets', 'gpu', 'engine', 'drawing', 'trace', 'svg', 'profile', 'type', 'typography', 'sequence', 'cuts', 'movie']
 def run(cmd, cwd=ENGINE, **kwargs):
     print('+', ' '.join(map(str,cmd)),flush=True)
     subprocess.run(cmd,cwd=cwd,check=True,**kwargs)
@@ -75,7 +75,7 @@ def studio():
     write(OUT/'tessera.js',runtime)
     example_files = sorted((ROOT/'examples').glob('*.tessera'))
     library = [json.loads(read(f)) for f in example_files]
-    ui = ['icons','labels','editor','panel','modifiers','timeline','organize','brush','handles','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','contact','pins','montage','splice','strip','find','boot']
+    ui = ['icons','labels','editor','panel','modifiers','timeline','organize','brush','handles','stage','record','performance','dialogs','media','sculpt','vectors','loft','publish','gallery','ideas','lab','mattes','contact','pins','montage','splice','strip','find','boot']
     # A modal is mounted alongside the permanent editor. The first matching
     # ID wins in getElementById, even when the matching panel is hidden.
     ids = re.compile(r'(?<![\w:-])id="([\w-]+)"')
@@ -98,7 +98,7 @@ def studio():
         if '</script' in src.lower():
             raise ValueError(f'Raw script terminator in {name}')
         scripts.append(f'<script id="{name}">\n{src}\n</script>')
-    css = '\n'.join(read(WEB/name) for name in ['interface.css','timeview.css','montage.css','pins.css','organize.css','brush.css'] if (WEB/name).exists())
+    css = '\n'.join(read(WEB/name) for name in ['interface.css','timeview.css','montage.css','pins.css','organize.css','brush.css','loft.css'] if (WEB/name).exists())
     html = read(WEB/'index.html').replace('<!-- tessera-css -->','<style>\n'+css+'\n</style>')
     html = html.replace('<!-- tessera-scripts -->','\n'.join(scripts))
     write(OUT/'Tessera.html',html)
