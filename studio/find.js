@@ -6,7 +6,7 @@ function commandSearch() {
     commands.push({name,group,sym,fn,hotkey,titles:aliases.split('|').map(normalize),terms:normalize([name,group,aliases].join(' '))});
   };
   const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
-  const basic=['newType','newLetters','newShape','new3d','newParticles','newLab','newContact','newCamera','newLines','newShader','newFilter','newSvg','newMesh','newImage'];
+  const basic=['newType','newLetters','newShape','new3d','newParticles','newLab','newContact','newCamera','newLines','newShader','newFilter','newSvg','newMesh','newImage','newPins'];
   const layer=selected();
   const ops=['ideas','scenes','story','filmDemo','take','perform','handles','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
     'linkMode','time','focus','zoomReset','language','help'];
@@ -16,12 +16,15 @@ function commandSearch() {
     if(!layer.locked&&layer.shape!=='camera')ops.push('mattes');
     if(allowTransform(layer))ops.push(...alignKeys);
     if(layer.shape==='shader' && !layer.locked)ops.push('editShader');
+    if(layer.shape==='image'&&!layer.locked)ops.push('warpEditor');
     if(T.canMap(layer)&&!layer.locked)ops.push('decalImage');
     if(['text','letters'].includes(layer.shape)&&!layer.locked)ops.push('typeIdeas');
   }
-  const glyphs={newContact:'spark',newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
+  const glyphs={newPins:'pins',newContact:'spark',newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
-  const aliases={handles:'scale|rotate|3D|snap|align|привязка|масштаб|вращение|повернуть|выровнять',
+  const aliases={newPins:'photo|animate new image|motion pins|living photo|оживить картинку|фото|анимация картинки|живое изображение',
+    warpEditor:'pins|anchors|puppet|animate picture|warp|morph|motion pins|точки движения|оживить фото|кукла|деформация|анимация изображения',
+    handles:'scale|rotate|3D|snap|align|привязка|масштаб|вращение|повернуть|выровнять',
     alignBoth:'center|centre|центр|по центру|выровнять',
     newContact:'interaction|trail|contact|brush|след влияния|реакция|контакт|кисть|взаимодействие',
     help:'guide|quick start|shortcuts|помощь|справка|быстрый старт|горячие клавиши|подсказки',

@@ -80,6 +80,7 @@ Object.assign(dictionary,{
   clearPath:'Clear path|Убрать путь', font:'Font|Шрифт',contents:'Text|Текст',shader:'Shader|Шейдер',
   newShape:'Shape|Фигура',newType:'Text layer|Текст',newMesh:'3D model (OBJ)…|Модель 3D (OBJ)…',
   masking:'Mask|Маска',matte:'Source|Источник',mask_mode:'Channel|Канал',maskVisible:'Source|Источник',
+  warpTitle:'Motion pins|Точки движения',warpEditor:'Animate picture…|Оживить картинку…',warp_mode:'Pin motion|Движение точек',warp_free:'Free edges|Свободные края',
   contactTitle:'Contact trail|След влияния',contact:'Brush|Кисть',contact_pin:'Brush copy|№ копии',contact_depth:'Space|Расстояние',
   contact_mode:'Response|Реакция',editBrush:'Edit brush layer|Править кисть',contactIdeas:'Add a brush…|Добавить кисть…',newContact:'Contact trail…|След влияния…',
   mattes:'Animated mask…|Анимированная маска…',editMatte:'Edit source|Изменить источник',
@@ -93,6 +94,7 @@ Object.assign(dictionary,{
   newLetters:'3D lettering|Объёмный текст',letterFallback:'Signal Mono has no glyph for part of this text|В Signal Mono нет некоторых знаков',
   extrusion:'Extrusion|Толщина',tracking:'Tracking|Интервал',leading:'Leading|Шаг строк',
   newSvg:'SVG outlines…|Контуры SVG…',traceSvg:'Animate outlines|Оживить контуры',
+  newPins:'Animate a new image…|Оживить фото…',
   newImage:'Image…|Изображение…',newShader:'Shader layer|Шейдер',moreShapes:'All shapes|Все формы',
   reset:'Reset|Сбросить',motionName:'Style|Стиль', newParticles:'Particle field|Поле частиц', new3d:'3D object|Объект 3D',
   newLines:'Connected lines|Связанные линии',accent:'Remix colors|Сменить палитру',
@@ -110,6 +112,7 @@ Object.assign(dictionary,{
   layers:'Layers|Слои',parentOff:'Independent|Независимо', more:'Layer actions|Действия со слоем'
 });
 const optionRU={
+  warps:'Покачивание|Туда-обратно|Орбита|Вручную|Рябь',
   contacts:'Раздвинуть|Увлечь за собой|Приподнять|Подсветить|Проявить|Стереть',
   masks:'Альфа|Яркость|Инверсия альфы|Инверсия яркости',
   sweeps:'По номерам|По горизонтали|По вертикали|В глубину|От центра|Вразброс',

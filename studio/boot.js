@@ -82,6 +82,8 @@ async function action(key,target) {
     case 'decalImage':return chooseFile('decal');
     case 'newSvg':return chooseFile('svg');
     case 'newMesh':return chooseFile('mesh');
+    case 'warpEditor':return pinEditor();
+    case 'newPins':return chooseFile('pins');
     case 'newImage':return chooseFile('image');
     case 'viewPath':return popup(target,[['orbitShot','orbit'],['pushShot','zoom'],['panShot','line'],'-',['stillShot','reset']]);
     case 'orbitShot':case 'panShot':case 'pushShot':case 'stillShot':return cameraMove(key);

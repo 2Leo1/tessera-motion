@@ -177,7 +177,7 @@ function editKey(key) {
   form(tr('keyEdit'),
     formRow(tr('field'),dropdown('id="key-prop"',group.map((k,i)=>option(i,tr(k.field),k===key)).join(''),tr('field')))+
     '<canvas id="key-plot" width="640" height="308"></canvas>'+
-    '<div class="points" id="handles" hidden>'+['x1','y1','x2','y2'].map((k,i)=>'<label>'+k.toUpperCase()+
+    '<div class="points" id="curve-handles" hidden>'+['x1','y1','x2','y2'].map((k,i)=>'<label>'+k.toUpperCase()+
       numField('curve-'+k,key[k]??[.25,.1,.25,1][i],i%2?-4:0,i%2?4:1)+'</label>').join('')+'</div>'+
     formRow(tr('keyTime'),numField('key-time',key.time,0,Math.max(scene.duration,key.time)))+
     formRow(tr('keyValue'),numField('key-number',key.value,C.controls[key.field][1],C.controls[key.field][2]))+
@@ -190,8 +190,8 @@ function editKey(key) {
   const plot=()=>{
     const cvs=el('key-plot'),ctx=cvs.getContext('2d'),id=C.eases.indexOf(el('key-ease').value);
     const custom=id===16;
-    el('handles').hidden=!custom;
-    for(const input of $all('#handles input'))input.disabled=!custom;
+    el('curve-handles').hidden=!custom;
+    for(const input of $all('#curve-handles input'))input.disabled=!custom;
     const c=coordinates();
     if(handle<0) {
       lower=custom?Math.min(-.3,c[1]-.1,c[3]-.1):-.22;

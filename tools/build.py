@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -74,7 +75,17 @@ def studio():
     write(OUT/'tessera.js',runtime)
     example_files = sorted((ROOT/'examples').glob('*.tessera'))
     library = [json.loads(read(f)) for f in example_files]
-    ui = ['icons','labels','editor','panel','modifiers','timeline','handles','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','contact','montage','splice','strip','find','boot']
+    ui = ['icons','labels','editor','panel','modifiers','timeline','handles','stage','record','performance','dialogs','media','sculpt','vectors','publish','gallery','ideas','lab','mattes','contact','pins','montage','splice','strip','find','boot']
+    # A modal is mounted alongside the permanent editor. The first matching
+    # ID wins in getElementById, even when the matching panel is hidden.
+    ids = re.compile(r'(?<![\w:-])id="([\w-]+)"')
+    page_ids = ids.findall(read(WEB/'index.html'))
+    if len(set(page_ids)) != len(page_ids):
+        raise ValueError('Duplicate ID in the editor shell')
+    for module in ui:
+        shared = sorted(set(ids.findall(read(WEB/(module+'.js')))).intersection(page_ids))
+        if shared:
+            raise ValueError(f'{module}.js shadows editor IDs {shared}')
     editor = ['(function (T) {', "'use strict';", 'const LIBRARY = '+json_string(library)+';',
               'const POSTERS = '+json_string(posters(example_files))+';',
               'const SHOWCASE = '+json_string(assemble(library, compact=True))+';']
@@ -87,7 +98,7 @@ def studio():
         if '</script' in src.lower():
             raise ValueError(f'Raw script terminator in {name}')
         scripts.append(f'<script id="{name}">\n{src}\n</script>')
-    css = '\n'.join(read(WEB/name) for name in ['interface.css','timeview.css','montage.css'] if (WEB/name).exists())
+    css = '\n'.join(read(WEB/name) for name in ['interface.css','timeview.css','montage.css','pins.css'] if (WEB/name).exists())
     html = read(WEB/'index.html').replace('<!-- tessera-css -->','<style>\n'+css+'\n</style>')
     html = html.replace('<!-- tessera-scripts -->','\n'.join(scripts))
     write(OUT/'Tessera.html',html)

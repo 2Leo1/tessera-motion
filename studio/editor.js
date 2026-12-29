@@ -36,7 +36,7 @@ let dirty=false,busy=false,gesture=null,track=null,soundName='',muted=false,wasP
 let origin=0,startSeconds=0,tickRequest=0,lastPaint=-1,renderRequest=0,lastStats=null;
 let menuTarget=null,dialogExit=null,interactive=false,autoKey=false,selectedKey=null;
 let previous=[],future=[],batch=null,saveTimer=0,rev=0,knownClean=0,revisionCount=0;
-const expanded=new Set(['shot','geometry','motion','layout','text','shader']);
+const expanded=new Set(['shot','geometry','motion','layout','text','shader','warpTitle']);
 const shadeStore=new Set();
 const storageKey='draft.v1';
 

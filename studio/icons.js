@@ -25,6 +25,7 @@ const iconPath = {
   export:"M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5",
   download:"M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
   select:"M4 3l16 10-7 1-4 7L4 3z",
+  pins:"M12 21l-1-8-5-1 4-4V4l-1-1h6l-1 1v4l4 4-5 1z",
   handles:"M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4zM7 5h10M7 19h10M5 7v10M19 7v10",
   cube3d:"M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10",
   rotate:"M5 4v6h6M5 10a8 8 0 1 1 1.4 7",

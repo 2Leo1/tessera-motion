@@ -1,5 +1,5 @@
 let pendingImport='open';
-const accepted={decal:'image/png,image/jpeg,image/webp',texture:'image/png,image/jpeg,image/webp',svg:'.svg,image/svg+xml',open:'.tessera,.json,application/json',image:'image/png,image/jpeg,image/webp',mesh:'.obj',
+const accepted={pins:'image/png,image/jpeg,image/webp',decal:'image/png,image/jpeg,image/webp',texture:'image/png,image/jpeg,image/webp',svg:'.svg,image/svg+xml',open:'.tessera,.json,application/json',image:'image/png,image/jpeg,image/webp',mesh:'.obj',
   audio:'audio/*,.wav,.mp3,.flac,.m4a,.ogg,.opus',captions:'.srt,.vtt',stamp:'image/png,image/jpeg,image/webp'};
 function chooseFile(type) {
   pendingImport=type;
@@ -120,7 +120,7 @@ async function importFile(file,type) {
     if(file.size>4194304)throw new Error(L('Use an SVG under 4 MiB','Выбери SVG меньше 4 МиБ'));
     return vectors(await file.text(),name);
   }
-  if(type==='image'||type==='stamp'||type==='mesh'||type==='texture'||type==='decal') {
+  if(type==='image'||type==='pins'||type==='stamp'||type==='mesh'||type==='texture'||type==='decal') {
     const target=selected();
     if(file.size>22*1024*1024) throw new Error(L('Use an asset under 22 MB','Максимальный размер ресурса — 22 МБ'));
     if(type!=='stamp' && scene.assets.length>=256)throw new Error(L('Asset limit is 256','Лимит в 256 ресурсов'));
@@ -136,6 +136,11 @@ async function importFile(file,type) {
       if(!/^data:image\/(jpeg|png|webp);base64,/.test(data))throw new Error('PNG · JPEG · WebP');
       const img=await T.imageData(data);
       if(type==='stamp')return sculpt(img);
+      if(type==='pins'){
+        const size=Math.min(scene.height,scene.width*img.height/img.width);
+        return pinEditor({asset:{id,kind:'image',name,data},source:img,
+          target:T.layer({id:uid('photo'),name,shape:'image',asset:id,color:'#ffffff',size,screen:!!engine.motion.cameras.length})});
+      }
       if(type==='texture'||type==='decal'){
         if(!target||target.locked||!scene.layers.includes(target))return;
         if(type==='texture'?target.shape!=='shader':!T.canMap(target))return;

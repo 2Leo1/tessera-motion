@@ -186,7 +186,7 @@ function inspect() {
     group('motion',field('motion','motionName','wave')+sliders('radius','amount','speed','phase','turns','spin')),
     group('stack',stackList(l)),group('bindingTitle',bindingList(l)),group('timing',timingRows(l)),group('fx',fxControls(),true)
   ]:[
-    group('geometry',geometry), type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
+    group('geometry',geometry),l.shape==='image'?group('warpTitle',warpPanel(l)):'', type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     l.simulation!=='none'?group('physics',labPanel(l)):'',
     l.contact?group('contactTitle',contactPanel(l)):'',
     l.matte?group('masking',maskPanel(l)):'',
