@@ -1,0 +1,216 @@
+namespace tessera.edit
+
+pub const INPUT: u64 = 12
+pub const STRIDE: u64 = 14
+pub const OUTPUT: u64 = 8
+
+@derive(Copy)
+priv struct Clock {
+    end: f64 = 0.0
+    previous: f64 = 0.0
+    overlap: f64 = 0.0
+}
+
+@inline
+priv fn whole(x: f64, maximum: f64) -> bool {
+    x >= 0.0 && x <= maximum && x == x.floor()
+}
+
+// k points at the source index in either a compact or an expanded row.
+// Integral products stay below 2^53 even with 240 Hz output and num=1000.
+// One division at the end preserves exactly timed events and held keys.
+@inline
+priv fn source_clock(row: [f64], k: u64, fps: f64, rate: f64, units: f64) -> f64 {
+    let scale = fps*row[k+6]*rate
+    (row[k+4]*scale + row[k+1]*row[k+5]*units)/(row[k+1]*scale)
+}
+
+priv fn append(mut state: Clock, fps: f64, row: [f64], k: u64) -> str {
+    let frames=row[k+3]
+    let phase=row[k+8]
+    let overlap=row[k+9]
+    if !whole(row[k],511.0) { return "source index must be 0 to 511" }
+    if !whole(row[k+1],240.0) || row[k+1] == 0.0 { return "source fps must be 1 to 240" }
+    if !(row[k+2] >= 0.01 && row[k+2] <= 3600.0) { return "source duration must be 0.01 to 3600 seconds" }
+    if !whole(frames,3600.0*fps) || frames == 0.0 { return "frames must cover at least one frame and at most one hour" }
+    if !whole(row[k+4],864000.0) { return "in_frame is out of range" }
+    if !whole(row[k+5],1000.0) { return "num must be 0 to 1000" }
+    if !whole(row[k+6],1000.0) || row[k+6] == 0.0 { return "den must be 1 to 1000" }
+    if !whole(row[k+7],1.0) { return "reverse must be 0 or 1" }
+    if !whole(phase,864000.0) { return "phase must be 0 to 864000" }
+    if !whole(overlap,864000.0) || overlap == 1.0 { return "overlap must be zero or at least two frames" }
+    if !whole(row[k+10],5.0) { return "transition is unknown" }
+    if !whole(row[k+11],16.0) { return "ease is unknown" }
+    if overlap > 0.0 {
+        if state.end == 0.0 { return "overlap must be zero on the first clip" }
+        if overlap >= state.previous || overlap >= frames { return "overlap must be shorter than each clip" }
+        if overlap + state.overlap > state.previous { return "overlap creates a three-way transition" }
+    }
+    if source_clock(row,k,fps,1.0,phase) >= row[k+2] {
+        return "in_frame and phase start beyond source duration"
+    }
+    if source_clock(row,k,fps,1.0,phase+frames-1.0) >= row[k+2] {
+        return "frames and speed exceed source duration"
+    }
+    let end=state.end+frames-overlap
+    if end > 3600.0*fps { return "frames exceed the one-hour sequence limit" }
+    state.end=end
+    state.previous=frames
+    state.overlap=overlap
+    ""
+}
+
+/// Compact rows are [source, sourceFPS, duration, frames, in_frame, num,
+/// den, reverse, phase, overlap, transition, ease]. Prefix each compiled
+/// row with [start,end). Return the duration in frames, or zero on error.
+@export("tm_edit_compile")
+pub fn compile_api(fps: u32, rows: [f64], mut dst: [f64]) -> u32 {
+    if fps == 0 || fps > 240 || rows.len() == 0 || rows.len() % INPUT != 0 { return 0 }
+    let n=rows.len()/INPUT
+    if n > 32768 || dst.len() < n*STRIDE { return 0 }
+    let clock=Clock {}
+    for i in 0..n {
+        if append(mut clock,fps.to_f64(),rows,i*INPUT) != "" { return 0 }
+    }
+    let end=0.0f64
+    for i in 0..n {
+        let k=i*INPUT
+        let d=i*STRIDE
+        dst[d]=end-rows[k+9]
+        end=dst[d]+rows[k+3]
+        dst[d+1]=end
+        for j in 0..INPUT { dst[d+2+j]=rows[k+j] }
+    }
+    clock.end.to_u32_sat()
+}
+
+/// Look up a compiled clip's source index. Return std.u64.MAX on failure.
+pub fn source(plan: Schedule, index: u64) -> u64 {
+    if index >= plan.data.len()/STRIDE { return std.u64.MAX }
+    let id=plan.data[index*STRIDE+2]
+    if !whole(id,511.0) { return std.u64.MAX }
+    id.to_u64()
+}
+
+// t and rate describe a rational position t/rate in edit frames.
+// Keep an exact integer numerator right through phase, reverse and speed.
+priv fn local(data: [f64], i: u64, fps: f64, t: f64, rate: f64) -> f64 {
+    let start=data[i]
+    let end=data[i+1]
+    let duration=data[i+4]
+    let frames=data[i+5]
+    let offset=t-start*rate
+    if !(offset >= 0.0 && t < end*rate && start + frames == end &&
+         whole(start,864000.0) && whole(end,fps*3600.0) && whole(data[i+2],511.0) &&
+         duration >= 0.01 && duration <= 3600.0 && whole(data[i+9],1.0)) { return -1.0 }
+    let units=data[i+10]*rate
+    if data[i+9] == 1.0 {
+        units = (units + (frames-1.0)*rate - offset).max(0.0)
+    } else {
+        units += offset
+    }
+    let time=source_clock(data,i+2,fps,rate,units)
+    // An upsampled forward tail can run beyond the source's exclusive end.
+    // In that last fractional interval hold the final valid edit exposure.
+    if time >= duration && offset > (frames-1.0)*rate {
+        time=source_clock(data,i+2,fps,1.0,data[i+10]+frames-1.0)
+    }
+    if !(time >= 0.0 && time < duration) { return -1.0 }
+    time
+}
+
+priv fn weight(id: i32, progress: f64) -> f64 {
+    if progress <= 0.0 { return 0.0 }
+    if progress >= 1.0 { return 1.0 }
+    if id == 2 { return 0.0 }
+    if id == 16 { return tessera.cubic(progress,0.25,0.1,0.25,1.0).to_f64() }
+    tessera.ease(id,progress.to_f32()).clamp(0.0,1.0).to_f64()
+}
+
+// Only clips on the search path and active pair are examined here. Always
+// pass a schedule returned by compile and its original fps.
+priv fn seek(fps: f64, data: [f64], t: f64, rate: f64, mut out: [f64]) -> u32 {
+    if data.len() < STRIDE || data.len()%STRIDE != 0 ||
+       data.len() > 32768*STRIDE || out.len() < OUTPUT { return 0 }
+    let lo=0u64
+    let hi=data.len()/STRIDE
+    if !(t < data[(hi-1)*STRIDE+1]*rate) { return 0 }
+    while lo+1 < hi {
+        let mid=(lo+hi)/2
+        let start=data[mid*STRIDE]
+        if !whole(start,864000.0) { return 0 }
+        if start*rate <= t { lo=mid } else { hi=mid }
+    }
+    let i=lo*STRIDE
+    let time=local(data,i,fps,t,rate)
+    if time < 0.0 { return 0 }
+    let overlap=data[i+11]
+    let position=t-data[i]*rate
+    if position < overlap*rate {
+        if i == 0 || !whole(overlap,864000.0) || overlap < 2.0 ||
+           !whole(data[i+12],5.0) || !whole(data[i+13],16.0) { return 0 }
+        let other=local(data,i-STRIDE,fps,t,rate)
+        if other < 0.0 { return 0 }
+        out[0]=(lo-1).to_f64()
+        out[1]=data[i-STRIDE+2]
+        out[2]=other
+        out[3]=lo.to_f64()
+        out[4]=data[i+2]
+        out[5]=time
+        out[6]=data[i+12]
+        out[7]=weight(data[i+13].to_i32_sat(),position/((overlap-1.0)*rate))
+        return 2
+    }
+    out[0]=lo.to_f64()
+    out[1]=data[i+2]
+    out[2]=time
+    for j in 3..OUTPUT { out[j]=0.0 }
+    1
+}
+
+priv fn by_frame(fps: u32, data: [f64], index: u64, rate: u32, mut out: [f64]) -> u32 {
+    if fps == 0 || fps > 240 || rate == 0 || rate > 240 || index >= 3600*rate.to_u64() { return 0 }
+    seek(fps.to_f64(),data,index.to_f64()*fps.to_f64(),rate.to_f64(),mut out)
+}
+
+priv fn by_time(fps: u32, data: [f64], seconds: f64, mut out: [f64]) -> u32 {
+    if fps == 0 || fps > 240 || !(seconds >= 0.0 && seconds < 3600.0) { return 0 }
+    let f=fps.to_f64()
+    let x=seconds*f
+    // A division followed by multiplication can land an ulp below a cut.
+    // Recover exact edit frames first. For off-grid exports, recognize any
+    // supported output cadence before falling back to continuous seconds.
+    let tolerance=seconds.max(1.0)*0.0000000000000008
+    if (x.round()/f-seconds).abs() <= tolerance {
+        return seek(f,data,x.round(),1.0,mut out)
+    }
+    for k in 1..241u32 {
+        let r=k.to_f64()
+        let j=(seconds*r).round()
+        if (j/r-seconds).abs() <= tolerance { return seek(f,data,j*f,r,mut out) }
+    }
+    seek(f,data,x,1.0,mut out)
+}
+
+/// Address a frame at any integer output rate from 1 through 240. The index
+/// is absolute even for range exports. Returns 1 or 2 active inputs, or 0
+/// outside the edit. The output is [clipA, sourceA, secondsA, clipB,
+/// sourceB, secondsB, transition, weightB]. Single shots clear slots 3..7.
+pub fn frame(plan: Schedule, index: u64, rate: u32, mut out: [f64]) -> u32 {
+    by_frame(plan.fps,plan.data,index,rate,mut out)
+}
+
+/// Seek by absolute seconds. Output has exactly the same format as frame.
+pub fn at(plan: Schedule, seconds: f64, mut out: [f64]) -> u32 {
+    by_time(plan.fps,plan.data,seconds,mut out)
+}
+
+@export("tm_edit_frame")
+pub fn frame_api(fps: u32, data: [f64], index: u32, rate: u32, mut out: [f64]) -> u32 {
+    by_frame(fps,data,index.to_u64(),rate,mut out)
+}
+
+@export("tm_edit_at")
+pub fn at_api(fps: u32, data: [f64], seconds: f64, mut out: [f64]) -> u32 {
+    by_time(fps,data,seconds,mut out)
+}

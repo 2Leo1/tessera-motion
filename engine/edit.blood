@@ -1,0 +1,178 @@
+namespace tessera.edit
+
+/// A portable edit document. Store scenes once and refer to them by id,
+/// including when the same scene is playing twice during a transition.
+@derive(std.Json)
+pub struct Sequence {
+    pub version: u32 = 2
+    pub kind: str = "sequence"
+    pub name: str = "Untitled"
+    pub width: u32 = 1920
+    pub height: u32 = 1080
+    pub fps: u32 = 60
+    pub sources: Vec<Source>
+    pub clips: Vec<Clip>
+}
+
+/// A distinct scene with its own clock, layer ids, camera and assets.
+@derive(std.Json)
+pub struct Source {
+    pub id: str
+    pub project: tessera.Project
+}
+
+/// in_frame counts source frames. All other frame counts use sequence fps.
+/// The incoming transition occupies the first overlap frames of this clip.
+/// A zero numerator freezes the source at in_frame.
+@derive(std.Json)
+pub struct Clip {
+    pub id: str
+    pub source: str
+    pub frames: u32
+    pub in_frame: u32 = 0
+    pub phase: u32 = 0
+    pub num: u32 = 1
+    pub den: u32 = 1
+    pub reverse: bool = false
+    pub overlap: u32 = 0
+    pub transition: str = "dissolve"
+    pub ease: str = "smooth"
+}
+
+/// Describes the first invalid field using zero-based JSON array indices.
+pub struct Invalid {
+    pub message: str
+}
+
+/// Immutable compiled timeline. No scene geometry or assets are copied.
+pub struct Schedule {
+    pub fps: u32
+    pub frames: u32
+    pub data: Vec<f64>
+}
+
+/// IDs used by the CPU compositor and by the Studio shader.
+pub fn transitions_id(key: str) -> i32 {
+    if key == "dissolve" { return 0 }
+    if key == "iris" { return 1 }
+    if key == "curtain" { return 2 }
+    if key == "push" { return 3 }
+    if key == "prism" { return 4 }
+    if key == "lattice" { return 5 }
+    -1
+}
+
+// Apply the same UTF-16 limit as Project names and asset ids.
+priv fn fits(s: str) -> bool {
+    if s.len() <= 512 { return true }
+    let units: u64 = 0
+    for ch in s.chars() {
+        units += if ch <= 65535 { 1 } else { 2 }
+        if units > 512 { return false }
+    }
+    true
+}
+
+priv fn check_header(movie: Sequence) -> str {
+    if movie.version != 2 || movie.kind != "sequence" { return "expected a version 2 sequence" }
+    if !fits(movie.name) { return "name exceeds 512 characters" }
+    if movie.width < 16 || movie.width > 8192 { return "width must be 16 to 8192" }
+    if movie.height < 16 || movie.height > 8192 { return "height must be 16 to 8192" }
+    if movie.width * movie.height > 33554432 { return "canvas exceeds 33,554,432 pixels" }
+    if movie.fps == 0 || movie.fps > 240 { return "fps must be 1 to 240" }
+    if movie.sources.len() == 0 || movie.sources.len() > 512 { return "expected 1 to 512 sources" }
+    if movie.clips.len() == 0 || movie.clips.len() > 32768 { return "expected 1 to 32,768 clips" }
+    ""
+}
+
+// Sort indices instead of project values. Incoming ids are user-controlled.
+priv fn index_sources(movie: Sequence) -> Vec<u64> fails { Invalid } {
+    let ids = Vec.with_capacity<u64>(movie.sources.len())
+    for i in 0..movie.sources.len() {
+        let s = movie.sources[i]
+        if s.id == "" || !fits(s.id) {
+            fail Invalid { message:"sources[$i].id must contain 1 to 512 characters" }
+        }
+        if s.project.fps == 0 || s.project.fps > 240 {
+            fail Invalid { message:"sources[$i].project.fps must be 1 to 240" }
+        }
+        if !(s.project.duration >= 0.01 && s.project.duration <= 3600.0) {
+            fail Invalid { message:"sources[$i].project.duration must be 0.01 to 3600 seconds" }
+        }
+        ids.push(i)
+    }
+    ids.sort_by { a,b => movie.sources[a].id.cmp(movie.sources[b].id) }
+    for k in 1..ids.len() {
+        let i=ids[k]
+        let j=ids[k-1]
+        if movie.sources[i].id == movie.sources[j].id {
+            fail Invalid { message:"sources[$i].id duplicates sources[$j].id" }
+        }
+    }
+    move ids
+}
+
+priv fn check_clips(movie: Sequence) fails { Invalid } {
+    let ids = Vec.with_capacity<u64>(movie.clips.len())
+    for i in 0..movie.clips.len() {
+        if movie.clips[i].id == "" || !fits(movie.clips[i].id) {
+            fail Invalid { message:"clips[$i].id must contain 1 to 512 characters" }
+        }
+        ids.push(i)
+    }
+    ids.sort_by { a,b => movie.clips[a].id.cmp(movie.clips[b].id) }
+    for k in 1..ids.len() {
+        let i=ids[k]
+        let j=ids[k-1]
+        if movie.clips[i].id == movie.clips[j].id {
+            fail Invalid { message:"clips[$i].id duplicates clips[$j].id" }
+        }
+    }
+}
+
+priv fn lookup(movie: Sequence, ids: [u64], id: str) -> u64 {
+    let lo = 0u64
+    let hi = ids.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let key = movie.sources[ids[mid]].id
+        if key == id { return ids[mid] }
+        if key < id { lo = mid + 1 } else { hi = mid }
+    }
+    ids.len()
+}
+
+/// Compile edit timing independently of rendering. Validate every nested
+/// Project separately with tessera.validate, including any unused sources.
+pub fn compile(movie: Sequence) -> Schedule fails { Invalid } {
+    let issue=check_header(movie)
+    if issue != "" { fail Invalid { message:move issue } }
+    let ids=index_sources(movie)?
+    check_clips(movie)?
+    let data=Vec.filled<f64>(STRIDE*movie.clips.len(),0.0)
+    let clock=Clock {}
+    for i in 0..movie.clips.len() {
+        let c=movie.clips[i]
+        let src=lookup(movie,ids,c.source)
+        if src == ids.len() { fail Invalid { message:"clips[$i].source must name a source id" } }
+        let p=movie.sources[src].project
+        let k=i*STRIDE
+        data[k+2] = src.to_f64()
+        data[k+3] = p.fps.to_f64()
+        data[k+4] = p.duration
+        data[k+5] = c.frames.to_f64()
+        data[k+6] = c.in_frame.to_f64()
+        data[k+7] = c.num.to_f64()
+        data[k+8] = c.den.to_f64()
+        data[k+9] = if c.reverse { 1.0 } else { 0.0 }
+        data[k+10] = c.phase.to_f64()
+        data[k+11] = c.overlap.to_f64()
+        data[k+12] = transitions_id(c.transition).to_f64()
+        data[k+13] = tessera.eases_id(c.ease).to_f64()
+        let reason=append(mut clock,movie.fps.to_f64(),data,k+2)
+        if reason != "" { fail Invalid { message:"clips[$i].$reason" } }
+        data[k]=clock.end-c.frames.to_f64()
+        data[k+1]=clock.end
+    }
+    Schedule { fps:movie.fps,frames:clock.end.to_u32_sat(),data:move data }
+}

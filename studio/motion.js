@@ -17,10 +17,14 @@
     }
     return module;
   }
+  function kernel(){
+    const e=new WebAssembly.Instance(getModule(),{}).exports;
+    e.__wasm_call_ctors?.();
+    return e;
+  }
   class Motion {
     constructor(scene) {
-      this.e = new WebAssembly.Instance(getModule(),{}).exports;
-      this.e.__wasm_call_ctors?.();
+      this.e = kernel();
       this.bytes = 0;
       this.extra = 0;
       this.ptr = 0;
@@ -335,5 +339,5 @@
       return {batches,count,segments};
     }
   }
-  T.Motion = Motion;
+  Object.assign(T,{Motion,kernel});
 })(globalThis.Tessera);

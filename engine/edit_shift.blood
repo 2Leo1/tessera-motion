@@ -1,0 +1,143 @@
+namespace tessera.edit
+
+// The two surfaces form a virtual film strip. Interpolate through its seam
+// exactly as through any other adjacent pair of pixels.
+@overflow(wrap)
+priv fn push(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: f32) {
+    let bytes=w*c
+    let tilt=0.18*4.0*p*(1.0-p)
+    for y in 0..h {
+        let offset=y*bytes
+        let v=(y.to_f32()+0.5)/h.to_f32()
+        let shift=w.to_f32()*(p+tilt*(v-0.5))
+        let skip=shift.to_u32_sat().to_u64()*c
+        if skip >= bytes { continue }
+        let q=amount(shift-shift.floor())
+        let seam=bytes-skip-c
+        for k in 0..seam {
+            let j=offset+skip+k
+            row[k]=cross(a[j],a[j+c],q)
+        }
+        for k in 0..c {
+            row[seam+k]=cross(a[offset+bytes-c+k],b[offset+k],q)
+        }
+        for k in 0..skip {
+            let j=offset+k
+            row[seam+c+k]=cross(b[j],b[j+c],q)
+        }
+        for k in 0..bytes { b[offset+k]=row[k] }
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn disperse(image: [u8], mut row: [u8], k: u64, base: u64, w: u64, c: u64,
+                 x: f32, delta: f32) {
+    let r=base+std.num.min((x+delta).to_u32_sat().to_u64(),w-1)*c
+    let g=base+std.num.min(x.to_u32_sat().to_u64(),w-1)*c
+    let b=base+std.num.min((x-delta).to_u32_sat().to_u64(),w-1)*c
+    row[k]=image[r]
+    row[k+1]=image[g+1]
+    row[k+2]=image[b+2]
+    if c == 4 { row[k+3]=std.num.max(std.num.max(image[r+3],image[g+3]),image[b+3]) }
+}
+
+// Bend only a narrow band near the moving glass edge. Leave the incoming
+// image untouched to the left, copy the outgoing frame to the right.
+@overflow(wrap)
+priv fn prism(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: f32) {
+    let width=w.to_f32()
+    let band=(width*0.14).max(1.0)
+    let inv=1.0/band
+    for y in 0..h {
+        let offset=y*w*c
+        let v=(y.to_f32()+0.5)/h.to_f32()
+        let seam=(width*1.30+2.0*band)*p-band-0.30*width*v
+        let start=std.num.min((seam-band).to_u32_sat().to_u64(),w)
+        let end=std.num.min((seam+band+1.0).to_u32_sat().to_u64(),w)
+        for x in start..end {
+            let centre=x.to_f32()+0.5
+            let d=centre-seam
+            let m=(1.0-d.abs()*inv).max(0.0)
+            let shift=band*m*m
+            if d < 0.0 {
+                disperse(b,mut row,x*c,offset,w,c,centre+0.50*shift,0.12*shift)
+            } else {
+                disperse(a,mut row,x*c,offset,w,c,centre-0.50*shift,0.12*shift)
+            }
+        }
+        for k in start*c..end*c { b[offset+k]=row[k] }
+        for k in end*c..w*c { b[offset+k]=a[offset+k] }
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn card(image: [u8], mut row: [u8], k: u64, j: u64, c: u64, light: u32) {
+    row[k]=cross(0,image[j],light)
+    row[k+1]=cross(0,image[j+1],light)
+    row[k+2]=cross(0,image[j+2],light)
+    if c == 4 { row[k+3]=image[j+3] }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn shade(a: [u8], b: [u8], mut row: [u8], k: u64, j: u64, c: u64, q: u32) {
+    let light=amount(0.34)
+    row[k]=cross(0,cross(a[j],b[j],q),light)
+    row[k+1]=cross(0,cross(a[j+1],b[j+1],q),light)
+    row[k+2]=cross(0,cross(a[j+2],b[j+2],q),light)
+    if c == 4 { row[k+3]=cross(a[j+3],b[j+3],q) }
+}
+
+// Each card folds independently with an orthographic half turn. The old
+// face hands off to the new one edge-on, hiding any mirrored lettering.
+@overflow(wrap)
+priv fn lattice(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: f32) {
+    let nx=std.num.min(w,12)
+    let ny=std.num.min(h,8)
+    for iy in 0..ny {
+        let top=iy*h/ny
+        let bottom=(iy+1)*h/ny
+        let dy=0.36*iy.to_f32()/std.num.max(ny-1,1).to_f32()
+        for ix in 0..nx {
+            let left=ix*w/nx
+            let right=(ix+1)*w/nx
+            let dx=0.64*ix.to_f32()/std.num.max(nx-1,1).to_f32()
+            let delay=0.62*(dx+dy)+0.035*((ix+iy)%2).to_f32()
+            let t=(p-delay)/0.345
+            if t >= 1.0 { continue }
+            if t <= 0.0 {
+                for y in top..bottom {
+                    let line=y*w*c
+                    for k in line+left*c..line+right*c { b[k]=a[k] }
+                }
+                continue
+            }
+            let q=amount(t)
+            let width=(std.f32.PI*t).cos().abs()
+            let centre=0.5*(left+right).to_f32()
+            let edge=0.5*(right-left).to_f32()*width
+            let light=amount(0.50+0.50*width)
+            let inv=1.0/width.max(0.0001)
+            for y in top..bottom {
+                let line=y*w*c
+                for x in left..right {
+                    let k=x*c
+                    let d=x.to_f32()+0.5-centre
+                    if d.abs() >= edge || width < 0.0001 {
+                        shade(a,b,mut row,k,line+k,c,q)
+                        continue
+                    }
+                    let src=std.num.min(std.num.max((centre+d*inv).to_u32_sat().to_u64(),left),right-1)
+                    if t < 0.5 {
+                        card(a,mut row,k,line+src*c,c,light)
+                    } else {
+                        card(b,mut row,k,line+src*c,c,light)
+                    }
+                }
+                for k in left*c..right*c { b[line+k]=row[k] }
+            }
+        }
+    }
+}

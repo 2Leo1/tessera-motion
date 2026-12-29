@@ -1,0 +1,159 @@
+namespace tessera.edit
+
+priv fn valid(kind: u32, w: u32, h: u32, channels: u32) -> bool {
+    kind <= 5 && (channels == 3 || channels == 4) &&
+    w >= 1 && h >= 1 && w <= 8192 && h <= 8192 && w*h <= 33554432
+}
+
+/// Extra bytes beyond the two source frames. The spatial transitions only
+/// sample horizontally, so the compositor can retire one scanline at a time.
+pub fn required(kind: u32, w: u32, h: u32, channels: u32) -> u32 {
+    if kind < 3 || !valid(kind,w,h,channels) { return 0 }
+    w*channels
+}
+
+@inline(always)
+priv fn amount(x: f32) -> u32 { (x*65536.0+0.5).to_u32_sat() }
+
+@inline(always)
+@overflow(wrap)
+priv fn cross(a: u8, b: u8, q: u32) -> u8 {
+    // All weights are fixed point in [0,65536]. Even the rounded sum fits
+    // in 24 bits. Avoid a floating-point conversion for every channel.
+    ((a.to_u32()*(65536-q)+b.to_u32()*q+32768)>>16).to_u8()
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn pixel(mut dst: [u8], a: [u8], k: u64, c: u64, q: u32) {
+    dst[k] = cross(a[k],dst[k],q)
+    dst[k+1] = cross(a[k+1],dst[k+1],q)
+    dst[k+2] = cross(a[k+2],dst[k+2],q)
+    if c == 4 { dst[k+3] = cross(a[k+3],dst[k+3],q) }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn put(mut dst: [u8], a: [u8], k: u64, c: u64) {
+    dst[k]=a[k]
+    dst[k+1]=a[k+1]
+    dst[k+2]=a[k+2]
+    if c == 4 { dst[k+3]=a[k+3] }
+}
+
+@inline(always)
+priv fn soft(x: f32) -> u32 {
+    let v=x.clamp(0.0,1.0)
+    amount(v*v*(3.0-2.0*v))
+}
+
+// Reveal a circular image in physical pixels. Work in squared distances,
+// avoiding a square root per pixel. Skip solid spans inside the aperture.
+@overflow(wrap)
+priv fn iris(a: [u8], mut dst: [u8], w: u64, h: u64, c: u64, p: f32) {
+    let cx=w.to_f32()*0.5
+    let cy=h.to_f32()*0.5
+    let radius=(cx*cx+cy*cy).sqrt()
+    let feather=(radius*0.026).max(1.0)
+    let outer=(radius+2.0*feather)*p
+    let inner=(outer-2.0*feather).max(0.0)
+    let inv=1.0/(outer*outer-inner*inner).max(1.0e-20)
+    for y in 0..h {
+        let row=y*w*c
+        let dy=y.to_f32()+0.5-cy
+        let r2=outer*outer-dy*dy
+        if r2 <= 0.0 {
+            for j in row..row+w*c { dst[j]=a[j] }
+            continue
+        }
+        let edge=(cx-(inner*inner-dy*dy).max(0.0).sqrt()+0.5).to_u32_sat().to_u64()
+        let n=std.num.min(edge,(w+1)/2)
+        for x in 0..n {
+            let dx=x.to_f32()+0.5-cx
+            let d=r2-dx*dx
+            let left=row+x*c
+            let right=row+(w-1-x)*c
+            if d <= 0.0 {
+                put(mut dst,a,left,c)
+                if right != left { put(mut dst,a,right,c) }
+            } else {
+                let q=soft(d*inv)
+                pixel(mut dst,a,left,c,q)
+                if right != left { pixel(mut dst,a,right,c,q) }
+            }
+        }
+    }
+}
+
+// Paired drapes. Both edges share one soft mask, evaluated once per pair.
+@overflow(wrap)
+priv fn curtain(a: [u8], mut dst: [u8], w: u64, h: u64, c: u64, p: f32) {
+    let width=w.to_f32()
+    let cx=width*0.5
+    let feather=(width*0.012).max(1.0)
+    let inv=0.5/feather
+    let arc=width*4.0*p*(1.0-p)
+    for y in 0..h {
+        let row=y*w*c
+        let v=(y.to_f32()+0.5)/h.to_f32()
+        let bow=0.085*(1.0-4.0*(v-0.5)*(v-0.5))+0.014*(12.56637061436*v).sin()
+        let r=(cx+2.0*feather)*p-feather+arc*(bow-0.038)
+        let base=r+feather-cx+0.5
+        let full=std.num.min((-base).to_u32_sat().to_u64(),w/2)
+        for k in 0..full*c {
+            dst[row+k]=a[row+k]
+            dst[row+(w-full)*c+k]=a[row+(w-full)*c+k]
+        }
+        let limit=std.num.min((2.0*feather-base+1.0).to_u32_sat().to_u64(),(w+1)/2)
+        for x in full..limit {
+            let q=soft((base+x.to_f32())*inv)
+            let left=row+x*c
+            let right=row+(w-1-x)*c
+            pixel(mut dst,a,left,c,q)
+            if right != left { pixel(mut dst,a,right,c,q) }
+        }
+    }
+}
+
+/// Composite two completed frames into second. Pass disjoint, tightly packed,
+/// top-down RGB24 or premultiplied RGBA8 surfaces. Progress is the already
+/// eased incoming weight. Invalid arguments leave the image untouched.
+/// Reuse required(...) bytes as work. Exact endpoints require no scratch.
+pub fn mix(kind: u32, w: u32, h: u32, channels: u32, progress: f32,
+           first: [u8], mut second: [u8], mut work: [u8]) -> bool {
+    if !valid(kind,w,h,channels) || !(progress >= 0.0 && progress <= 1.0) { return false }
+    let width=w.to_u64()
+    let height=h.to_u64()
+    let c=channels.to_u64()
+    let count=width*height*c
+    if first.len() < count || second.len() < count { return false }
+    if progress == 1.0 { return true }
+    if progress == 0.0 {
+        for k in 0..count { second[k]=first[k] }
+        return true
+    }
+    if kind >= 3 && work.len() < width*c { return false }
+    match kind {
+        0 => {
+            let q=amount(progress)
+            for k in 0..count { second[k]=cross(first[k],second[k],q) }
+        },
+        1 => iris(first,mut second,width,height,c,progress),
+        2 => curtain(first,mut second,width,height,c,progress),
+        3 => push(first,mut second,mut work,width,height,c,progress),
+        4 => prism(first,mut second,mut work,width,height,c,progress),
+        _ => lattice(first,mut second,mut work,width,height,c,progress),
+    }
+    true
+}
+
+@export("tm_edit_bytes")
+pub fn required_api(kind: u32, w: u32, h: u32, channels: u32) -> u32 {
+    required(kind,w,h,channels)
+}
+
+@export("tm_edit_mix")
+pub fn mix_api(kind: u32, w: u32, h: u32, channels: u32, progress: f32,
+               first: [u8], mut second: [u8], mut work: [u8]) -> u32 {
+    if mix(kind,w,h,channels,progress,first,mut second,mut work) { 1 } else { 0 }
+}

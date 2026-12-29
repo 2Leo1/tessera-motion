@@ -1,6 +1,6 @@
 // A shareable scene is one offline file. Serialize data as text and keep
 // the runtime separate. Raw project text must never close a script tag.
-function playerDocument() {
+function playerDocument(scene) {
   const serialized=T.serialize(scene).replace(/</g,'\\u003c');
   const runtime=el('runtime').textContent;
   const css='*{box-sizing:border-box}body{display:grid;place-items:center;margin:0;height:100dvh;background:#090a0d;color:white}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}button{position:fixed;left:50%;bottom:max(28px,6dvh);transform:translateX(-50%);border:none;cursor:pointer;background:#ffb36b;color:#160f09;border-radius:99px;font:600 16px system-ui;padding:13px 22px;box-shadow:0 6px 21px #0005}button:hover{background:#ffca91}button:focus-visible{outline:3px solid white;outline-offset:4px}';
@@ -9,26 +9,30 @@ function playerDocument() {
     const c=document.querySelector('canvas'),button=document.querySelector('button');
     let at=0,live=!matchMedia('(prefers-reduced-motion: reduce)').matches,then=0,last=-1,dirty=true;
     let scheduled=false,ready=false;
-    const e=new Tessera.Engine(c,scene,{onRestore(){dirty=true;request();}});
+    let drawing=false;
+    const e=Tessera.viewer(c,scene,{onRestore(){dirty=true;request();}});
     function request() {
-      if(ready&&!scheduled&&!document.hidden) {
+      if(ready&&!scheduled&&!drawing&&!document.hidden) {
         scheduled=true;
         requestAnimationFrame(frame);
       }
     }
-    function frame(ms) {
+    async function frame(ms) {
       scheduled=false;
       if(document.hidden)return;
       if(live && then)at=(at+(ms-then)/1000)%e.scene.duration;
       then=ms;
       const n=Math.floor(at*e.scene.fps);
       if(dirty||last!==n) {
-        try{e.render(n/e.scene.fps);}
-        catch(err){document.body.textContent=err.message;return;}
-        dirty=false;
+        drawing=true;dirty=false;
+        try{
+          if(e.scene.kind==='sequence')await e.frame(Math.min(e.scene.frames-1,n));
+          else e.render(n/e.scene.fps);
+        }catch(err){document.body.textContent=err.message;return;}
+        drawing=false;
         last=n;
       }
-      if(live)request();
+      if(live||dirty)request();
     }
     function toggle(){
       live=!live;
@@ -56,7 +60,8 @@ function playerDocument() {
     });
     e.ready.then(()=>{
       e.resize();
-      for(const l of e.scene.layers)if(l.source && l.enabled && l.shape==='shader')e.useShader(l.source);
+      for(const p of Tessera.outputProjects(e.scene))
+        for(const l of Tessera.visibleLayers(p))if(l.source&&l.shape==='shader')e.useShader(l.source);
       button.hidden=live;
       ready=true;
       request();
@@ -68,7 +73,12 @@ function playerDocument() {
     '<script type="application/json" id="payload">'+serialized+'<\/script><script>'+runtime+'<\/script><script>('+player.toString()+')();<\/script>';
 }
 const formats=['mp4','webm','gif','png','zip','html'];
-function exportDialog() {
+function exportDialog(context={}) {
+  if(context.document)return exportForm(context.document,context.track,context.muted,context);
+  return exportForm(scene,track,muted,context);
+}
+function exportForm(scene,track,muted,context) {
+  const projects=T.outputProjects(scene),visible=projects.flatMap(T.visibleLayers);
   const names={mp4:'MP4 · H.264',webm:'WebM',gif:'GIF',png:tr('png'),zip:tr('zip'),html:tr('html')};
   const lastType=formats.includes(pref('format'))?pref('format'):'mp4';
   const preset=[...new Set([scene.fps,24,25,30,50,60])].sort((a,b)=>a-b);
@@ -84,7 +94,7 @@ function exportDialog() {
     (track?checkField('out-audio',tr('sound'),!muted):'')+
     '<div class="summary" id="out-summary"></div>'+
     '<p class="error" id="out-message" role="alert"></p>',async()=>{
-      await startExport(options());
+      await startExport(options(),scene,context);
       return false;
     },{ok:tr('render')});
   const audio=el('out-audio'),formEl=el('form'),submit=formEl.querySelector('button[type=submit]');
@@ -94,7 +104,7 @@ function exportDialog() {
     const k=+el('out-scale').value;
     const width=Math.round(scene.width*k),height=Math.round(scene.height*k);
     const png=format==='png';
-    const start=png?seconds():+el('out-start').value;
+    const start=png?(context.time??seconds()):+el('out-start').value;
     const duration=png?1/scene.fps:+el('out-end').value-start;
     const fps=+el('out-fps').value;
     const sound=audio?.checked&&['mp4','webm'].includes(format)?track.buffer:null;
@@ -115,9 +125,9 @@ function exportDialog() {
     submit.disabled=true;
     const notes=[];
     let problem='';
-    if (scene.layers.some(l=>l.enabled && l.shape==='shader' && l.source && !shadeStore.has(l.source))) {
+    if (visible.some(l=>l.shape==='shader' && l.source && !shadeStore.has(l.source))) {
       problem=tr('shaderPermission');
-    } else if (engine.kind!=='webgl2' && (scene.transparent || scene.layers.some(l=>l.enabled && l.shape==='shader'))) {
+    } else if (engine.kind!=='webgl2' && (projects.some(p=>p.transparent)||visible.some(l=>l.shape==='shader'))) {
       problem=L('Open on a WebGL 2 device for this scene.','Для этой сцены нужен WebGL 2.');
     }
     if (!html && !problem) {
@@ -141,11 +151,11 @@ function exportDialog() {
       notes.push(Math.max(0,total)+' '+L('frames','кадр.')+' · '+Math.max(o.duration,0).toFixed(2)+'s');
       if(f==='zip'&&o.width*o.height*total>950000000)notes.push(L('Large sequence. For long clips use the command line exporter.','Большая серия. Длинные сцены удобнее экспортировать из командной строки.'));
     }
-    if(scene.transparent && video)notes.push(L('The video background will be opaque.','Фон видео будет непрозрачным.'));
-    if(scene.performance.length)notes.push(html?
+    if(projects.some(p=>p.transparent) && video)notes.push(L('The video background will be opaque.','Фон видео будет непрозрачным.'));
+    if(projects.some(p=>p.performance.length))notes.push(html?
       L('Move the pointer to override the recording.','Движение курсора заменяет запись до выхода с холста.'):
       L('Includes recorded interaction.','Включена запись жеста.'));
-    else if(scene.layers.some(usesPointer)&&!html)
+    else if(visible.some(usesPointer)&&!html)
       notes.push(L('Pointer is centered. Press I to record a gesture.','Курсор в центре. Нажми I, чтобы записать жест.'));
     summary.textContent=notes.join(' ');
     message.textContent=problem;
@@ -154,11 +164,11 @@ function exportDialog() {
   formEl.oninput=update;
   update();
 }
-async function startExport(o) {
+async function startExport(o,scene,context) {
   const stem=scene.name||'Untitled';
   pref('format',o.format);
   if(o.format==='html') {
-    const player=new Blob([playerDocument()],{type:'text/html;charset=utf-8'});
+    const player=new Blob([playerDocument(scene)],{type:'text/html;charset=utf-8'});
     download(stem+'.html',player);
     dismiss();status(tr('down')+' · '+(player.size/1048576).toFixed(2)+' MB');
     return;
@@ -171,23 +181,32 @@ async function startExport(o) {
   let out;
   try {
     const c=document.createElement('canvas');
-    const spec={...scene,fps:o.fps};
-    out=new T.Engine(c,spec,{trusted:shadeStore,preserve:true,software:engine.kind==='software'});
+    const spec=scene.kind==='sequence'?scene:{...scene,fps:o.fps};
+    out=T.viewer(c,spec,{trusted:shadeStore,preserve:true,software:engine.kind==='software'});
     await out.ready;
     out.resize(o.width,o.height);
     const blob=await T.exportMovie({...o,quality:o.quality==='print'?.98:o.quality==='draft'?.58:.85,
       canvas:c,signal:abort.signal,maxBytes:(small()?384:1024)*1024*1024,
-      render(t) {out.render(t,{quality:o.quality,aa:o.quality!=='draft'});},
+      render(t) {
+        const cfg={quality:o.quality,aa:o.quality!=='draft'};
+        if(scene.kind==='sequence'){
+          const rate=o.format==='png'?scene.fps:o.fps;
+          const exact=t*rate,index=Math.round(exact);
+          if(Math.abs(exact-index)<=4*Number.EPSILON*Math.max(1,exact))return out.frame(index,rate,cfg);
+        }
+        return out.render(t,cfg);
+      },
       progress(k){el('out-progress').value=k;el('percent').textContent=Math.round(100*k)+'%';}});
     if(abort.signal.aborted)throw new DOMException('Aborted','AbortError');
-    const name=stem+(o.format==='png'?'-'+String(frame).padStart(6,'0'):'')+'.'+o.format;
+    const name=stem+(o.format==='png'?'-'+String(context.frame??frame).padStart(6,'0'):'')+'.'+o.format;
     download(name,blob);
     modalCancel=null;
     dismiss();status(tr('down')+' · '+(blob.size/1048576).toFixed(2)+' MB');
   } catch(e) {
     modalCancel=null;
     if(e.name==='AbortError'){dismiss();return;}
-    modal(tr('export'),'<p class="error">'+esc(e.message)+'</p><div class="actions">'+command('export','reset',tr('retry'))+'</div>');
+    modal(tr('export'),'<p class="error">'+esc(e.message)+'</p><div class="actions"><button id="export-again" class="soft">'+esc(tr('retry'))+'</button></div>');
+    el('export-again').onclick=()=>exportDialog(context);
   } finally {
     const gl=out?.backend.gl;
     out?.dispose();

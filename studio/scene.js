@@ -217,11 +217,14 @@
     }
     return result;
   }
-  function serialize(model, pretty = false) {
+  function projectData(model) {
     const scene = compact(model,projectDefaults);
     scene.version = 1;
     scene.layers = model.layers.map(l => compact(l,layerDefaults));
-    return JSON.stringify(scene,null,pretty ? 2 : 0);
+    return scene;
+  }
+  function serialize(model,pretty=false){
+    return JSON.stringify(model.kind==='sequence'?T.sequenceData(model):projectData(model),null,pretty?2:0);
   }
   // Floats are packed in the same order as engine/catalog.blood.
   function pack(layer, out) {
@@ -254,5 +257,5 @@
     return new Float64Array(out);
   }
   Object.assign(T, {P, WIDTH: fields.length, numeric, layerDefaults, projectDefaults, project, layer,
-    graph, serialize, pack, tracks, modifier, modSources, stack, clamp, adjust, SceneError});
+    graph, serialize, projectData, rules:Object.freeze({check,number,word,list,record,pick,put,compact}), pack, tracks, modifier, modSources, stack, clamp, adjust, SceneError});
 })(globalThis.Tessera);

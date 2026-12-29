@@ -9,8 +9,8 @@
       if (!this.ctx) throw new Error('Canvas 2D unavailable');
       this.images=new WeakMap();
     }
-    render(motion,assets,time,{quality='auto',trails=true,budget=null}={}) {
-      const {width:w,height:h}=this.canvas, scene=motion.scene, warnings=new Set();
+    render(motion,assets,time,{quality='auto',trails=true,budget=null,viewport=null,receive=null}={}) {
+      const {width:w,height:h}=viewport||this.canvas, scene=motion.scene, warnings=new Set();
       const pixels=w*h;
       // The software path has a bounded, reusable framebuffer plus one sprite scratch tile.
       // Match the half-open interval used by tm_frame. Long caption tracks
@@ -104,7 +104,14 @@
       },{trails,masks});
       if (!motion.e.tm_finish(w,h,4,time,w/scene.width,scene.bloom,scene.fringe,scene.grain,scene.vignette,scene.mirror,bg,
           ptr,pixels*4,ptr+pixels*4,finish)) throw new Error('Post effects');
-      this.ctx.putImageData(new ImageData(bytes,w,h),0,0);
+      if(receive)receive(bytes);
+      else {
+        if(viewport){
+          this.ctx.fillStyle='#000';
+          this.ctx.fillRect(0,0,this.canvas.width,this.canvas.height);
+        }
+        this.ctx.putImageData(new ImageData(bytes,w,h),viewport?.x||0,viewport?.y||0);
+      }
       return {...stats,warnings:[...warnings]};
     }
     dispose() { this.images = new WeakMap(); }

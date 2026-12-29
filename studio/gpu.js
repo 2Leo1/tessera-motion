@@ -109,6 +109,8 @@
     return canvas.getContext('webgl2',{alpha:true,antialias:false,premultipliedAlpha:true,depth:false,
       preserveDrawingBuffer:options.preserve !== false, powerPreference:options.preference || 'default'});
   }
+  const surfaceKeys=['target','aa','small','tmp','snapshot','under','matteImage'];
+  const opaqueBlack=new Float32Array([0,0,0,1]);
   class GPU {
     constructor(canvas,gl,options = {}) {
       this.canvas = canvas;
@@ -126,6 +128,8 @@
       const g = this.gl;
       this.shaders = new Map();
       this.matteProgram=null;
+      this.joinProgram=this.secondary=null;
+      this.sides=[null,null];
       this.matteImage=this.under=null;
       this.masking=false;
       this.masks={
@@ -263,19 +267,34 @@
       }
       return t;
     }
-    prepare(w,h,aa) {
+    prepare(w,h,aa,paired) {
       if (w>this.limit || h>this.limit || w<1 || h<1) throw new RangeError('GPU size limit ' + this.limit);
       const samples = aa && w*h<=4194304 ? this.samples : 0;
+      if(!paired)this.dropSecondary();
       if (this.target?.w===w && this.target?.h===h && (this.aa?.samples || 0)===samples) return;
-      this.dropTargets();
+      // Different aspect ratios can alternate every draw during a join.
+      // Keep at most one alternate set, only while both views are active.
+      if(paired&&this.target&&this.target.w*this.target.h+w*h<=8388608){
+        if(this.secondary&&(this.secondary.target.w!==w||this.secondary.target.h!==h||
+            (this.secondary.aa?.samples||0)!==samples))this.dropSecondary();
+        const saved={};
+        for(const key of surfaceKeys){saved[key]=this[key];this[key]=this.secondary?.[key]||null;}
+        this.secondary=saved;
+        if(this.target)return;
+      }else this.dropTargets();
       const g=this.gl;
       this.target = new Target(g,w,h,true);
       if (samples) this.aa = new Target(g,w,h,true,samples);
       this.small = new Target(g,Math.ceil(w/4),Math.ceil(h/4));
       this.tmp = new Target(g,Math.ceil(w/4),Math.ceil(h/4));
     }
+    dropSecondary(){
+      if(this.secondary)for(const obj of Object.values(this.secondary))obj?.dispose();
+      this.secondary=null;
+    }
     dropTargets() {
-      for (const name of ['target','aa','small','tmp','snapshot','under','matteImage']) {
+      this.dropSecondary();
+      for (const name of surfaceKeys) {
         this[name]?.dispose();
         this[name] = null;
       }
@@ -466,9 +485,9 @@
       g.uniform1i(u.iChannel1,1);
       const w=sprite?.width||1,h=sprite?.height||1;
       // The linker may expose just array element zero.
-      g.uniform3f(u['iChannelResolution[0]'],s.layer.backdrop?this.canvas.width:w,s.layer.backdrop?this.canvas.height:h,1);
+      g.uniform3f(u['iChannelResolution[0]'],s.layer.backdrop?this.target.w:w,s.layer.backdrop?this.target.h:h,1);
       g.uniform3f(u['iChannelResolution[1]'],w,h,1);
-      g.uniform2f(u.iViewport,this.canvas.width,this.canvas.height);
+      g.uniform2f(u.iViewport,this.target.w,this.target.h);
       g.uniform1f(u.iFrameRate,this.scene.fps);
     }
     blurPass(source,target,x,y,down=false) {
@@ -479,7 +498,7 @@
       g.uniform1i(u.downsample,+down);
       g.drawArrays(g.TRIANGLES,0,3);
     }
-    finish(time) {
+    finish(time,side,viewport) {
       const g=this.gl, {scene,small,tmp,target}=this;
       g.disable(g.BLEND);
       g.disable(g.DEPTH_TEST);
@@ -493,8 +512,22 @@
         this.blurPass(small.textures[0],tmp,radius/small.w,0);
         this.blurPass(tmp.textures[0],small,0,radius/small.h);
       }
-      g.bindFramebuffer(g.FRAMEBUFFER,null);
-      g.viewport(0,0,target.w,target.h);
+      if(side===0||side===1){
+        const {width:w,height:h}=this.canvas;
+        let output=this.sides[side];
+        if(!output||output.w!==w||output.h!==h){
+          output?.dispose();
+          output=this.sides[side]=new Target(g,w,h);
+        }
+        output.bind();
+      }else{
+        g.bindFramebuffer(g.FRAMEBUFFER,null);
+        g.viewport(0,0,this.canvas.width,this.canvas.height);
+      }
+      if(viewport){
+        g.clearBufferfv(g.COLOR,0,opaqueBlack);
+        g.viewport(viewport.x,this.canvas.height-viewport.height-viewport.y,viewport.width,viewport.height);
+      }
       g.useProgram(this.post.program);
       const {u}=this.post;
       g.bindTexture(g.TEXTURE_2D,target.textures[0]);
@@ -508,13 +541,34 @@
       g.uniform4f(u.effects,scene.vignette,scene.fringe*this.density,scene.grain,Number(this.lit));
       g.drawArrays(g.TRIANGLES,0,3);
     }
-    render(motion,assets,time,{quality='auto',aa=false,trails=true,budget=null}={}) {
+    join(kind,progress) {
+      const g=this.gl;
+      if(!this.joinProgram)this.joinProgram=link(g,glsl['quad.vert'],glsl['join.frag']);
+      const {program,u}=this.joinProgram;
+      g.bindFramebuffer(g.FRAMEBUFFER,null);
+      g.viewport(0,0,this.canvas.width,this.canvas.height);
+      g.disable(g.BLEND);g.disable(g.DEPTH_TEST);
+      g.bindVertexArray(this.screen);
+      g.useProgram(program);
+      for(let i=0;i<2;++i){
+        g.activeTexture(g.TEXTURE0+i);
+        g.bindTexture(g.TEXTURE_2D,this.sides[i].textures[0]);
+        g.uniform1i(i?u.afterImage:u.beforeImage,i);
+      }
+      g.uniform1f(u.progress,progress);
+      g.uniform1i(u.kind,kind);
+      g.uniform2f(u.resolution,this.canvas.width,this.canvas.height);
+      g.drawArrays(g.TRIANGLES,0,3);
+      for(let i=1;i>=0;--i){g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,this.empty);}
+    }
+    render(motion,assets,time,{quality='auto',aa=false,trails=true,budget=null,viewport=null,side=-1}={}) {
       const g=this.gl;
       if (this.lost || g.isContextLost()) throw new Error('WebGL context lost');
       const scene=motion.scene;
-      this.prepare(this.canvas.width,this.canvas.height,aa);
+      const extent=viewport||this.canvas;
+      this.prepare(extent.width,extent.height,aa,side>=0);
       this.scene=scene; this.motion=motion; this.assets=assets; this.quality=quality; this.budget=budget;
-      this.density=this.canvas.width/scene.width;
+      this.density=extent.width/scene.width;
       this.lens=1.6*Math.max(scene.width,scene.height);
       this.ortho=+(scene.projection==='ortho');
       this.lit=scene.bloom>0;
@@ -535,7 +589,7 @@
       g.clearBufferfv(g.COLOR,1,this.zero);
       g.enable(g.BLEND);
       const stats=motion.each(time,this.drawSample,{trails,masks:this.masks});
-      this.finish(time);
+      this.finish(time,side,viewport);
       return {...stats,vertices:this.vertices,warnings:[...this.warnings]};
     }
     dispose() {
@@ -549,6 +603,8 @@
         g.deleteVertexArray(vao);
       }
       if(this.matteProgram)g.deleteProgram(this.matteProgram.program);
+      if(this.joinProgram)g.deleteProgram(this.joinProgram.program);
+      for(const surface of this.sides)surface?.dispose();
       for (const s of [this.base,this.strokes,this.post,this.blur,...this.shaders.values()]) g.deleteProgram(s.program);
       g.deleteVertexArray(this.screen);
       g.deleteVertexArray(this.lines);
