@@ -179,6 +179,7 @@ def build(args, tmp):
     run([compiler, "lint"], env)
     run([compiler, "build", "tessera.main", "-o", exe], env)
     run([sys.executable, ROOT / "tests/native.py", exe], env, tmp)
+    run([sys.executable, ROOT / "tests/sequence_native.py", exe, "--long"], env, tmp)
     scene = out / "orbit.tessera"
     still = out / "preview.png"
     run([exe, "example", scene, "--force"], env, tmp)

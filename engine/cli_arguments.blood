@@ -31,7 +31,7 @@ priv enum Job {
         @cli.Command(short: "f") force: bool
     }
 
-    /// Check a project and report features that require Studio.
+    /// Check a scene or sequence and report features that require Studio.
     Validate {
         @cli.Command(positional) input: str
     }
@@ -41,7 +41,7 @@ priv enum Job {
         @cli.Command(positional) input: str
         /// A PNG path, or - for PNG bytes on standard output.
         @cli.Command(positional) output: str
-        /// Sample time in seconds, before the end of the scene.
+        /// Sample time in seconds, before the end of the scene or sequence.
         @cli.Command(default: "0", short: "t") time: f64
         /// Geometry detail. Auto reduces detail for large batches.
         @cli.Command(default: "auto", short: "q") quality: Quality

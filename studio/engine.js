@@ -94,11 +94,11 @@
           new Float32Array(buf,geomPtr,geo.length).set(geo);
           if(model)stagedMesh=geo;
         }
-        const raster=masking?motion.e.tm_matte:motion.e.tm_raster;
+        const raster=motion.e.tm_surface;
         if (!raster(w,h,scene.width,scene.height,+(scene.projection==='ortho'),
             b+motion.valuesAt,T.WIDTH,b+motion.dstAt,16*s.count,b+motion.linksAt,16*s.segments,s.opacity,
             geomPtr,geo.length,masking?coverage:ptr,masking?pixels:4*pixels,ptr+pixels*4,pixels,
-            extra,texBytes,texture?.width||0,texture?.height||0,kind&1)) {
+            extra,texBytes,texture?.width||0,texture?.height||0,masking?1+(kind&1):0)) {
           throw new Error('Raster · '+s.layer.name);
         }
       },{trails,masks});

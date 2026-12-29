@@ -125,11 +125,16 @@ test "the last fractional exposure stays in the source even on reverse playback"
     for reverse in [false,true] {
         movie.clips[0].reverse=reverse
         let plan=compile(movie)?
+        let last=0.0f64
         for j in 0..10u64 {
             assert frame(plan,j,240,mut out)==1
-            assert out[2]>=0.0 && out[2]<0.01
+            assert out[2]>=last && out[2]<0.01
+            last=out[2]
         }
-        assert frame(plan,9,240,mut out)==1 && out[2]==0.0
+        if reverse { assert last==0.0 } else { assert last==before(0.01) }
+        let end=1.0f64/24.0
+        assert at(plan,before(end),mut out)==1 && out[2]==last
+        assert at(plan,end,mut out)==0
         assert frame(plan,10,240,mut out)==0
     }
 }

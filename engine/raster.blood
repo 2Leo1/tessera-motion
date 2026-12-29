@@ -8,6 +8,7 @@ pub struct Image {
     pub pixels: Vec<u8> = []
     depth: Vec<f32> = []
     models: Vec<Vec<f32>> = []
+    ortho: bool = false
     camera: View = View {}
 }
 
@@ -16,6 +17,7 @@ priv struct View {
     width: u64 = 0
     height: u64 = 0
     stride: u64 = 3
+    disposable_depth: bool = false
     scale: f32 = 1.0
     distance: f32 = 1.0
     inv: f32 = 0.0
@@ -43,7 +45,7 @@ pub fn init(width: u32, height: u32, background: u32, ortho: bool) -> Image {
     let models: Vec<Vec<f32>> = []
     for _i in 0..72u64 { models.push([]) }
     let image = Image {
-        width, height,
+        width, height, ortho,
         pixels: Vec.filled<u8>(size * 3, 0),
         depth: Vec.filled<f32>(size, 0.0),
         models: move models,
@@ -58,7 +60,22 @@ pub fn init(width: u32, height: u32, background: u32, ortho: bool) -> Image {
 /// original dimensions here. This changes neither buffer nor scene coordinates.
 pub fn viewport(mut image: Image, width: u32, height: u32) {
     if width == 0 || height == 0 { return }
-    image.camera = camera(image.width, image.height, width, height, image.camera.inv == 0.0, 3)
+    image.camera = camera(image.width, image.height, width, height, image.ortho, 3)
+}
+
+/// Reuse an existing surface for a different scene in an edit. The logical
+/// camera is independent of the output crop. Capacity of the original depth
+/// allocation bounds the pixel count and all multiplications below.
+pub fn reframe(mut image: Image, w: u32, h: u32, width: u32, height: u32, ortho: bool) -> bool {
+    let count = w.to_u64()*h.to_u64()
+    if count == 0 || count > image.depth.len() || width == 0 || height == 0 { return false }
+    image.width = w
+    image.height = h
+    image.pixels.resize_u8(3*count,0)
+    image.ortho = ortho
+    viewport(mut image,width,height)
+    image.camera.disposable_depth = true
+    true
 }
 
 pub fn clear(mut image: Image, background: u32) {
@@ -145,12 +162,34 @@ priv fn style(p: [f32], opacity: f32) -> Style {
     }
 }
 
+// A plane evaluates each covered pixel at most once. Any sequence of
+// constant-Z planes in far-to-near order also passes every depth test.
+// Preserve the full depth output for callers that request it explicitly.
+priv fn in_order(instances: [f32]) -> bool {
+    if instances.len() == 16 { return true }
+    let previous = std.f32.NEG_INFINITY
+    for i in 0..instances.len()/16 {
+        let k = 16*i
+        let z = instances[k+11]
+        if instances[k+8] != 0.0 || instances[k+9] != 0.0 || !(z >= previous) { return false }
+        previous = z
+    }
+    true
+}
+
+@inline(always)
+priv fn reset_depth(mut depth: [f32]) {
+    for z in mut depth { z = std.f32.NEG_INFINITY }
+}
+
 priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], texture: [u8], mut pixels: [u8], mut depth: [f32]) {
     if s.opacity <= 0.0 || cam.width == 0 || cam.height == 0 { return }
-    if pixels.len() != cam.width * cam.height * cam.stride || depth.len() != cam.width * cam.height { return }
+    if pixels.len() != cam.width * cam.height * cam.stride || depth.len() < cam.width * cam.height { return }
     for i in 0..links.len()/16 { line(cam, s, links, i * 16, mut pixels) }
     if instances.len() < 16 || !s.has_geometry { return }
-    for z in mut depth { z = std.f32.NEG_INFINITY }
+    let flat = s.shape <= 2 || (s.texture_width != 0 && !s.animated_text && s.shape >= 18 && s.shape <= 20)
+    let size = if flat && cam.disposable_depth && in_order(instances) { 0u64 } else { cam.width*cam.height }
+    if size != 0 { reset_depth(mut depth[0..size]) }
     // A depth-only pass keeps translucent meshes independent of face order.
     // Avoids the back of a glass surface bleeding through just part of its front.
     if s.shape >= 8 && s.texture_width == 0 && s.material != 4 && (s.material == 3 || s.translucent) {
@@ -166,8 +205,8 @@ priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], t
         let o = i * 16
         if instances[o+15]*s.opacity < 0.001 { continue }
         let color = rgba(instances, o+12, s.opacity)
-        if s.shape <= 2 || (s.texture_width != 0 && !s.animated_text && s.shape >= 18 && s.shape <= 20) {
-            plane(cam, s, instances, o, color, texture, mut pixels, mut depth)
+        if flat {
+            plane(cam, s, instances, o, color, texture, mut pixels, mut depth[0..size])
         } else {
             model(cam, s, instances, o, color, mesh, texture, mut pixels, mut depth)
         }
@@ -225,13 +264,27 @@ pub fn render_api(width: u32, height: u32, project_width: u32, project_height: u
     p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
     mut rgba: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32) -> u32 {
     portable(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
-             mut rgba,mut depth,texture,texture_width,texture_height,0)
+             mut rgba,mut depth,texture,texture_width,texture_height,0,false)
+}
+
+/// Render only color or coverage. The host still supplies one depth float
+/// per pixel for unordered or 3D geometry. Its contents are disposable.
+/// Modes 0, 1 and 2 select RGBA, alpha matte and luminance matte.
+@export("tm_surface")
+pub fn surface_api(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
+    p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
+    mut pixels: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32,
+    mode: u32) -> u32 {
+    if mode > 2 { return 0 }
+    let plane = if mode == 0 { 0u32 } else if mode == 1 { WRITE_ALPHA } else { WRITE_LUMA }
+    portable(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
+             mut pixels,mut depth,texture,texture_width,texture_height,plane,true)
 }
 
 priv fn portable(width: u32, height: u32, project_width: u32, project_height: u32, ortho: u32,
     p: [f32], instances: [f32], links: [f32], opacity: f32, mesh: [f32],
     mut pixels: [u8], mut depth: [f32], texture: [u8], texture_width: u32, texture_height: u32,
-    plane: u32) -> u32 {
+    plane: u32, disposable_depth: bool) -> u32 {
     let count = width.to_u64()*height.to_u64()
     if project_width == 0 || project_height == 0 || count == 0 || count > 134217728 { return 0 }
     let stride = if plane == 0 { 4u64 } else { 1u64 }
@@ -247,6 +300,7 @@ priv fn portable(width: u32, height: u32, project_width: u32, project_height: u3
         return 0
     }
     let cam = camera(width, height, project_width, project_height, ortho != 0, stride)
+    cam.disposable_depth = disposable_depth
     if plane != 0 { s.blend = plane }
     draw(cam, s, instances, links, mesh, texture, mut pixels, mut depth)
     1

@@ -1,0 +1,85 @@
+namespace reel
+
+// Run without arguments to try the built-in animation.
+priv fn scene() -> tessera.Project {
+    let source = tessera.Project {
+        name: "Copper wire", width: 1280, height: 720, duration: 2.0,
+        background: "#080d19", bloom: 0.25,
+    }
+    source.add(tessera.Layer {
+        name: "Dial", shape: "rect", layout: "ring", radius: 300.0,
+        count: 144.0, size: 2.0, sx: 7.0, fan: 1.0, motion: "orbit",
+        speed: -0.15, color: "#3d7399", end_color: "#94c7ce",
+    })
+    let coil = tessera.Layer {
+        name: "Wire", shape: "ring", size: 174.0, stroke: 1.8, sy: 0.6,
+        layout: "rose", target: "trefoil", count: 144.0, radius: 336.0,
+        flatness: 0.7, motion: "orbit", speed: 0.25, twist: 2.0,
+        color: "#ff5226", end_color: "#ffd798", blend: "add", opacity: 0.8,
+    }
+    coil.key("mix", 0.0, 0.0, "sine")
+    coil.key("mix", source.duration, 1.0, "sine")
+    source.add(move coil)
+    source
+}
+
+// The scene appears twice in the edit but only once in the saved file.
+// A short prism transition covers the change of direction.
+priv fn append(mut film: tessera.edit.Sequence, move source: tessera.Project) -> u32 {
+    let id = "turn-${film.sources.len()}"
+    let frames = (source.duration.min(2.0) * film.fps.to_f64()).floor().max(1.0).to_u32_sat()
+    let overlap = std.num.min(frames / 3, film.fps / 3)
+    film.sources.push(tessera.edit.Source { id: id.clone(), project: move source })
+    film.clips.push(tessera.edit.Clip { id: "$id-out", source: id.clone(), frames })
+    film.clips.push(tessera.edit.Clip {
+        id: "$id-back", source: move id, frames, reverse: true,
+        overlap: if overlap >= 2 { overlap } else { 0 }, transition: "prism",
+    })
+    frames
+}
+
+// Return the length of the final shot. Loading the render separately also
+// checks that the saved edit opens in the same way as an existing file.
+priv fn save(args: [str]) -> u32 needs { std.sys.Fs }
+             fails { tessera.native.Invalid, std.sys.IoError } {
+    let source = if args.len() == 0 { scene() } else { tessera.native.open_project(args[0])? }
+    let film = if args.len() == 2 { tessera.native.open_sequence(args[1])? } else {
+        tessera.edit.Sequence {
+            name: "Turnaround", width: source.width, height: source.height, fps: source.fps,
+            sources: [], clips: [],
+        }
+    }
+    let frames = append(mut film, move source)
+    film.save("reel.tessera")?
+    frames
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() > 2 {
+        std.sys.Stdio.eprintln("Usage: reel [scene.tessera [existing-film.tessera]]")
+        return 2
+    }
+    try {
+        if std.sys.Fs.exists("reel.tessera")? || std.sys.Fs.exists("reel.png")? {
+            std.sys.Stdio.eprintln("Move reel.tessera and reel.png before running this example again.")
+            return 1
+        }
+        let frames = save(args)?
+        std.sys.Stdio.write_out("Saved reel.tessera\n")?
+        let renderer = tessera.native.open_renderer("reel.tessera", tessera.native.Options {})?
+        let reveal = renderer.duration() - frames.to_f64() / renderer.fps().to_f64()
+        renderer.save_png("reel.png", reveal)?
+        std.sys.Stdio.write_out("Saved reel.png\n")?
+        0
+    } catch {
+        tessera.native.Invalid { message, .. } => {
+            std.sys.Stdio.eprintln("Cannot make the reel or its preview. $message")
+            2
+        },
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("Cannot access $path ($kind)")
+            1
+        },
+    }
+}

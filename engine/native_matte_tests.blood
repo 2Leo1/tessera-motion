@@ -105,7 +105,7 @@ test "a hidden PNG supplies luma and keeps its aspect ratio" {
         ]
     }
     let r = init(move source,Options {})?
-    assert r.scene.textures[0].pixels.len() == 8
+    assert r.scenes[0].textures[0].pixels.len() == 8
     seek(mut r,1.0)
     assert red(r,13,32) == 0 && red(r,48,32) == 0
     assert red(r,18,32) == 2 && red(r,45,32) > 54

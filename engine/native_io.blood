@@ -1,67 +1,202 @@
 namespace tessera.native
 
-// Bound collections before deriving Vec<Layer> and its nested allocations.
-// The zero-copy cursor also distinguishes a missing layer list from [].
-priv fn cap_items(move values: std.json.Cursor, limit: u64, message: str)
+// The cursor bounds nested arrays before decoding any of their elements.
+// A short JSON fragment such as {} can expand to a large record of defaults.
+// In addition to per-scene limits, count structural bytes across all sources.
+priv fn account(mut used: u64, bytes: u64) fails { Invalid } {
+    if bytes > 402653184-used { fail Invalid { message:"project arrays exceed 384 MiB in memory" } }
+    used += bytes
+}
+
+priv fn cap_items(move values: std.json.Cursor, limit: u64, stride: u64, message: str, mut used: u64)
                 fails { Invalid, std.json.Bad } {
     let count: u64 = 0
     while values.next_elem()?.is_some() {
         count += 1
         if count > limit { fail Invalid { message: message.clone() } }
     }
+    account(mut used,count*stride)?
 }
 
-priv fn preflight(bytes: [u8]) fails { Invalid, std.json.Bad } {
-    let root = std.json.Cursor.new(bytes)
+priv fn preflight(move root: std.json.Cursor, mut used: u64) fails { Invalid, std.json.Bad } {
     let listed = false
     while root.next_field()? is .Some(field) {
         if field.key_eq("layers") {
-            if listed { fail Invalid { message: "duplicate layers array" } }
+            if listed { fail Invalid { message:"duplicate layers array" } }
             listed = true
             let layers = field.value
             let n: u64 = 0
             while layers.next_elem()? is .Some(item) {
                 n += 1
-                if n > 1024 { fail Invalid { message: "maximum 1024 layers" } }
+                if n > 1024 { fail Invalid { message:"maximum 1024 layers" } }
+                account(mut used,std.mem.size_of<tessera.Layer>())?
                 let obj = item
                 while obj.next_field()? is .Some(f) {
-                    if f.key_eq("keys") { cap_items(move f.value, 262144, "too many keys")? }
-                    else if f.key_eq("bindings") { cap_items(move f.value, 1024, "too many bindings")? }
-                    else if f.key_eq("path") || f.key_eq("path2") { cap_items(move f.value, 196608, "path exceeds 65,536 points")? }
+                    if f.key_eq("keys") {
+                        cap_items(move f.value,262144,std.mem.size_of<tessera.Key>(),"too many keys",mut used)?
+                    } else if f.key_eq("bindings") {
+                        cap_items(move f.value,1024,std.mem.size_of<tessera.Binding>(),"too many bindings",mut used)?
+                    } else if f.key_eq("mods") {
+                        cap_items(move f.value,16,std.mem.size_of<tessera.Modifier>(),"too many modifiers",mut used)?
+                    } else if f.key_eq("path") || f.key_eq("path2") {
+                        cap_items(move f.value,196608,4,"path exceeds 65,536 points",mut used)?
+                    }
                 }
             }
         } else if field.key_eq("analyzer") {
-            cap_items(move field.value, 864000, "analyzer exceeds one hour")?
+            cap_items(move field.value,864000,4,"analyzer exceeds one hour",mut used)?
         } else if field.key_eq("cues") {
-            cap_items(move field.value, 262144, "maximum 262,144 cues")?
+            cap_items(move field.value,262144,8,"maximum 262,144 cues",mut used)?
         } else if field.key_eq("performance") {
-            cap_items(move field.value, tessera.performance.LIMIT, "performance exceeds 524,288 events")?
+            cap_items(move field.value,tessera.performance.LIMIT,8,"performance exceeds 524,288 events",mut used)?
         } else if field.key_eq("assets") {
-            cap_items(move field.value, 256, "maximum 256 assets")?
+            cap_items(move field.value,256,std.mem.size_of<tessera.Asset>(),"maximum 256 assets",mut used)?
+        } else if field.key_eq("clips") || field.key_eq("sources") ||
+                  (field.key_eq("kind") && field.value.as_str()? == "sequence") {
+            fail Invalid { message:"expected a scene, found a sequence" }
         }
     }
-    if !listed { fail Invalid { message: "expected a layers array" } }
+    if !listed { fail Invalid { message:"expected a layers array" } }
 }
 
-/// Read .tessera UTF-8 bytes with a 128 MiB input budget. Use tessera.validate
-/// for scene constraints, or pass the result to init which validates it first.
-pub fn parse(bytes: [u8]) -> tessera.Project fails { Invalid } {
-    if bytes.len() > 134217728 { fail Invalid { message: "project exceeds 128 MiB" } }
+priv fn source_list(move list: std.json.Cursor, mut used: u64) fails { Invalid, std.json.Bad } {
+    let i = 0u64
+    while list.next_elem()? is .Some(next) {
+        if i >= 512 { fail Invalid { message:"maximum 512 sources" } }
+        let source = next
+        let found = false
+        while source.next_field()? is .Some(f) {
+            if !f.key_eq("project") { continue }
+            if found { fail Invalid { message:"sources[$i] has duplicate project" } }
+            found = true
+            preflight(move f.value,mut used) catch {
+                Invalid { message,.. } => { fail Invalid { message:"sources[$i].project: $message" } },
+                _ => ?,
+            }
+        }
+        if !found { fail Invalid { message:"expected sources[$i].project" } }
+        i += 1
+    }
+}
+
+priv fn montage(bytes: [u8]) fails { Invalid, std.json.Bad } {
+    let root = std.json.Cursor.new(bytes)
+    let listed = false
+    let clips = false
+    let version = false
+    let kind = false
+    let used = 0u64
+    while root.next_field()? is .Some(f) {
+        if f.key_eq("sources") {
+            if listed { fail Invalid { message:"duplicate sources array" } }
+            listed = true
+            source_list(move f.value,mut used)?
+        } else if f.key_eq("clips") {
+            if clips { fail Invalid { message:"duplicate clips array" } }
+            clips = true
+            cap_items(move f.value,32768,std.mem.size_of<tessera.edit.Clip>(),"maximum 32,768 clips",mut used)?
+        } else if f.key_eq("version") {
+            if version || f.value.as_u64()? != 2 { fail Invalid { message:"sequence requires version 2" } }
+            version = true
+        } else if f.key_eq("kind") {
+            if kind || f.value.as_str()? != "sequence" { fail Invalid { message:"expected sequence kind" } }
+            kind = true
+        } else if f.key_eq("layers") {
+            fail Invalid { message:"a sequence cannot also be a scene" }
+        }
+    }
+    if !kind || !version || !clips || !listed {
+        fail Invalid { message:"sequence requires version 2, kind sequence, sources and clips" }
+    }
+}
+
+priv fn malformed(at: u64, expected: str, field: Option<str>) -> Invalid {
+    let where = if field is .Some(key) { " in $key" } else { "" }
+    Invalid { message:"bad JSON$where at byte $at, expected $expected" }
+}
+
+// Detect the format without decoding scene payloads or relying on key order.
+priv fn sequence_file(bytes: [u8]) -> bool fails { Invalid } {
+    let root = std.json.Cursor.new(bytes)
     try {
-        preflight(bytes)?
+        while root.next_field()? is .Some(f) {
+            if f.key_eq("layers") { return false }
+            if f.key_eq("sources") || f.key_eq("clips") { return true }
+            if f.key_eq("version") && f.value.as_u64()? == 2 { return true }
+            if f.key_eq("kind") && f.value.as_str()? == "sequence" { return true }
+        }
+    } catch { e => { fail malformed(e.at,e.expected,e.field) } }
+    false
+}
+
+/// Read .tessera v1 scene bytes. Pass the result through tessera.validate
+/// or init for semantic validation before rendering.
+pub fn parse(bytes: [u8]) -> tessera.Project fails { Invalid } {
+    if bytes.len() > 134217728 { fail Invalid { message:"project exceeds 128 MiB" } }
+    try {
+        let used = 0u64
+        preflight(std.json.Cursor.new(bytes),mut used)?
         std.json.decode_bytes<tessera.Project>(bytes)?
     } catch {
-        std.json.Bad { at, expected, field, .. } => {
-            let where = if field is .Some(key) { " in $key" } else { "" }
-            fail Invalid { message: "bad JSON$where at byte $at, expected $expected" }
-        },
+        std.json.Bad { at, expected, field, .. } => { fail malformed(at,expected,field) },
         _ => ?,
     }
 }
 
-/// Read a regular project file. No assets or shaders are loaded from disk.
+/// Read .tessera v2 sequence bytes. init_sequence validates timing,
+/// references and each nested scene before creating the first surface.
+pub fn parse_sequence(bytes: [u8]) -> tessera.edit.Sequence fails { Invalid } {
+    if bytes.len() > 134217728 { fail Invalid { message:"project exceeds 128 MiB" } }
+    try {
+        montage(bytes)?
+        std.json.decode_bytes<tessera.edit.Sequence>(bytes)?
+    } catch {
+        std.json.Bad { at, expected, field, .. } => { fail malformed(at,expected,field) },
+        _ => ?,
+    }
+}
+
+/// Read a regular scene file. No assets or shaders are loaded from disk.
 pub fn open_project(path: str) -> tessera.Project needs { std.sys.Fs }
                     fails { Invalid, std.sys.IoError } {
-    let bytes = std.sys.Fs.read_regular_bounded(path, 134217728)?
+    let bytes = std.sys.Fs.read_regular_bounded(path,134217728)?
     parse(bytes)?
+}
+
+/// Read a regular sequence file with its embedded sources.
+pub fn open_sequence(path: str) -> tessera.edit.Sequence needs { std.sys.Fs }
+                     fails { Invalid, std.sys.IoError } {
+    let bytes = std.sys.Fs.read_regular_bounded(path,134217728)?
+    parse_sequence(bytes)?
+}
+
+/// Open either file format in a single call. No window or console needed.
+pub fn parse_renderer(bytes: [u8], options: Options) -> Renderer fails { Invalid } {
+    if bytes.len() > 134217728 { fail Invalid { message:"project exceeds 128 MiB" } }
+    if sequence_file(bytes)? { return init_sequence(parse_sequence(bytes)?,options)? }
+    init(parse(bytes)?,options)?
+}
+
+pub fn open_renderer(path: str, options: Options) -> Renderer needs { std.sys.Fs }
+                    fails { Invalid, std.sys.IoError } {
+    let bytes = std.sys.Fs.read_regular_bounded(path,134217728)?
+    parse_renderer(bytes,options)?
+}
+
+namespace tessera.edit
+
+/// Write an editable film, including Studio sources. Validate even unused
+/// projects, then atomically replace the file within an existing directory.
+pub fn Sequence.save(movie: Sequence, path: str) needs { std.sys.Fs }
+                    fails { tessera.native.Invalid, std.sys.IoError } {
+    let _schedule = compile(movie) catch {
+        Invalid { message } => { fail tessera.native.Invalid { message:move message } }
+    }
+    for i in 0..movie.sources.len() {
+        let issue = tessera.validate(movie.sources[i].project)
+        if issue != "" { fail tessera.native.Invalid { message:"sources[$i].project: $issue" } }
+    }
+    let encoded = std.json.encode(movie)
+    if encoded.len() > 134217728 { fail tessera.native.Invalid { message:"project exceeds 128 MiB" } }
+    std.sys.Fs.write_atomic(path,encoded)?
 }

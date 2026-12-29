@@ -17,17 +17,17 @@ priv fn read_bitmap(asset: tessera.Asset, index: u64) -> tessera.bitmap.Image fa
     }
 }
 
-priv fn check_bitmaps(project: tessera.Project) needs { std.sys.Stdio } fails { Invalid } {
+priv fn check_bitmaps(project: tessera.Project, prefix: str, used: bool) needs { std.sys.Stdio } fails { Invalid } {
     let active = sources(project.layers)
     for index in 0..project.assets.len() {
         let asset = project.assets[index]
         if asset.kind != "image" { continue }
         if asset.data.starts_with("data:image/png;base64,") {
             let _bitmap = read_bitmap(asset,index)?
-        } else {
+        } else if used {
             for i in 0..project.layers.len() {
                 if active.render[i] && uses_texture(project.layers[i],asset.id) {
-                    std.sys.Stdio.eprintln("Studio required for assets[$index] (JPEG or WebP).")
+                    std.sys.Stdio.eprintln("${prefix}Studio required for assets[$index] (JPEG or WebP).")
                     break
                 }
             }
@@ -35,7 +35,7 @@ priv fn check_bitmaps(project: tessera.Project) needs { std.sys.Stdio } fails { 
     }
 }
 
-priv fn bitmaps(project: tessera.Project, render: [bool]) -> Vec<tessera.bitmap.Image> fails { Invalid } {
+priv fn bitmaps(project: tessera.Project, render: [bool], mut a: Allocation) -> Vec<tessera.bitmap.Image> fails { Invalid } {
     let images = Vec.with_capacity<tessera.bitmap.Image>(project.assets.len())
     let bytes = 0u64
     for i in 0..project.assets.len() {
@@ -55,6 +55,7 @@ priv fn bitmaps(project: tessera.Project, render: [bool]) -> Vec<tessera.bitmap.
         let image = read_bitmap(asset,i)?
         bytes += image.pixels.len()
         if bytes > 268435456 { fail Invalid { message:"Decoded PNGs exceed 256 MiB" } }
+        retain(mut a,image.pixels.len())?
         images.push(move image)
     }
     images

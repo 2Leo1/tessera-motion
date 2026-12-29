@@ -1,0 +1,5 @@
+Package {
+    name: "reel"
+    entry: "reel.main"
+    deps: [Dep { name: "tessera" }]
+}

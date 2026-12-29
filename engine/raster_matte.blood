@@ -12,7 +12,8 @@ pub fn matte(mut image: Image, p: [f32], instances: [f32], links: [f32], opacity
              mesh: [f32], detail: u32, texture: [u8], texture_width: u32, texture_height: u32,
              luma: bool, mut mask: [u8]) -> bool {
     if p.len() < tessera.WIDTH || detail > 3 || image.models.is_empty() { return false }
-    if mask.len() != image.depth.len() || instances.len()%16 != 0 || links.len()%16 != 0 || mesh.len()%24 != 0 {
+    if mask.len() != image.camera.width*image.camera.height || mask.len() > image.depth.len() { return false }
+    if instances.len()%16 != 0 || links.len()%16 != 0 || mesh.len()%24 != 0 {
         return false
     }
     let s = style(p,opacity)
@@ -45,5 +46,5 @@ pub fn matte_api(width: u32, height: u32, project_width: u32, project_height: u3
     luma: u32) -> u32 {
     if luma > 1 { return 0 }
     portable(width,height,project_width,project_height,ortho,p,instances,links,opacity,mesh,
-             mut mask,mut depth,texture,texture_width,texture_height,if luma == 1 { WRITE_LUMA } else { WRITE_ALPHA })
+             mut mask,mut depth,texture,texture_width,texture_height,if luma == 1 { WRITE_LUMA } else { WRITE_ALPHA },false)
 }

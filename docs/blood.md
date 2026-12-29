@@ -81,6 +81,14 @@ Run `blood run --offline` in [examples/blood/orrery](../examples/blood/orrery/ma
 - `dial` uses `fan: 1.0` to orient each mark along a radius. Different calls vary the spacing and lengths.
 - `scene` combines these parts and returns a regular `tessera.Project`. Call `planet` again with a fresh `id` to add another system.
 
+## Turn a scene into an edit
+
+Run `blood run --offline` in [examples/blood/reel](../examples/blood/reel/main.blood). The example saves `reel.tessera` and `reel.png`. Open the edit in Studio to watch the coils fold into a knot, cross a prism of split colors and unwind. Try changing `"prism"` to `"iris"` in the example. Move both outputs aside before the next run.
+
+To try a different scene from the same directory, run `blood run --offline -- ../../01-solar-silk.tessera`. The example uses up to two seconds of the scene twice, once in each direction. To append that pair of clips to an existing edit, add the path to its `.tessera` file as the second argument. The new file inherits the edit's dimensions and frame rate.
+
+See [native sequences](sequence-native.md) for precise frame selection and transition timing.
+
 ## Render in memory
 
 The following statements fit inside a function that declares `needs { std.sys.Fs } fails { tessera.native.Invalid, std.sys.IoError }`. Save the editable scene before moving it into the renderer. Compile once, then request frames in any order.
@@ -96,4 +104,4 @@ renderer.save_png("start.png", 0.0)?
 
 Both save methods and `save_png` atomically replace files in an existing directory. Invalid scenes and invalid frame times leave earlier output in place. To load an existing file use `let film = tessera.native.open_project("input.tessera")?`. Check `tessera.validate(film)` for an empty success string or a specific field error.
 
-Use Studio for text, images, shader layers, transparent exports and per-layer glow. The native renderer rejects enabled text, image and shader layers and transparent output. Bloom, chromatic fringe, film grain, vignette and mirrors also work on the CPU. For a movie or image sequence see [export options](export-api.md).
+The native renderer supports [3D type](type.md), [PNG image layers and textures](png.md), OBJ meshes, mattes and frame effects. Use Studio for system fonts, JPEG or WebP textures, transparent output, shader layers and GPU glow. For video and image sequences see [export options](export-api.md).

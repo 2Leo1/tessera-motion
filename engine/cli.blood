@@ -39,14 +39,14 @@ priv fn check_destination(input: str, output: str, force: bool) needs { std.sys.
     }
 }
 
-priv fn warn(project: tessera.Project) needs { std.sys.Stdio } {
+priv fn warn(project: tessera.Project, prefix: str) needs { std.sys.Stdio } {
     for layer in project.layers {
         if !layer.enabled { continue }
         let glow = layer.glow > 0.0
         for key in layer.keys { if key.field == "glow" { glow = true } }
         for link in layer.bindings { if link.field == "glow" { glow = true } }
         if glow {
-            std.sys.Stdio.eprintln("CPU bloom uses frame brightness. Per-layer glow needs Studio with WebGL 2.")
+            std.sys.Stdio.eprintln("${prefix}CPU bloom uses frame brightness. Per-layer glow needs Studio with WebGL 2.")
             return
         }
     }
@@ -56,32 +56,72 @@ priv fn needs_studio(shape: str) -> bool {
     shape == "text" || shape == "shader"
 }
 
-priv fn inspect(project: tessera.Project) needs { std.sys.Stdio } fails { Invalid, std.sys.IoError } {
-    let issue = tessera.validate(project)
-    if issue != "" { fail Invalid { message: move issue } }
-    let _models = load_models(project.assets)?
-    check_bitmaps(project)?
-    let count = project.layers.len()
-    let description = "${project.width} x ${project.height}   ${project.fps} fps   ${project.duration} s   $count layers"
-    warn(project)
-    if project.transparent { std.sys.Stdio.eprintln("Studio required for transparent output.") }
+priv fn inspect(project: tessera.Project, prefix: str, used: bool) needs { std.sys.Stdio } fails { Invalid } {
+    verify_scene(project)?
+    let alloc = Allocation {}
+    let _models = load_models(project.assets,mut alloc)?
+    check_bitmaps(project,prefix,used)?
+    if used {
+        warn(project,prefix)
+        if project.transparent { std.sys.Stdio.eprintln("${prefix}Studio required for transparent output.") }
+    }
     let active = sources(project.layers)
-    for i in 0..count {
+    for i in 0..project.layers.len() {
         if project.layers[i].shape == "letters" {
             let _mesh = title(project.layers[i],i)?
         }
-        if active.render[i] && needs_studio(project.layers[i].shape) {
-            std.sys.Stdio.eprintln("Studio required for layers[$i] (${project.layers[i].shape}).")
+        if used && active.render[i] && needs_studio(project.layers[i].shape) {
+            std.sys.Stdio.eprintln("${prefix}Studio required for layers[$i] (${project.layers[i].shape}).")
         }
     }
-    std.sys.Stdio.write_out("Valid Tessera scene   $description\n")?
+}
+
+priv fn inspect_file(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let bytes = std.sys.Fs.read_regular_bounded(path,134217728)?
+    if sequence_file(bytes)? {
+        let movie = parse_sequence(bytes)?
+        let schedule = schedule_for(movie)?
+        let slots = references(movie,schedule)
+        for i in 0..movie.sources.len() {
+            let clip = slots[i]
+            let used = clip != std.u64.MAX
+            let prefix = if used { "clips[$clip] uses sources[$i].project: " } else { "sources[$i].project: " }
+            inspect(movie.sources[i].project,prefix,used) catch {
+                Invalid { message,unsupported } => { fail Invalid { message:"$prefix$message",unsupported } }
+            }
+        }
+        let duration = schedule.frames.to_f64()/schedule.fps.to_f64()
+        let description = "${movie.width} x ${movie.height}   ${movie.fps} fps   $duration s   ${schedule.frames} frames"
+        std.sys.Stdio.write_out("Valid Tessera sequence   $description   ${movie.sources.len()} sources   ${movie.clips.len()} clips\n")?
+    } else {
+        let p = parse(bytes)?
+        inspect(p,"",true)?
+        let description = "${p.width} x ${p.height}   ${p.fps} fps   ${p.duration} s   ${p.layers.len()} layers"
+        std.sys.Stdio.write_out("Valid Tessera scene   $description\n")?
+    }
 }
 
 priv fn scene_renderer(path: str, options: Options) -> Renderer needs { std.sys.Fs, std.sys.Stdio }
                        fails { Invalid, std.sys.IoError } {
-    let project = open_project(path)?
-    warn(project)
+    let bytes = std.sys.Fs.read_regular_bounded(path,134217728)?
+    if sequence_file(bytes)? {
+        let movie = parse_sequence(bytes)?
+        let schedule = schedule_for(movie)?
+        let slots = references(movie,schedule)
+        for i in 0..movie.sources.len() {
+            if slots[i] != std.u64.MAX { warn(movie.sources[i].project,"sources[$i].project: ") }
+        }
+        return use_schedule(move movie,options,move schedule,move slots)?
+    }
+    let project = parse(bytes)?
+    warn(project,"")
     init(move project, options)?
+}
+
+priv fn sample_index(mut r: Renderer, span: Span, index: u64) fails { Invalid } {
+    if !span.aligned { return sample_frame(mut r,frame_time(span,index))? }
+    let at = span.first.to_u64()+index
+    if !draw_frame(mut r,at,span.fps.to_u32()) { fail Invalid { message:"unable to sample frame $at" } }
 }
 
 priv fn sample_frame(mut r: Renderer, time: f64) fails { Invalid } {
@@ -124,7 +164,7 @@ priv fn sequence(input: str, output: str, options: Options, start: f64, end: Opt
     }
     let enc = Encoder {}
     for i in 0..span.count {
-        sample_frame(mut r, frame_time(span, i))?
+        sample_index(mut r,span,i)?
         if raw {
             std.sys.Stdio.write_out_no_sigpipe(pixels(r))?
         } else {
@@ -149,7 +189,7 @@ priv fn measure(input: Option<str>, frames: u32, options: Options)
     sample_frame(mut r, 0.0)?
     let begin = std.sys.Clock.now()
     for i in 0..frames.to_u64() {
-        sample_frame(mut r, frame_time(span, i % span.count))?
+        sample_index(mut r,span,i % span.count)?
     }
     let elapsed = std.num.max(1u64, std.sys.Clock.now() - begin)
     let ms = elapsed.to_f64() / 1000000.0 / frames.to_f64()
@@ -172,7 +212,7 @@ priv fn dispatch(job: Job) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
                 std.sys.Stdio.write_out("Saved $path\n")?
             }
         },
-        .Validate(input) => inspect(open_project(input)?)?,
+        .Validate(input) => inspect_file(input)?,
         .Frame { input, output, time, quality, scale, samples, force } =>
             still(input, output, settings(quality, scale, samples), time, force)?,
         .Render { input, output, start, end, fps, quality, scale, samples, force } =>

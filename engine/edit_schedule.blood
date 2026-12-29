@@ -105,6 +105,13 @@ pub fn source(plan: Schedule, index: u64) -> u64 {
     id.to_u64()
 }
 
+// Durations and frame counts are positive, finite normal doubles. Holding
+// their immediate predecessor respects the half-open interval exactly.
+@inline
+priv fn before(end: f64) -> f64 {
+    std.f64.from_bits(end.to_bits()-1)
+}
+
 // t and rate describe a rational position t/rate in edit frames.
 // Keep an exact integer numerator right through phase, reverse and speed.
 priv fn local(data: [f64], i: u64, fps: f64, t: f64, rate: f64) -> f64 {
@@ -132,9 +139,10 @@ priv fn local(data: [f64], i: u64, fps: f64, t: f64, rate: f64) -> f64 {
     }
     let time=source_clock(data,i+2,fps,rate,units)
     // An upsampled forward tail can run beyond the source's exclusive end.
-    // In that last fractional interval hold the final valid edit exposure.
+    // Clamp to the last addressable time. Returning to the previous whole
+    // edit frame here would make a partially exposed tail run backwards.
     if time >= duration && offset > (frames-1.0)*rate {
-        time=source_clock(data,i+2,fps,1.0,data[i+10]+frames-1.0)
+        time=before(duration)
     }
     if !(time >= 0.0 && time < duration) { return -1.0 }
     time
@@ -195,13 +203,18 @@ priv fn by_frame(fps: u32, data: [f64], index: u64, rate: u32, mut out: [f64]) -
 
 priv fn by_time(fps: u32, data: [f64], seconds: f64, mut out: [f64]) -> u32 {
     if fps == 0 || fps > 240 || !(seconds >= 0.0 && seconds < 3600.0) { return 0 }
+    if data.len() < STRIDE { return 0 }
     let f=fps.to_f64()
     let x=seconds*f
+    let end=data[data.len()-STRIDE+1]
+    if !whole(end,f*3600.0) || seconds >= end/f { return 0 }
     // A division followed by multiplication can land an ulp below a cut.
     // Recover exact edit frames first. For off-grid exports, recognize any
     // supported output cadence before falling back to continuous seconds.
     let tolerance=seconds.max(1.0)*0.0000000000000008
     if (x.round()/f-seconds).abs() <= tolerance {
+        // A sample strictly inside the edit must not round into the void.
+        if x.round() == end { return seek(f,data,x.min(before(end)),1.0,mut out) }
         return seek(f,data,x.round(),1.0,mut out)
     }
     for k in 1..241u32 {

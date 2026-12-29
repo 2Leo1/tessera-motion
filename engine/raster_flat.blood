@@ -47,7 +47,7 @@ priv fn disc(cam: View, s: Style, color: Color, cx: f32, cy: f32, z: f32, r: f32
             }
             for x in first..last {
                 let at = row+x
-                if z < depth[at] { continue }
+                if !depth.is_empty() && z < depth[at] { continue }
                 let u = x.to_f32()+0.5-cx
                 let d2 = u*u+vy
                 let alpha: f32 = 1.0
@@ -61,7 +61,7 @@ priv fn disc(cam: View, s: Style, color: Color, cx: f32, cy: f32, z: f32, r: f32
                     if inner > 0.0 { alpha -= inside(inner,d) }
                 }
                 if alpha*color.a < 0.001 { continue }
-                depth[at] = z
+                if !depth.is_empty() { depth[at] = z }
                 composite(mut pixels, at*cam.stride, color, alpha, s.blend)
             }
         }
@@ -279,7 +279,7 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
             let v = (row_v.x*px + a_v)*w
             let z = inst[i+11]+u*inst[i+8]+v*inst[i+9]
             let at = y*cam.width + x
-            if z.abs() > z_limit || z < depth[at] { continue }
+            if z.abs() > z_limit || (!depth.is_empty() && z < depth[at]) { continue }
             let solid_interior = false
             if rect {
                 let max_d = u.abs().max(v.abs())-0.5
@@ -302,7 +302,7 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
             }
             if s.texture_width != 0 { c = mapped(texture,s,u,v,c) }
             if alpha*c.a < 0.001 { continue }
-            depth[at] = z
+            if !depth.is_empty() { depth[at] = z }
             composite(mut pixels, at*cam.stride, c, alpha, s.blend)
         }
     }

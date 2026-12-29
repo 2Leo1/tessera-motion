@@ -106,7 +106,7 @@ test "OBJ is parsed once even if two layers share the same model" {
         ]
     }
     let r = init(move project, Options {})?
-    assert r.scene.models.len() == 1
+    assert r.scenes[0].models.len() == 1
     seek(mut r, 1.0)
     assert pixels(r)[(32*96+30)*3] == 255
     assert pixels(r)[(32*96+66)*3+2] == 255
@@ -146,7 +146,7 @@ test "one compiled title can fly apart and regroup on exact seeks without alloca
         ]
     }
     let r = init(move film, Options {})?
-    assert r.scene.plans[0].ranges.len() == 7 * 5
+    assert r.scenes[0].plans[0].ranges.len() == 7 * 5
     seek(mut r,0.0)
     for x in pixels(r) { assert x == 0 }
     seek(mut r,0.67)
@@ -172,7 +172,7 @@ test "matching physics layers reuse one run and attachment sampling agrees acros
         ]
     }
     let r = init(move source,Options {})?
-    assert r.scene.runs.len() == 2
+    assert r.scenes[0].runs.len() == 2
     seek(mut r,2.77)
     let a = r.batch.instances[3]
     let b = r.batch.instances[7]

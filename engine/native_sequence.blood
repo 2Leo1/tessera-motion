@@ -1,0 +1,225 @@
+namespace tessera.native
+
+// The largest per-scene batch and workspace are shared. Source-specific
+// geometry, tracks, rasters and procedural runs are kept just once.
+@derive(Copy)
+priv struct Allocation {
+    count: u64 = 0
+    longest: u64 = 0
+    lines: u64 = 0
+    workspace: u64 = 0
+    overlap: bool = false
+    bytes: u64 = 0
+}
+
+priv fn retain(mut a: Allocation, bytes: u64) fails { Invalid } {
+    if bytes > 536870912 - a.bytes {
+        fail Invalid { message: "compiled scene data exceeds 512 MiB. Reduce textures, paths or model complexity" }
+    }
+    a.bytes += bytes
+}
+
+@derive(Copy)
+priv struct Size {
+    width: u32
+    height: u32
+}
+
+// Round to nearest, with half pixels going up. Odd bars put their
+// extra pixel at the right or bottom. A rounded scale does not reframe
+// sources which already have the logical aspect ratio of the movie.
+priv fn fit(logical: Size, target: Size, project: tessera.Project) -> Size {
+    let w = project.width
+    let h = project.height
+    if w*logical.height == h*logical.width { return target }
+    if w*target.height > h*target.width {
+        return Size { width:target.width, height:std.num.max(1u32,(h*target.width+w/2)/w) }
+    }
+    Size { width:std.num.max(1u32,(w*target.height+h/2)/h), height:target.height }
+}
+
+priv fn allocate(options: Options, size: Size, a: Allocation, move schedule: tessera.edit.Schedule,
+                 move scenes: Vec<Scene>, move slots: Vec<u64>) -> Renderer {
+    let w = size.width
+    let h = size.height
+    let bytes = 3*w.to_u64()*h.to_u64()
+    let resolved = if options.samples == 1 { [] } else { Vec.filled<u8>(bytes,0) }
+    let previous = if a.overlap { Vec.filled<u8>(bytes,0) } else { [] }
+    let sampled = if schedule.frames > 0 { Vec.filled<f64>(8,0.0) } else { [] }
+    let surface = tessera.raster.init(w*options.samples,h*options.samples,0,false)
+    Renderer {
+        options, width:w, height:h,
+        scratch:Vec.filled<u8>(a.workspace,0),
+        scenes:move scenes, slots:move slots, schedule:move schedule,
+        image:move surface, resolved:move resolved, previous:move previous,
+        sampled:move sampled,
+        batch:Batch {
+            instances:Vec.filled<f32>(a.count*16,0.0),
+            animated:Vec.filled<f32>(a.longest,0.0),
+            links:Vec.filled<f32>(a.lines*16,0.0),
+        },
+    }
+}
+
+priv fn schedule_for(movie: tessera.edit.Sequence) -> tessera.edit.Schedule fails { Invalid } {
+    tessera.edit.compile(movie) catch {
+        tessera.edit.Invalid { message } => { fail Invalid { message:move message } }
+    }
+}
+
+priv fn verify_scene(scene: tessera.Project) fails { Invalid } {
+    let reason = tessera.validate(scene)
+    if reason != "" { fail Invalid { message:move reason } }
+}
+
+// Save one example clip index for every referenced source. This table is
+// then rewritten in place to the index in the compact native scene array.
+priv fn references(movie: tessera.edit.Sequence, schedule: tessera.edit.Schedule) -> Vec<u64> {
+    let slots = Vec.filled<u64>(movie.sources.len(),std.u64.MAX)
+    for i in 0..movie.clips.len() {
+        let j = tessera.edit.source(schedule,i)
+        if slots[j] == std.u64.MAX { slots[j] = i }
+    }
+    slots
+}
+
+/// Compile an edit with independently timed scene sources. The schedule,
+/// project graph and asset references are resolved before the first draw.
+/// One surface, one depth buffer and one mesh cache serve the whole movie.
+pub fn init_sequence(move movie: tessera.edit.Sequence, options: Options) -> Renderer fails { Invalid } {
+    let schedule = schedule_for(movie)?
+    let slots = references(movie,schedule)
+    use_schedule(move movie,options,move schedule,move slots)?
+}
+
+priv fn use_schedule(move movie: tessera.edit.Sequence, options: Options, move schedule: tessera.edit.Schedule,
+                     move slots: Vec<u64>) -> Renderer fails { Invalid } {
+    let logical = Size { width:movie.width,height:movie.height }
+    let target = dimensions(logical,options)?
+    let alloc = Allocation {}
+    for i in 0..movie.clips.len() {
+        let clip = movie.clips[i]
+        if clip.overlap > 0 {
+            alloc.overlap = true
+            let kind = tessera.edit.transitions_id(clip.transition).to_u32()
+            let cost = tessera.edit.required(kind,target.width,target.height,3).to_u64()
+            alloc.workspace = std.num.max(alloc.workspace,cost)
+        }
+    }
+    let scenes = Vec.with_capacity<Scene>(movie.sources.len())
+    let i = 0u64
+    for source in move movie.sources {
+        verify_scene(source.project) catch {
+            Invalid { message, .. } => { fail Invalid { message:"sources[$i].project: $message" } }
+        }
+        let clip = slots[i]
+        if clip != std.u64.MAX {
+            let size = fit(logical,target,source.project)
+            let current = prepare_scene(move source.project,size,options,mut alloc) catch {
+                Invalid { message, unsupported } => {
+                    fail Invalid { message:"clips[$clip] uses sources[$i].project: $message",unsupported }
+                }
+            }
+            slots[i] = scenes.len()
+            scenes.push(move current)
+        }
+        i += 1
+    }
+    allocate(options,target,alloc,move schedule,move scenes,move slots)
+}
+
+priv fn black(mut bytes: [u8]) {
+    for value in mut bytes { value = 0 }
+}
+
+// Enlarge packed RGB in place, moving the bottom row first so source and
+// destination may overlap. The original full-sized capacity is retained.
+priv fn letterbox(mut rgb: Vec<u8>, size: Size, w: u32, h: u32) {
+    if size.width == w && size.height == h { return }
+    let pitch = w.to_u64()*3
+    let row = size.width.to_u64()*3
+    let left = ((w-size.width)/2).to_u64()*3
+    let top = ((h-size.height)/2).to_u64()
+    let bottom = top+size.height.to_u64()
+    let length = pitch*h.to_u64()
+    rgb.resize_u8(length,0)
+    let y = bottom
+    while y > top {
+        y -= 1
+        let first = y*pitch
+        let start = first+left
+        rgb.copy_within(start,(y-top)*row,row)
+        black(mut rgb.slice_mut(first,start))
+        black(mut rgb.slice_mut(start+row,first+pitch))
+    }
+    black(mut rgb.slice_mut(0,top*pitch))
+    black(mut rgb.slice_mut(bottom*pitch,length))
+}
+
+priv fn draw_source(mut r: Renderer, index: u64, time: f64) -> bool {
+    if index >= r.scenes.len() { return false }
+    let s = r.scenes[index]
+    if !time.is_finite() || time < 0.0 || time >= s.duration { return false }
+    let w = s.size.width
+    let h = s.size.height
+    let n = r.options.samples
+    if !tessera.raster.reframe(mut r.image,w*n,h*n,s.logical.width,s.logical.height,s.ortho) { return false }
+    tessera.raster.clear(mut r.image,s.background)
+    r.batch.input_time = -1.0
+    r.batch.recorded = !r.live_pointer && !s.performance.is_empty()
+    r.batch.signals[4] = r.pointer_x
+    r.batch.signals[5] = r.pointer_y
+    r.batch.signals[6] = r.press
+    if !camera_at(s,time,mut r.batch) { return false }
+    if !layers(s,time,r.options.detail,mut r.batch,mut r.image,mut r.scratch) { return false }
+    if n == 1 {
+        if !tessera.finish.apply(w,h,3,time,s.grading,mut r.image.pixels,mut r.scratch) { return false }
+        letterbox(mut r.image.pixels,s.size,r.width,r.height)
+    } else {
+        r.resolved.resize_u8(3*w.to_u64()*h.to_u64(),0)
+        if !tessera.raster.resolve(r.image,n,mut r.resolved) { return false }
+        if !tessera.finish.apply(w,h,3,time,s.grading,mut r.resolved,mut r.scratch) { return false }
+        letterbox(mut r.resolved,s.size,r.width,r.height)
+    }
+    true
+}
+
+priv fn draw_sample(mut r: Renderer, n: u32) -> bool {
+    if n == 0 { return false }
+    let a = r.slots[r.sampled[1].to_u64()]
+    let ta = r.sampled[2]
+    let weight = r.sampled[7].to_f32()
+    if n == 1 || weight == 0.0 { return draw_source(mut r,a,ta) }
+    let b = r.slots[r.sampled[4].to_u64()]
+    let tb = r.sampled[5]
+    if weight == 1.0 { return draw_source(mut r,b,tb) }
+    if !draw_source(mut r,a,ta) { return false }
+    if r.options.samples == 1 {
+        std.mem.swap(mut r.image.pixels,mut r.previous)
+    } else {
+        std.mem.swap(mut r.resolved,mut r.previous)
+    }
+    if !draw_source(mut r,b,tb) { return false }
+    let kind = r.sampled[6].to_u32()
+    if r.options.samples == 1 {
+        return tessera.edit.mix(kind,r.width,r.height,3,weight,r.previous,mut r.image.pixels,mut r.scratch)
+    }
+    tessera.edit.mix(kind,r.width,r.height,3,weight,r.previous,mut r.resolved,mut r.scratch)
+}
+
+/// Draw at an absolute time in [0, duration). Invalid times leave the last frame intact.
+pub fn draw(mut r: Renderer, time: f64) -> bool {
+    if r.schedule.frames == 0 { return draw_source(mut r,0,time) }
+    let n = tessera.edit.at(r.schedule,time,mut r.sampled)
+    draw_sample(mut r,n)
+}
+
+/// Draw a zero-based frame on the supplied 1..240 fps output grid. Use this
+/// when splitting a render into jobs. Each absolute address resolves exactly
+/// even if the timeline, source and export rates differ.
+pub fn draw_frame(mut r: Renderer, index: u64, rate: u32) -> bool {
+    if rate == 0 || rate > 240 { return false }
+    if r.schedule.frames == 0 { return draw_source(mut r,0,index.to_f64()/rate.to_f64()) }
+    let n = tessera.edit.frame(r.schedule,index,rate,mut r.sampled)
+    draw_sample(mut r,n)
+}
