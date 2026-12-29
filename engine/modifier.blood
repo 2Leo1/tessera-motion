@@ -1,0 +1,163 @@
+namespace tessera
+
+/// One local deformation, applied in list order after the layer's gesture.
+/// The center and reach use the same normalized units as the layer's layout.
+@derive(std.Json)
+pub struct Modifier {
+    pub kind: str = "flow"
+    pub amount: f32 = 1.0
+    pub rate: f32 = 1.0
+    pub phase: f32 = 0.0
+    pub spread: f32 = 0.0
+    pub turns: f32 = 3.0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub z: f32 = 0.0
+    pub reach: f32 = 1.0
+    pub source: str = ""
+    pub gain: f32 = 0.0
+    pub enabled: bool = true
+}
+
+/// Packet fields are id, amount, rate, phase, spread, turns, x, y, z, reach,
+/// absolute channel index (zero if unbound) and gain. Disabled rows are omitted.
+pub const MOD_STRIDE: u64 = 12
+
+pub fn modifiers_id(kind: str) -> i32 {
+    if kind == "flow" { return 0 }
+    if kind == "tornado" { return 1 }
+    if kind == "attract" { return 2 }
+    if kind == "repel" { return 3 }
+    if kind == "follow" { return 4 }
+    if kind == "bend" { return 5 }
+    if kind == "twistX" { return 6 }
+    if kind == "twistY" { return 7 }
+    if kind == "twistZ" { return 8 }
+    if kind == "zigzag" { return 9 }
+    if kind == "strobe" { return 10 }
+    if kind == "lens" { return 11 }
+    if kind == "accordion" { return 12 }
+    if kind == "shear" { return 13 }
+    if kind == "lattice" { return 14 }
+    if kind == "wake" { return 15 }
+    if kind == "kaleidoscope" { return 16 }
+    if kind == "peel" { return 17 }
+    -1
+}
+
+priv fn modifier_source(name: str) -> i32 {
+    if name == "" { return 0 }
+    if name == "cue" { return P_CUE.to_i32() }
+    let id = signals_id(name)
+    if id >= 0 && id < 8 { return P_BEAT.to_i32() + id }
+    -1
+}
+
+// Use the same ranges for project records and externally supplied WASM data.
+priv fn row_issue(id: i32, amount: f32, rate: f32, phase: f32, spread: f32,
+                  turns: f32, x: f32, y: f32, z: f32, reach: f32, source: i32, gain: f32) -> str {
+    if id < 0 || id >= 18 { return "kind" }
+    if !(amount >= -4.0 && amount <= 4.0) { return "amount" }
+    if !(rate >= -32.0 && rate <= 32.0) { return "rate" }
+    if !(phase >= -32.0 && phase <= 32.0) { return "phase" }
+    if !(spread >= -32.0 && spread <= 32.0) { return "spread" }
+    if !(turns >= 0.1 && turns <= 32.0) { return "turns" }
+    if !(x >= -8.0 && x <= 8.0) { return "x" }
+    if !(y >= -8.0 && y <= 8.0) { return "y" }
+    if !(z >= -8.0 && z <= 8.0) { return "z" }
+    if !(reach >= 0.01 && reach <= 8.0) { return "reach" }
+    if source != 0 && (source < P_BEAT.to_i32() || source > P_CUE.to_i32()) { return "source" }
+    if !(gain >= -4.0 && gain <= 4.0) { return "gain" }
+    ""
+}
+
+/// Project validation includes inactive rows, so re-enabling a row is safe.
+pub fn modifier_issue(m: Modifier) -> str {
+    row_issue(modifiers_id(m.kind), m.amount, m.rate, m.phase, m.spread,
+        m.turns, m.x, m.y, m.z, m.reach, modifier_source(m.source), m.gain)
+}
+
+/// Validate the entire packet once before traversing the layer's instances.
+pub fn valid_modifiers(mods: [f32]) -> bool {
+    if mods.len() > 16 * MOD_STRIDE || mods.len() % MOD_STRIDE != 0 { return false }
+    for i in 0..(mods.len() / MOD_STRIDE) {
+        let j = i * MOD_STRIDE
+        let id = mods[j].to_i32_sat()
+        let source = mods[j + 10].to_i32_sat()
+        if id.to_f32() != mods[j] || source.to_f32() != mods[j + 10] { return false }
+        if row_issue(id, mods[j+1], mods[j+2], mods[j+3], mods[j+4], mods[j+5],
+                     mods[j+6], mods[j+7], mods[j+8], mods[j+9], source, mods[j+11]) != "" {
+            return false
+        }
+    }
+    true
+}
+
+/// Compile on load or edit. The instance loop only handles numeric packets.
+pub fn compile_modifiers(stack: [Modifier]) -> Vec<f32> {
+    let n = std.num.min(stack.len(), 16)
+    let out = Vec.with_capacity<f32>(n * MOD_STRIDE)
+    for i in 0..n {
+        let m = stack[i]
+        if !m.enabled || modifier_issue(m) != "" { continue }
+        out.push(modifiers_id(m.kind).to_f32())
+        out.push(m.amount)
+        out.push(m.rate)
+        out.push(m.phase)
+        out.push(m.spread)
+        out.push(m.turns)
+        out.push(m.x)
+        out.push(m.y)
+        out.push(m.z)
+        out.push(m.reach)
+        out.push(modifier_source(m.source).to_f32())
+        out.push(m.gain)
+    }
+    out
+}
+
+/// Apply active rows directly to one pose. A row reads the preceding pose.
+/// Source indices refer to the current layer packet. Time is never accumulated.
+pub fn modify(mut a: Pose, k: Index, p: [f32], mods: [f32]) {
+    let n = std.num.min(mods.len() / MOD_STRIDE, 16)
+    for i in 0..n {
+        let j = i * MOD_STRIDE
+        let amount = mods[j + 1]
+        if mods[j + 10] != 0.0 {
+            let channel = mods[j + 10].to_u32_sat().to_u64()
+            if channel >= P_BEAT && channel <= P_CUE && channel < p.len() {
+                amount += mods[j + 11] * p[channel]
+            }
+        }
+        if amount == 0.0 || !amount.is_finite() { continue }
+        let id = mods[j].to_u32_sat()
+        let rate = mods[j + 2]
+        let phase = k.cycle * rate + mods[j + 3] - k.u * mods[j + 4]
+        let f = LocalField {
+            x: a.x - mods[j + 6], y: a.y - mods[j + 7], z: a.z - mods[j + 8],
+            reach: mods[j + 9].max(0.01), turns: mods[j + 5].max(0.1),
+            amount, phase: wrap_unit(phase)
+        }
+        match id {
+            0 => flow_field(mut a, f),
+            1 => tornado_field(mut a, f),
+            2 | 3 => gravity_field(mut a, f, id == 3),
+            4 => {
+                let speed = if P_SPEED < p.len() { p[P_SPEED] } else { 1.0 }
+                follow_field(mut a, f, k.u, speed * rate)
+            },
+            5 => bend_field(mut a, f),
+            6 | 7 | 8 => twist_field(mut a, f, id),
+            9 => zigzag_field(mut a, f),
+            10 => strobe_field(mut a, f),
+            11 => lens_field(mut a, f),
+            12 => accordion_field(mut a, f),
+            13 => shear_field(mut a, f),
+            14 => lattice_field(mut a, f),
+            15 => wake_field(mut a, f),
+            16 => kaleidoscope_field(mut a, f),
+            17 => peel_field(mut a, f),
+            _ => (),
+        }
+    }
+}

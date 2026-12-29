@@ -64,6 +64,7 @@ async function action(key,target) {
     case 'stampImage':return chooseFile('stamp');
     case 'editShader':return shaderEditor();
     case 'bind':return bindSignal();
+    case 'addMod':return chooseModifier(target);
     case 'clearPath':
       if(l&&!l.locked)edit(()=>{l.path=[];l.track=false;});
       return;
@@ -82,6 +83,7 @@ async function action(key,target) {
       });
       return;
     default:
+      if(key.startsWith('mod-'))return insertModifier(key.slice(4));
       if(key.startsWith('preview-')) {
         preview=key.slice(8);pref('preview',preview);qualityScale=1;workload=[];
         topState();place();

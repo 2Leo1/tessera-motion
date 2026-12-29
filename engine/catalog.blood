@@ -35,6 +35,7 @@ pub struct Layer {
     pub path2: Vec<f32> = []
     pub keys: Vec<Key> = []
     pub bindings: Vec<Binding> = []
+    pub mods: Vec<Modifier> = []
     pub x: f32 = 0.0
     pub y: f32 = 0.0
     pub z: f32 = 0.0

@@ -1,5 +1,6 @@
 // Parameter ranges shown by the slider cover the useful part of each domain.
 // The adjacent input supports the whole range, including negative time rates.
+const manualMorph=new Set();
 const ranges={x:[-960,960],y:[-540,540],z:[-1200,1200],size:[0,520],scale:[0,3],sx:[.01,5],sy:[.01,5],sz:[.01,5],
   radius:[0,960],count:[1,480],turns:[.1,12],speed:[-4,4],amount:[-2,2],spin:[-4,4],twist:[-8,8],
   phase:[0,1],shift:[-3,3],hue:[-180,180],stroke:[0,18],echoes:[0,12],shutter:[0,1.5],skip:[1,48],
@@ -25,7 +26,7 @@ function field(name,title=name,glyph='') {
   const l=selected(),g=C.selectors[name];
   let values=C[g];
   if (name==='shape') values=values.filter(v=>!['image','mesh'].includes(v)||v===l.shape);
-  const none=name==='target' && l.morph==='manual' && !l.mix && !l.keys.some(k=>k.field==='mix');
+  const none=name==='target' && l.morph==='manual' && !l.mix && (l.target===l.layout || !manualMorph.has(l.id)) && !l.keys.some(k=>k.field==='mix');
   const ops=(name==='target'?option('',tr('none'),none):'')+choices(g,none?'':l[name],values);
   return row(title,dropdown('data-pick="'+name+'"',ops,tr(title),glyph),'',name);
 }
@@ -114,12 +115,12 @@ function inspect() {
   if (shader) expanded.add('shader');
   const geometry=field('shape','shape',glyph(l))+slider('size')+slider('count')+colorRow('color');
   const matrix=field('layout','arrange','grid')+slider('radius')+field('target')+
-    ((l.morph!=='manual'||l.mix||l.keys.some(k=>k.field==='mix')) ? field('morph')+ (l.morph==='manual'?slider('mix'):'') : '')+
+    ((l.morph!=='manual'||l.mix||manualMorph.has(l.id)||l.keys.some(k=>k.field==='mix')) ? field('morph')+ (l.morph==='manual'?slider('mix'):'') : '')+
     (l.layout==='path'||l.target==='path'?command('sculpt','path'):'');
   const moving=field('motion','motionName','wave')+sliders('speed','amount','echoes');
   const common=[
     group('geometry',geometry), type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
-    group('layout',matrix),group('motion',moving),
+    group('layout',matrix),group('motion',moving),group('stack',stackList(l)),
     group('transform',sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)),
     group('colorTitle',colorRow('end_color')+field('palette')+field('material')+field('blend')+
       sliders('hue','shift','shine','glow')+command('accent','palette')),
@@ -130,7 +131,7 @@ function inspect() {
     group('trailTitle',sliders('shutter','falloff','magnet','reach','focus_x','focus_y')),
     group('path',command('pen','pen',tr('draw'))+command('sculpt','spark')+
       (l.path.length?row('track','<input type="checkbox" aria-label="'+tr('track')+'" data-meta="track" '+(l.track?'checked':'')+'>')+
-        slider('path_t')+command('clearPath','trash','', 'soft destructive'):'')+slider('reveal')),
+        slider('path_t')+command('clearPath','trash',tr('clearPath'), 'soft destructive'):'')+slider('reveal')),
     group('bindingTitle',bindingList(l)),
     group('timing',timingRows(l)),group('fx',fxControls(),true)
   ];
@@ -220,13 +221,14 @@ function applyChoice(k,value) {
   edit(()=>{
     if (k==='target') {
       if (!value) {
-        l.target=l.layout;l.morph='manual';l.mix=0;
+        l.target=l.layout;l.morph='manual';l.mix=0;manualMorph.delete(l.id);
       } else {
-        l.target=value;
+        l.target=value;manualMorph.add(l.id);
         if(l.morph==='manual' && !l.mix && !l.keys.some(q=>q.field==='mix')) l.morph='cycle';
       }
       return;
     }
+    if (k==='morph'&&value==='manual')manualMorph.add(l.id);
     if (k==='shape') {
       if (value==='shader' && l.shape!=='shader') {l.size=scene.height;l.sx=scene.width/scene.height;l.sy=1;l.count=1;}
       if (C.shapes.indexOf(value)>=8 && C.shapes.indexOf(value)<=17 && l.material==='flat') {

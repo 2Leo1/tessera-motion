@@ -28,6 +28,7 @@ priv struct Plan {
     tracks: Vec<f64>
     path: Vec<f32>
     path2: Vec<f32>
+    mods: Vec<f32>
 }
 
 priv struct Scene {
@@ -228,7 +229,7 @@ pub fn init(move project: tessera.Project, options: Options) -> Renderer fails {
             model,
             enabled: layer.enabled, start: layer.start, end,
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
-            base: tessera.initial(layer), tracks: compile_tracks(layer),
+            base: tessera.initial(layer), tracks: compile_tracks(layer), mods: tessera.compile_modifiers(layer.mods),
             path: move layer.path, path2: move layer.path2,
         })
         i += 1
@@ -276,10 +277,10 @@ priv fn inherit(scene: Scene, plan: Plan, time: f64, mut b: Batch, used: u64) ->
         if tessera.animate(time, parent.start, parent.end, scene.bpm, parent.base,
                            parent.tracks, b.signals, mut b.inherited) == 0 { return false }
         if first {
-            if tessera.carrier_paths(b.inherited, parent.path, parent.path2, pin, mut b.carrier) == 0 { return false }
+            if tessera.pin_at(b.inherited, parent.path, parent.path2, parent.mods, pin, mut b.carrier) == 0 { return false }
             first = false
         } else {
-            if tessera.carrier_paths(b.inherited, parent.path, parent.path2, pin, mut b.ancestor) == 0 { return false }
+            if tessera.pin_at(b.inherited, parent.path, parent.path2, parent.mods, pin, mut b.ancestor) == 0 { return false }
             if tessera.attach(b.ancestor, mut b.carrier) == 0 { return false }
         }
         pin = parent.pin
@@ -297,7 +298,7 @@ priv fn evaluate(scene: Scene, plan: Plan, time: f64, mut b: Batch) -> bool {
 priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u32,
                     mut b: Batch, mut image: tessera.raster.Image) -> bool {
     if b.values[tessera.P_OPACITY] <= 0.0 || b.values[tessera.P_REVEAL] <= 0.0 { return true }
-    let used = 16 * tessera.sample_paths(b.values, plan.path, plan.path2, mut b.instances).to_u64()
+    let used = 16 * tessera.instances(b.values, plan.path, plan.path2, plan.mods, mut b.instances).to_u64()
     if used == 0 { return false }
     if plan.parent < scene.plans.len() && !inherit(scene, plan, time, mut b, used) { return false }
     let instances = b.instances.view_of()[0..used]

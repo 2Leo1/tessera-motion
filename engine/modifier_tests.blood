@@ -1,0 +1,206 @@
+namespace tessera
+
+priv fn modifier_point() -> Pose {
+    Pose { x: 0.41, y: -0.37, z: 0.26, ax: 0.1, ay: 0.2, az: 0.3, alpha: 0.8 }
+}
+
+priv fn modifier_key(cycle: f32) -> Index {
+    Index { i: 3, count: 9, seed: 351, u: 0.375, cycle, dice: 0.25 }
+}
+
+// The budget applies to the actual deformation path, including packet validation.
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn modifier_result(point: Pose, cycle: f32, values: [f32], mods: [f32]) -> Pose {
+    let a = point
+    if valid_modifiers(mods) { modify(mut a, modifier_key(cycle), values, mods) }
+    a
+}
+
+priv fn pose_near(a: Pose, b: Pose, epsilon: f32) -> bool {
+    (a.x-b.x).abs() <= epsilon && (a.y-b.y).abs() <= epsilon && (a.z-b.z).abs() <= epsilon &&
+    (a.ax-b.ax).abs() <= epsilon && (a.ay-b.ay).abs() <= epsilon && (a.az-b.az).abs() <= epsilon &&
+    (a.width-b.width).abs() <= epsilon && (a.height-b.height).abs() <= epsilon &&
+    (a.alpha-b.alpha).abs() <= epsilon && (a.size-b.size).abs() <= epsilon
+}
+
+priv fn pose_distance2(a: Pose, b: Pose) -> f32 {
+    let x = a.x - b.x
+    let y = a.y - b.y
+    let z = a.z - b.z
+    x*x + y*y + z*z
+}
+
+test "modifier JSON defaults, packet order and disabled rows" {
+    let m = std.json.decode<Modifier>("{\"kind\":\"bend\",\"source\":\"cue\",\"gain\":0.5}")?
+    assert m.enabled && m.amount == 1.0 && m.rate == 1.0 && m.reach == 1.0
+    assert m.turns == 3.0 && m.phase == 0.0 && m.spread == 0.0
+    let mods = compile_modifiers([
+        Modifier { enabled: false }, Modifier { kind: "bad" }, m,
+        Modifier { kind: "lens", amount: 0.7, rate: -3.0, phase: 0.25, spread: 0.5, turns: 2.0,
+            x: 0.1, y: -0.2, z: 0.8, reach: 1.5, source: "pointerY", gain: -0.25 }
+    ])
+    assert MOD_STRIDE == 12 && mods.len() == 24 && valid_modifiers(mods)
+    assert mods[0] == 5.0 && mods[10] == P_CUE.to_f32() && mods[11] == 0.5
+    let expected: Vec<f32> = [11.0,0.7,-3.0,0.25,0.5,2.0,0.1,-0.2,0.8,1.5,P_POINTER_Y.to_f32(),-0.25]
+    for i in 0..MOD_STRIDE { assert mods[i+MOD_STRIDE] == expected[i] }
+    assert compile_modifiers([]).len() == 0
+}
+
+test "modifier validation rejects bad channels, ranges and malformed packets" {
+    assert modifier_issue(Modifier {}) == ""
+    assert modifier_issue(Modifier { kind: "Flow", amount: 88.0 }) == "kind"
+    assert modifier_issue(Modifier { amount: std.f32.NAN }) == "amount"
+    assert modifier_issue(Modifier { rate: std.f32.INFINITY }) == "rate"
+    assert modifier_issue(Modifier { phase: -32.1 }) == "phase"
+    assert modifier_issue(Modifier { spread: 32.1 }) == "spread"
+    assert modifier_issue(Modifier { turns: 0.0 }) == "turns"
+    assert modifier_issue(Modifier { x: -9.0 }) == "x"
+    assert modifier_issue(Modifier { y: 9.0 }) == "y"
+    assert modifier_issue(Modifier { z: std.f32.NAN }) == "z"
+    assert modifier_issue(Modifier { reach: 0.0 }) == "reach"
+    assert modifier_issue(Modifier { source: "triangle", enabled: false }) == "source"
+    assert modifier_issue(Modifier { gain: -4.01 }) == "gain"
+    assert valid_modifiers([]) && !valid_modifiers([0.0])
+    let row = compile_modifiers([Modifier {}])
+    for j in 0..MOD_STRIDE {
+        let v = row[j]
+        row[j] = std.f32.NAN
+        assert !valid_modifiers(row)
+        row[j] = v
+    }
+    row[0] = 4.5
+    assert !valid_modifiers(row)
+    row[0] = 18.0
+    assert !valid_modifiers(row)
+    row[0] = 0.0
+    row[10] = P_PHASE.to_f32()
+    assert !valid_modifiers(row)
+    row[10] = P_BEAT.to_f32() + 0.5
+    assert !valid_modifiers(row)
+}
+
+test "all modifier names are distinct and each changes a pose without crossing a loop seam" {
+    let names: Vec<str> = ["flow","tornado","attract","repel","follow","bend","twistX",
+        "twistY","twistZ","zigzag","strobe","lens","accordion","shear","lattice","wake",
+        "kaleidoscope","peel"]
+    let p = modifier_point()
+    for i in 0..names.len() {
+        assert modifiers_id(names[i]) == i.to_i32()
+        let row = compile_modifiers([Modifier { kind: names[i].clone(), rate: -2.0, phase: 0.125, spread: 0.5 }])
+        let first = modifier_result(p, 0.0, [], row)
+        let other = modifier_result(p, 0.125, [], row)
+        assert !pose_near(p, first, 0.00001) || !pose_near(p, other, 0.00001)
+        assert pose_near(first, modifier_result(p, 1.0, [], row), 0.00001)
+        assert pose_near(first, modifier_result(p, -1.0, [], row), 0.00001)
+        assert pose_near(first, modifier_result(p, 0.0, [], row), 0.0)
+        row[1] = 0.0
+        assert pose_near(p, modifier_result(p, 0.0, [], row), 0.0)
+    }
+}
+
+test "source modulation adds amount before the deformation and preserves signal sign" {
+    let names: Vec<str> = ["beat","low","mid","high","level","pointerX","pointerY","press","cue"]
+    let p = modifier_point()
+    let signals = Vec.filled<f32>(WIDTH, 0.0)
+    let target = compile_modifiers([Modifier { amount: -0.5 }])
+    for i in 0..names.len() {
+        let row = compile_modifiers([Modifier { amount: 0.0, source: names[i].clone(), gain: -1.0 }])
+        assert row[10] == (P_BEAT + i).to_f32()
+        assert pose_near(p, modifier_result(p, 0.7, [], row), 0.0)
+        signals[P_BEAT + i] = 0.5
+        assert pose_near(modifier_result(p, 0.7, signals, row), modifier_result(p, 0.7, [], target), 0.0)
+        signals[P_BEAT + i] = 0.0
+    }
+    signals[P_POINTER_X] = -0.5
+    let negative = compile_modifiers([Modifier { amount: 0.0, source: "pointerX", gain: 1.0 }])
+    assert pose_near(modifier_result(p, 0.7, signals, negative), modifier_result(p, 0.7, [], target), 0.0)
+}
+
+test "modifier composition uses the incoming pose in exact authored order" {
+    let p = modifier_point()
+    let left = Modifier { kind: "bend" }
+    let right = Modifier { kind: "attract", x: 0.3 }
+    let a = modifier_result(p, 0.0, [], compile_modifiers([left.clone()]))
+    let b = modifier_result(a, 0.0, [], compile_modifiers([right.clone()]))
+    let ab = modifier_result(p, 0.0, [], compile_modifiers([left.clone(), right.clone()]))
+    let ba = modifier_result(p, 0.0, [], compile_modifiers([right, left]))
+    assert pose_near(ab, b, 0.0)
+    assert !pose_near(ab, ba, 0.001)
+}
+
+test "attract and repel have equal opposite forces and stop at the edge" {
+    let a = compile_modifiers([Modifier { kind: "attract" }])
+    let b = compile_modifiers([Modifier { kind: "repel" }])
+    let p = Pose { x: 0.5 }
+    let left = modifier_result(p, 0.0, [], a)
+    let right = modifier_result(p, 0.0, [], b)
+    assert left.x < p.x && right.x > p.x && left.x + right.x == 1.0
+    let edge = Pose { z: 1.0 }
+    assert pose_near(edge, modifier_result(edge, 0.0, [], a), 0.0)
+    assert pose_near(Pose {}, modifier_result(Pose {}, 0.0, [], b), 0.0)
+}
+
+test "axis twists preserve the anchor axis and the radius to a translated center" {
+    let p = modifier_point()
+    let c = Pose { x: -0.2, y: 0.6, z: 0.15 }
+    let mods = compile_modifiers([Modifier { x: c.x, y: c.y, z: c.z }])
+    for i in 6..9u32 {
+        mods[0] = i.to_f32()
+        let a = modifier_result(p, 0.2, [], mods)
+        assert (pose_distance2(p, c) - pose_distance2(a, c)).abs() < 0.000001
+        if i == 6 { assert a.x == p.x }
+        if i == 7 { assert a.y == p.y }
+        if i == 8 { assert a.z == p.z }
+    }
+}
+
+test "crease length, small angle bend and peel contact line stay stable" {
+    let folds = compile_modifiers([Modifier { kind: "accordion" }])
+    let a = modifier_result(Pose { x: 0.11 }, 0.05, [], folds)
+    let b = modifier_result(Pose { x: 0.23 }, 0.05, [], folds)
+    assert (pose_distance2(a, b) - 0.12*0.12).abs() < 0.000001
+    let flat = compile_modifiers([Modifier { kind: "bend", amount: 0.0000001 }])
+    let p = modifier_point()
+    assert pose_near(p, modifier_result(p, 0.0, [], flat), 0.000001)
+    let page = compile_modifiers([Modifier { kind: "peel" }])
+    assert pose_near(p, modifier_result(p, 0.5, [], page), 0.0)
+    assert !pose_near(p, modifier_result(p, 0.0, [], page), 0.01)
+}
+
+test "strobe never raises opacity and soft lattice has no cell boundary jump" {
+    let mask = compile_modifiers([Modifier { kind: "strobe", amount: -4.0 }])
+    let p = modifier_point()
+    for i in 0..64u32 {
+        let a = modifier_result(p, i.to_f32() / 64.0, [], mask)
+        assert a.alpha >= 0.0 && a.alpha <= p.alpha
+        assert a.x == p.x && a.y == p.y && a.z == p.z
+    }
+    let snap = compile_modifiers([Modifier { kind: "lattice", turns: 1.0 }])
+    let a = modifier_result(Pose { x: 0.499999 }, 0.0, [], snap)
+    let b = modifier_result(Pose { x: 0.500001 }, 0.0, [], snap)
+    assert (a.x - b.x).abs() < 0.00002
+    assert modifier_result(Pose { x: 0.25 }, 0.0, [], snap).x == 0.0
+}
+
+test "the maximum stack length keeps pursuit bounded under a signed input" {
+    let rows = Vec.with_capacity<Modifier>(17)
+    for i in 0..17u32 {
+        rows.push(Modifier { kind: "follow", rate: 0.0, amount: -4.0, source: "pointerX", gain: 4.0 })
+    }
+    let mods = compile_modifiers(rows)
+    assert mods.len() == 16 * MOD_STRIDE && valid_modifiers(mods)
+    let values = Vec.filled<f32>(WIDTH, 0.0)
+    values[P_POINTER_X] = -1.0
+    let p = modifier_result(Pose {}, 0.0, values, mods)
+    assert p.x >= -8.0 && p.x < -7.9 && p.y == 0.0 && p.z == 0.0
+    for i in 0..MOD_STRIDE { mods.push(0.0) }
+    assert !valid_modifiers(mods)
+}
+
+test "negative speeds mirror the steady spring lag at the same clock phase" {
+    let left = compile_modifiers([Modifier { kind: "follow", rate: 1.0 }])
+    let right = compile_modifiers([Modifier { kind: "follow", rate: -1.0 }])
+    let a = modifier_result(Pose {}, 0.0, [], left)
+    let b = modifier_result(Pose {}, 0.0, [], right)
+    assert a.x == b.x && a.y < 0.0 && a.y == -b.y && a.z == -b.z
+}

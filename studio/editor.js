@@ -219,7 +219,7 @@ function addLayer(config) {
   return layer;
 }
 function refresh() {
-  interactive=scene.layers.some(l=>l.enabled&&(l.source||l.bindings.some(b=>['pointerX','pointerY','press'].includes(b.source))));
+  interactive=scene.layers.some(l=>l.enabled&&(l.source||l.mods.some(m=>['pointerX','pointerY','press'].includes(m.source))||l.bindings.some(b=>['pointerX','pointerY','press'].includes(b.source))));
   if (!selected()) sel=last(scene.layers)?.id || '';
   frame=clamp(frame,0,frames()-1);
   topState();

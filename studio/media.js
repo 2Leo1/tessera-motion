@@ -122,7 +122,8 @@ async function importFile(file,type) {
     const data=mesh?await file.text():await rawFile(file);
     let shape;
     if(mesh) {
-      T.decodeObj(data,engine.motion);
+      const vertices=T.decodeObj(data,engine.motion);
+      engine.assets.files.set(id,{kind:'obj',data,mesh:vertices});
       shape={shape:'mesh',size:scene.height*.56,material:'satin',tilt:-12,turn:-24,spin:0,
         keys:[{field:'ry',time:0,value:0,ease:'linear'},{field:'ry',time:scene.duration,value:360,ease:'linear'}]};
     } else {

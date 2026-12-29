@@ -44,12 +44,12 @@
       let capacity = 1, needLinks = false;
       const records = [];
       for (const layer of scene.layers) {
-        const tracks = T.tracks(layer);
+        const tracks = T.tracks(layer), mods = T.stack(layer.mods);
         const row = {layer, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
           path:chunk(4*layer.path.length), points:layer.path.length,
-          path2:chunk(4*layer.path2.length), points2:layer.path2.length, parent:null};
+          path2:chunk(4*layer.path2.length), points2:layer.path2.length, mods:chunk(16*12*4), modLen:mods.length, parent:null};
         this.byId.set(layer.id,row);
-        records.push({row, tracks});
+        records.push({row,tracks,mods});
         if (layer.links !== 'none') needLinks = true;
         capacity = Math.max(capacity, layer.count);
         for (const k of layer.keys) if (k.field === 'count') capacity = Math.max(capacity,k.value);
@@ -73,12 +73,13 @@
       this.signals.fill(0);
       this.f32.set(scene.analyzer,this.audioAt/4);
       this.f64.set(scene.cues,this.cuesAt/8);
-      for (const {row,tracks} of records) {
+      for (const {row,tracks,mods} of records) {
         const {layer} = row;
         row.parent = this.byId.get(layer.parent);
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
         this.f64.set(tracks,row.tracks/8);
         this.f32.set(layer.path,row.path/4);
+        this.f32.set(mods,row.mods/4);
         this.f32.set(layer.path2,row.path2/4);
       }
       return this;
@@ -112,6 +113,13 @@
       } else {
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
       }
+    }
+    patchModifiers(layer) {
+      const row=this.byId.get(layer.id);
+      if(!row || layer.mods.length>16)throw new RangeError('Modifier stack');
+      const mods=T.stack(layer.mods);
+      row.modLen=mods.length;
+      this.f32.set(mods,row.mods/4);
     }
     mesh(shape, detail = 1) {
       const id = typeof shape === 'string' ? T.catalog.shapes.indexOf(shape) : shape;
@@ -149,7 +157,7 @@
     emit(row,time,withLinks) {
       const e = this.e, b = this.ptr, v = b+this.valuesAt, dst = b+this.dstAt;
       if (this.values[P.count] > this.capacity) throw new RangeError('Recompile after changing count');
-      const count = e.tm_fields(v,WIDTH,b+row.path,row.points,b+row.path2,row.points2,dst,this.capacity*inst);
+      const count = e.tm_instances(v,WIDTH,b+row.path,row.points,b+row.path2,row.points2,b+row.mods,row.modLen,dst,this.capacity*inst);
       if (!count) return null;
       if (row.parent) {
         const a = b+this.carrierAt, alt = a+inst*4;
@@ -158,7 +166,7 @@
           const parent = child.parent;
           if (!this.channels(parent,time,this.parentAt)) return null;
           const out = child === row ? a : alt;
-          if (!e.tm_anchor(b+this.parentAt,WIDTH,b+parent.path,parent.points,b+parent.path2,parent.points2,child.layer.pin,out,inst)) return null;
+          if (!e.tm_pin_at(b+this.parentAt,WIDTH,b+parent.path,parent.points,b+parent.path2,parent.points2,b+parent.mods,parent.modLen,child.layer.pin,out,inst)) return null;
           if (out === alt) e.tm_attach(alt,inst,a,inst);
           child = parent;
         }

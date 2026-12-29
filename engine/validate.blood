@@ -122,6 +122,11 @@ priv fn layer_issue(layer: Layer) -> str {
     for value in layer.path2 {
         if !value.is_finite() || value.abs() > 1000000.0 { return "path2 coordinate out of range" }
     }
+    if layer.mods.len() > 16 { return "mods exceeds 16 entries" }
+    for i in 0..layer.mods.len() {
+        let issue = modifier_issue(layer.mods[i])
+        if issue != "" { return "mods[$i].$issue" }
+    }
     if layer.keys.len() > 262144 { return "keys exceeds 262,144 entries" }
     if layer.bindings.len() > 1024 { return "bindings exceeds 1024 entries" }
     for i in 0..layer.keys.len() {

@@ -316,3 +316,15 @@ kbd{font:12px var(--mono);border-radius:4px;background:var(--field);border:1px s
 #key-plot.draggable{cursor:crosshair;touch-action:none}
 .points{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;color:var(--dim);font-size:11px}
 .points input{margin-top:3px;font:12px var(--mono);padding-left:6px;padding-right:4px}
+.modCard{margin:4px 0 7px;background:#15161a;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.modTop,.modName{display:flex;align-items:center;gap:2px}
+.modTop{padding:3px 4px;background:#242529}
+.modTop>button{padding:0 3px;min-width:21px;min-height:25px;font-size:12px}
+.modTop .modName{flex:1;justify-content:start;color:var(--text);font-weight:550;min-width:0}
+.modName span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.modName svg,.modTop .modAction{color:var(--dim)}
+.modContent{padding:9px}
+.modRow{display:grid;grid-template-columns:58px minmax(0,1fr) 52px;align-items:center;min-height:34px;gap:7px;line-height:1.1;font-size:12px;color:var(--soft)}
+.modRow>input{width:100%;min-width:0}
+.modRow .select{grid-column:span 2}
+.modContent>.select{margin-bottom:6px}

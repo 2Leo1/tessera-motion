@@ -1,0 +1,226 @@
+namespace tessera
+
+/// x,y,z are the incoming coordinates relative to the modifier's center.
+/// Phase is in turns, including timing inherited from the layer and copy.
+@derive(Copy)
+priv struct LocalField {
+    x: f32
+    y: f32
+    z: f32
+    reach: f32
+    turns: f32
+    amount: f32
+    phase: f32
+}
+
+// Each velocity component depends only on the two transverse coordinates.
+// The resulting ABC field has zero divergence for any phase and frequency.
+priv fn flow_field(mut a: Pose, f: LocalField) {
+    let t = std.f32.TAU * f.phase
+    let q = 1.5 * f.turns / f.reach
+    let (sx, cx) = (f.x * q + t).sin_cos()
+    let (sy, cy) = (f.y * q - t).sin_cos()
+    let (sz, cz) = (f.z * q + t).sin_cos()
+    let strength = f.amount * 0.18 * f.reach
+    a.x += strength * (sz + cy)
+    a.y += strength * (sx + cz)
+    a.z += strength * (sy + cx)
+}
+
+// A funnel around Y. The core changes its spin and cross section with height.
+priv fn tornado_field(mut a: Pose, f: LocalField) {
+    let h = f.y / f.reach
+    let y = h.clamp(-1.0, 1.0)
+    let w = f.amount / (1.0 + 0.25 * (f.x*f.x + f.z*f.z) / (f.reach*f.reach))
+    let (wave, lift) = (std.f32.TAU * (f.phase + 0.5 * f.turns * h)).sin_cos()
+    let angle = w * (1.2 * wave + y * (0.75 + 0.3 * lift))
+    let radius = (1.0 - w * 0.52 * y * (0.8 + 0.2 * lift)).clamp(0.05, 2.4)
+    let (s, c) = angle.sin_cos()
+    a.x += (radius*c - 1.0) * f.x + radius*s * f.z
+    a.z += (radius*c - 1.0) * f.z - radius*s * f.x
+    a.y -= w * f.reach * 0.17 * lift
+    a.ay += angle
+}
+
+// Compact support with zero slope at the edge. The center is a fixed point.
+priv fn gravity_field(mut a: Pose, f: LocalField, outward: bool) {
+    let w = 1.0 - (f.x*f.x + f.y*f.y + f.z*f.z) / (f.reach*f.reach)
+    if w <= 0.0 { return }
+    let sign: f32 = if outward { 1.0 } else { -1.0 }
+    let u = (0.7 + 0.3 * (std.f32.TAU * f.phase).cos()) * w * w * sign * f.amount
+    a.x += u * f.x
+    a.y += u * f.y
+    a.z += u * f.z
+}
+
+// Steady-state response to a circular driving force. The spring's natural
+// period grows along the copy order. Reversing time reverses the phase lag.
+// H(r) = 1 / (1 - r² + 2iζr), damping ratio ζ = 0.55.
+priv fn follow_field(mut a: Pose, f: LocalField, u: f32, rate: f32) {
+    let r = rate * (0.12 + 0.24 * f.turns * u)
+    let real = 1.0 - r*r
+    let drag = 1.1 * r
+    let length = f.reach / (real*real + drag*drag)
+    let (s, c) = (std.f32.TAU * f.phase).sin_cos()
+    let x = length * (real*c + drag*s)
+    let y = length * (real*s - drag*c)
+    // Cap the weight on the incoming pose. A negative response flips the
+    // target orbit, and values above one extend the orbit without runaway
+    // expansion in a long chain of followers.
+    let mix = f.amount.abs().min(1.0) * 0.52
+    let orbit = if f.amount < 0.0 { f.amount.min(-1.0) } else { f.amount.max(1.0) }
+    a.x += mix * (orbit * x - f.x)
+    a.y += mix * (orbit * 0.8 * y - f.y)
+    a.z += mix * (orbit * 0.6 * y - f.z)
+}
+
+// Bend a centerline of signed arc length d and carry each normal offset with
+// it. Computing 1 - cos(angle) as 2 sin²(angle/2) is stable near zero bend.
+priv fn arc_delta(d: f32, offset: f32, angle: f32) -> (f32, f32) {
+    if angle == 0.0 { return (0.0, 0.0) }
+    let (half, other) = (angle * 0.5).sin_cos()
+    let s = 2.0 * half * other
+    let drop = 2.0 * half * half
+    (d * (s / angle - 1.0) - offset * s, d * (drop / angle) - offset * drop)
+}
+
+priv fn bend_field(mut a: Pose, f: LocalField) {
+    let angle = 0.52 * f.amount * f.turns * (std.f32.TAU*f.phase).cos() * f.x / f.reach
+    let (x, y) = arc_delta(f.x, f.y, angle)
+    a.x += x
+    a.y += y
+    a.az += angle
+}
+
+// In each slice, rotation preserves distance to its own axis. The twist
+// follows the pose's spatial coordinates even if copies are shuffled.
+priv fn twist_field(mut a: Pose, f: LocalField, id: u32) {
+    let d = if id == 6 { f.x } else if id == 7 { f.y } else { f.z }
+    let angle = 1.35 * f.amount * (std.f32.TAU * (f.phase + 0.5*f.turns*d/f.reach)).sin()
+    let (s, c) = angle.sin_cos()
+    if id == 6 {
+        a.y += (c - 1.0)*f.y - s*f.z
+        a.z += (c - 1.0)*f.z + s*f.y
+        a.ax += angle
+    } else if id == 7 {
+        a.x += (c - 1.0)*f.x + s*f.z
+        a.z += (c - 1.0)*f.z - s*f.x
+        a.ay += angle
+    } else {
+        a.x += (c - 1.0)*f.x - s*f.y
+        a.y += (c - 1.0)*f.y + s*f.x
+        a.az += angle
+    }
+}
+
+// The diagonal stays fixed while neighboring strips travel opposite ways.
+priv fn zigzag_field(mut a: Pose, f: LocalField) {
+    let phase = f.phase - 0.35355339 * (f.x + f.y) * f.turns / f.reach
+    let tooth = 1.0 - 4.0 * (wrap_unit(phase) - 0.5).abs()
+    let shift = 0.23 * f.amount * f.reach * tooth
+    a.x += shift
+    a.y -= shift
+}
+
+// A moving exposure mask with soft edges and a floor. A negative amount
+// reverses the bands. Stacking masks can only reduce the incoming opacity.
+priv fn strobe_field(mut a: Pose, f: LocalField) {
+    let dir: f32 = if f.amount < 0.0 { -1.0 } else { 1.0 }
+    let band = (f.x - 0.43*f.y + 0.26*f.z) * f.turns / (2.0 * f.reach)
+    let wave = 0.5 + 0.5 * dir * (std.f32.TAU * (f.phase - band)).cos()
+    let light = wave * wave * (3.0 - 2.0 * wave)
+    a.alpha *= 1.0 - 0.89 * f.amount.abs().min(1.0) * (1.0 - light)
+}
+
+// A circular magnifier in the layer plane. The rim has a continuous tangent.
+priv fn lens_field(mut a: Pose, f: LocalField) {
+    let u = 1.0 - (f.x*f.x + f.y*f.y) / (f.reach*f.reach)
+    if u <= 0.0 { return }
+    let lens = f.amount * u * u * (0.68 + 0.32 * (std.f32.TAU*f.phase).cos())
+    a.x += lens * f.x
+    a.y += lens * f.y
+    a.z += lens * f.reach * 0.22
+    a.size *= (1.0 + 0.8 * lens).clamp(0.05, 4.0)
+}
+
+// Adjacent panels carry opposite normals. Each panel keeps its arc length.
+priv fn accordion_field(mut a: Pose, f: LocalField) {
+    let v = f.x * f.turns / (2.0 * f.reach)
+    let tooth = wrap_unit(v) - 0.5
+    let slope: f32 = if tooth < 0.0 { -1.0 } else { 1.0 }
+    let h = (tooth.abs() - 0.25) * 2.0 * f.reach / f.turns
+    let angle = 1.12 * f.amount * (std.f32.TAU*f.phase).cos()
+    let (s, c) = angle.sin_cos()
+    a.x += (c - 1.0) * f.x - slope * s * f.z
+    a.z += (c - 1.0) * f.z + s * h
+    a.ay -= slope * angle
+}
+
+// Unit-determinant shears in sequence. Keeping the strain bounded prevents
+// growth from becoming unmanageable when many copies of this row are stacked.
+priv fn shear_field(mut a: Pose, f: LocalField) {
+    let (s, c) = (std.f32.TAU * f.phase).sin_cos()
+    let strength = f.amount / (1.0 + 0.55*f.amount*f.amount).sqrt()
+    let dx = 0.86 * strength * c * f.y
+    let dz = 0.76 * strength * s * (f.x + dx)
+    let dy = 0.5 * strength * (0.5*s + 0.8660254*c) * (f.z + dz)
+    a.x += dx
+    a.z += dz
+    a.y += dy
+}
+
+// Flat shelves across cell centers, a smoothstep between neighboring shelves.
+// A moving point crosses a cell boundary without a discontinuous round().
+priv fn cell_shift(q: f32) -> f32 {
+    let d = wrap_unit(q)
+    let w = ((d - 0.36) / 0.28).clamp(0.0, 1.0)
+    w*w * (3.0 - 2.0*w) - d
+}
+
+priv fn lattice_field(mut a: Pose, f: LocalField) {
+    let density = f.turns / f.reach
+    let snap = f.amount * (0.5 + 0.5 * (std.f32.TAU * f.phase).cos()) / density
+    a.x += snap * cell_shift(f.x * density)
+    a.y += snap * cell_shift(f.y * density)
+    a.z += snap * cell_shift(f.z * density)
+}
+
+// A translating bow wave splits the two banks and raises a narrow crest.
+priv fn wake_field(mut a: Pose, f: LocalField) {
+    let y = f.y / f.reach
+    let bank = (y*y + 0.007).sqrt()
+    let d = f.x / f.reach + 0.78 * bank
+    let (s, c) = (std.f32.TAU * (f.phase - 0.5*f.turns*d)).sin_cos()
+    let h = 0.5 + 0.5*c
+    let crest = f.amount * f.reach * h*h*h / (1.0 + y*y)
+    a.x += 0.18 * crest * s
+    a.y += 0.32 * crest * y / bank
+    a.z += 0.35 * crest
+    a.ax += 0.27 * f.amount * h*h * y / bank
+}
+
+// Integer sector counts make the angular seam invisible at ±π.
+priv fn kaleidoscope_field(mut a: Pose, f: LocalField) {
+    if f.x == 0.0 && f.y == 0.0 { return }
+    let n = f.turns.round().max(2.0)
+    let u = f.y.atan2(f.x) * n / std.f32.TAU
+    let folded = (wrap_unit(u - f.phase) - 0.5).abs() - 0.25
+    let angle = f.amount * 2.0 * std.f32.TAU * folded / n
+    let (s, c) = angle.sin_cos()
+    a.x += (c - 1.0)*f.x - s*f.y
+    a.y += (c - 1.0)*f.y + s*f.x
+    a.az += angle
+}
+
+// A moving contact line leaves the untouched part flat. The lifted half
+// wraps around a cylinder in the XZ plane and keeps its tangent orientation.
+priv fn peel_field(mut a: Pose, f: LocalField) {
+    let edge = -f.reach * (std.f32.TAU * f.phase).cos()
+    let d = f.x - edge
+    if d <= 0.0 { return }
+    let angle = 0.9 * d * f.turns * f.amount / f.reach
+    let (x, z) = arc_delta(d, f.z, angle)
+    a.x += x
+    a.z += z
+    a.ay -= angle
+}

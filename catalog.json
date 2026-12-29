@@ -62,7 +62,9 @@
     "p3":[0.5,-1000,1000,0.01,"Shader C","Шейдер C"],
     "p4":[0.5,-1000,1000,0.01,"Shader D","Шейдер D"]
   },
+  "modifiers":["flow","tornado","attract","repel","follow","bend","twistX","twistY","twistZ","zigzag","strobe","lens","accordion","shear","lattice","wake","kaleidoscope","peel"],
+  "modifierControls":{"amount":[1,-4,4,0.01],"rate":[1,-32,32,0.05],"phase":[0,-32,32,0.01],"spread":[0,-32,32,0.01],"turns":[3,0.1,32,0.1],"x":[0,-8,8,0.01],"y":[0,-8,8,0.01],"z":[0,-8,8,0.01],"reach":[1,0.01,8,0.01],"gain":[0,-4,4,0.01]},
   "selectors":{"layout":"layouts","target":"layouts","motion":"motions","morph":"modes","palette":"palettes","shape":"shapes","links":"connections","material":"materials","blend":"blends"},
-  "defaults":{"shape":"disc","layout":"single","target":"ring","motion":"still","material":"flat","morph":"manual","links":"none","blend":"normal","palette":"gradient","color":"#ff663d","end_color":"#ffe991","name":"Layer","enabled":true,"seed":1,"start":0,"end":0,"text":"HELLO","font":"sans-serif","shader":"silk","source":"","id":"","locked":false,"parent":"","pin":0,"asset":"","track":false,"path":[],"path2":[],"keys":[],"bindings":[]},
+  "defaults":{"shape":"disc","layout":"single","target":"ring","motion":"still","material":"flat","morph":"manual","links":"none","blend":"normal","palette":"gradient","color":"#ff663d","end_color":"#ffe991","name":"Layer","enabled":true,"seed":1,"start":0,"end":0,"text":"HELLO","font":"sans-serif","shader":"silk","source":"","id":"","locked":false,"parent":"","pin":0,"asset":"","track":false,"path":[],"path2":[],"keys":[],"bindings":[],"mods":[]},
   "tail":["seed","red","green","blue","red2","green2","blue2","progress","seconds","beat","low","mid","high","level","pointer_x","pointer_y","press","cue","track"]
 }

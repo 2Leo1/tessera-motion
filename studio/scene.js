@@ -70,6 +70,24 @@
     const d = C.controls[k];
     return number(v, path, d[1], d[2], integer.has(k));
   }
+  const modSources=['',...C.signals.slice(0,8),'cue'];
+  function modifier(input={},path='mod.') {
+    const m=record(input,path);
+    const out={kind:pick(m.kind??'flow',path+'kind',C.modifiers),
+      source:pick(m.source??'',path+'source',modSources),enabled:m.enabled??true};
+    check(typeof out.enabled==='boolean',path+'enabled','boolean required');
+    for (const [k,[base,min,max]] of Object.entries(C.modifierControls))
+      out[k]=number(m[k]??base,path+k,min,max);
+    return out;
+  }
+  function stack(mods) {
+    const a=[];
+    for (const m of mods) if(m.enabled) {
+      const i=m.source==='cue'?P.cue:m.source?P.beat+C.signals.indexOf(m.source):0;
+      a.push(C.modifiers.indexOf(m.kind),m.amount,m.rate,m.phase,m.spread,m.turns,m.x,m.y,m.z,m.reach,i,m.gain);
+    }
+    return new Float32Array(a);
+  }
   function layer(data = {}, path = '') {
     const a = put(record(data, path), layerDefaults, path);
     for (const k of numeric) control(a[k], path + k, k);
@@ -88,6 +106,7 @@
       check(points.length%3 === 0, path+which, 'XYZ triples');
       a[which] = points.map(n => number(n, path+which, -1e6, 1e6));
     }
+    a.mods=list(a.mods,path+'mods',16).map((obj,i)=>modifier(obj,path+'mods['+i+'].'));
     a.keys = list(a.keys, path+'keys', 262144).map((obj,i) => {
       const p = path+'keys['+i+'].';
       const {field,time,value,ease='smooth'} = record(obj,p);
@@ -218,5 +237,5 @@
     return new Float64Array(out);
   }
   Object.assign(T, {P, WIDTH: fields.length, numeric, layerDefaults, projectDefaults, project, layer,
-    graph, serialize, pack, tracks, clamp, adjust, SceneError});
+    graph, serialize, pack, tracks, modifier, modSources, stack, clamp, adjust, SceneError});
 })(globalThis.Tessera);
