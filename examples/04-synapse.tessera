@@ -1,0 +1,17 @@
+{
+  "version":1,"name":"Synapse","duration":6,"fps":60,"background":"#0e0716",
+  "bloom":0.55,"vignette":0.55,"fringe":1,"grain":0.16,
+  "layers":[
+    {"name":"Pulse","shape":"ring","layout":"ring","count":36,"size":26,"radius":690,
+     "motion":"chase","speed":3,"turns":4,"rx":59,"rz":-25,"taper":0.93,"stroke":1,
+     "color":"#ff6684","end_color":"#fbccb9","links":"loop","blend":"screen"},
+    {"name":"Strands","layout":"sphere","target":"dna","morph":"cycle","shape":"disc","count":1800,
+     "radius":530,"flatness":0.84,"rz":-59,"size":3.5,"links":"skip","skip":38,"stroke":0.73,
+     "motion":"tide","amount":0.28,"turns":3,"shift":1,"blend":"add","palette":"pulse",
+     "color":"#f96272","end_color":"#6525c5","opacity":0.65},
+    {"name":"Cells","layout":"sphere","target":"dna","morph":"cycle","shape":"octahedron","count":144,
+     "radius":530,"flatness":0.84,"rz":-59,"size":24,"material":"satin","shine":1.2,"twist":5,
+     "motion":"tide","amount":0.28,"turns":3,"color":"#fff7dd","end_color":"#fd817e","glow":0.42,
+     "bindings":[{"field":"size","source":"beat","amount":12}]}
+  ]
+}

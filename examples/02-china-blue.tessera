@@ -1,0 +1,17 @@
+{
+  "version":1,"name":"China blue","duration":6,"fps":60,"projection":"ortho",
+  "background":"#e7e4dc","grain":0.23,"vignette":0.08,
+  "layers":[
+    {"id":"sun","name":"Disc","shape":"disc","x":392,"y":-103,"size":560,"color":"#ff552c",
+     "motion":"pulse","amount":0.16},
+    {"id":"pen","name":"Ink","layout":"phyllotaxis","shape":"disc","size":5,"count":5400,
+     "rx":59,"radius":688,"rz":-23,"ry":9,"depth":1.2,"color":"#082487","end_color":"#1261ff",
+     "motion":"ripples","turns":2.5,"amount":0.68,"shift":-1,"palette":"pulse","blend":"multiply"},
+    {"id":"orb","name":"Pearls","shape":"sphere","size":66,"radius":582,"count":26,"layout":"ring",
+     "color":"#ddf0ff","end_color":"#135fff","material":"satin","shine":0.75,
+     "rx":52,"rz":-21,"motion":"orbit","taper":0.82,"bindings":[{"field":"z","source":"sine","amount":160}]},
+    {"id":"pen2","name":"Porcelain","layout":"ring","shape":"torus","count":38,"size":316,"radius":255,
+     "color":"#233fd1","end_color":"#e6f1ff","material":"satin","shine":1.2,"ry":19,"rx":21,"rz":-12,
+     "fan":1,"tilt":23,"turn":15,"spread":1,"motion":"tumble","palette":"gradient","shift":1}
+  ]
+}

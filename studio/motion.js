@@ -129,15 +129,15 @@
       this.signals.set(this.pointer,4);
       this.e.tm_inputs(time,b+this.audioAt,this.scene.analyzer.length,b+this.cuesAt,this.scene.cues.length,b+this.signalsAt,8);
     }
-    channels(row,t,out) {
+    channels(row,t,out,authored=false) {
       const {layer} = row, b = this.ptr;
       return this.e.tm_frame(t,layer.start,layer.end || this.scene.duration,this.scene.bpm,
-        b+row.base,WIDTH,b+row.tracks,row.len,b+this.signalsAt,8,b+out,WIDTH);
+        b+row.base,WIDTH,b+row.tracks,authored?row.len-layer.bindings.length*6:row.len,b+this.signalsAt,8,b+out,WIDTH);
     }
-    at(id,t) {
+    at(id,t,authored=false) {
       const row = this.byId.get(id);
       this.input(t);
-      return row && this.channels(row,t,this.valuesAt) ? this.values : null;
+      return row && this.channels(row,t,this.valuesAt,authored) ? this.values : null;
     }
     sample(id,time,withLinks = true) {
       const row = this.byId.get(id);

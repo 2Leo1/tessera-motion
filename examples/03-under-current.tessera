@@ -1,0 +1,14 @@
+{
+  "version":1,"name":"Undercurrent","duration":8,"fps":60,"background":"#060916",
+  "bloom":0.6,"grain":0.2,"vignette":0.38,"fringe":1.5,
+  "layers":[
+    {"name":"Contour lines","shape":"shader","shader":"tectonic","size":1080,"sx":1.777778,
+     "color":"#568ce5","end_color":"#2df7e4","p1":0.28,"p2":0.3,"p3":0.84,"opacity":0.33},
+    {"name":"Copper grid","shape":"disc","layout":"grid","count":5184,"links":"grid","size":1.4,
+     "stroke":0.9,"radius":839,"rx":72,"rz":-12,"color":"#ffe6c0","end_color":"#ff7041","blend":"add",
+     "motion":"ripples","amount":0.58,"turns":2,"speed":2,"opacity":0.74},
+    {"name":"Crest","shape":"sphere","layout":"grid","count":1156,"size":8,
+     "radius":839,"rx":72,"rz":-12,"color":"#e8ffff","end_color":"#ff9865","blend":"screen",
+     "motion":"ripples","amount":0.58,"turns":2,"speed":2,"glow":1.2}
+  ]
+}

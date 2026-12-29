@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const {join} = require('node:path');
 const T = globalThis.Tessera = {
   catalog:require('../catalog.json'),
-  binary:fs.readFileSync(join(__dirname,'../build/engine.wasm'))
+  binary:fs.readFileSync(process.env.TESSERA_WASM || join(__dirname,'../build/engine.wasm'))
 };
 const m = new WebAssembly.Module(T.binary);
 assert.deepEqual(WebAssembly.Module.imports(m),[]);
