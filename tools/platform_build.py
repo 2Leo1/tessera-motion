@@ -181,6 +181,7 @@ def build(args, tmp):
     run([sys.executable, ROOT / "tests/native.py", exe], env, tmp)
     run([sys.executable, ROOT / "tests/alpha_native.py", exe], env, tmp)
     run([sys.executable, ROOT / "tests/sequence_native.py", exe, "--long"], env, tmp)
+    run([sys.executable, ROOT / "tests/parallel.py", exe, "--long"], env, tmp)
     scene = out / "orbit.tessera"
     still = out / "preview.png"
     run([exe, "example", scene, "--force"], env, tmp)

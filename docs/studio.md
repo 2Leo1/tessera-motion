@@ -6,6 +6,14 @@ Download [Tessera.html](../portable/Tessera.html) and open it in a browser. Stud
 
 You can also start with your own picture. Choose **Layer → Animate a new image…**, pick a file and drag an arrow across the detail you want to move. The [kingfisher exercise](pins.md) shows how to move a wing while holding the head still.
 
+## Working with layers
+
+Choose **Scenes → Blank scene** to start from scratch. Use the folder beside it to open a saved file. Space toggles playback.
+
+Open **Golden current**. Studio selects **Gilding**, where **Trail, s** changes the length of the golden wake. Press <kbd>L</kbd> or click **Layers · 96** above the tracks. Search by role (water), name (Gilding) or number (#5). Use the arrow keys to move through the results and <kbd>Enter</kbd> to edit one.
+
+Check layers to edit them together. <kbd>Shift</kbd> selects a range. The branching icon beside the filter adds parents, children, masks and brushes. **Solo** previews the checked layers until you close the panel. **Folder** labels a set for filtering without changing paint order. Clear the name to ungroup. Duplicating the set reconnects internal links to the copies and leaves outside references intact. A single undo restores the entire group.
+
 ## Position objects on the canvas
 
 Press <kbd>E</kbd> and select an object. Drag any corner to scale, the circular arrow to rotate, the cube to tilt in 3D or the center pin to move. Mint guides align edges and centers. Hold <kbd>Ctrl</kbd> or <kbd>⌘</kbd> to bypass snapping. <kbd>Shift</kbd> locks the drag axis or turns in 15° steps. Arrow keys nudge by one pixel, or ten with Shift. For precise placement try the seven alignment buttons in **Transform**. Press <kbd>V</kbd> to hide the handles.

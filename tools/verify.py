@@ -43,8 +43,8 @@ def main():
     for tool in ("catalog", "showcase"):
         run(tool, py, ROOT / f"tools/{tool}.py", "--check")
     run("packaging", py, TESTS / "package_release.py")
-    for name in ("native", "alpha_native", "sequence_native"):
-        extra = ["--long"] if name == "sequence_native" and args.long else []
+    for name in ("native", "alpha_native", "sequence_native", "parallel"):
+        extra = ["--long"] if name in ("sequence_native", "parallel") and args.long else []
         run(name, py, TESTS / f"{name}.py", cli, *extra)
     for name in PURE:
         extra = ["--stress"] if name == "obj" and args.long else []
