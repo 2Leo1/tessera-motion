@@ -16,6 +16,8 @@ async function action(key,target) {
     case 'cancelSource':return finishSource(false);
     case 'restoreFilm':return openStory(pref(filmDraft),true);
     case 'perform':return interactionDialog();
+    case 'timeBrush':case 'paintTime':return paintTime();
+    case 'eraseTime':if(l&&!l.locked&&l.trace.length)edit(()=>{l.trace=[];});return;
     case 'organize':return organizer?closeOrganizer(true):browseLayers();
     case 'find':return commandSearch();
     case 'ideas':return ideas();
@@ -254,7 +256,7 @@ document.addEventListener('keydown',e=>{
     jump(frame+(key==='arrowright'?1:-1)*(e.shiftKey?10:1));return;
   }
   if(key==='end'){jump(frames()-1);e.preventDefault();return;}
-  const k=({home:'start',g:'scenes',v:'select',l:'organize',e:'handles',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
+  const k=({home:'start',g:'scenes',v:'select',l:'organize',w:'timeBrush',e:'handles',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
     '?':'help',a:'linkMode','=':'zoomIn','+':'zoomIn','-':'zoomOut','0':'zoomReset'})[key];
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });

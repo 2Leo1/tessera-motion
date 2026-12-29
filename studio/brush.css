@@ -1,0 +1,66 @@
+dialog.wide.brush-dialog{width:min(1120px,96vw);max-height:96dvh;padding:14px 18px 16px}
+.brush-dialog .heading{margin-bottom:10px}
+.brush-editor{display:grid;grid-template-columns:minmax(0,1fr) 242px;align-items:start;gap:18px}
+.brush-work{min-width:0;display:grid;gap:10px}
+#brush-surface{position:relative;display:grid;place-items:center;min-height:180px;height:clamp(280px,49vh,540px);background:#101114;overflow:hidden;border-radius:8px}
+#brush-fit{position:relative;overflow:hidden}
+#brush-fit canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#brush-guide{cursor:crosshair}
+.brush-side{min-width:0;display:grid;gap:10px}
+.brush-target{display:flex;align-items:center;gap:9px;color:var(--soft);font-size:12px}
+.brush-target span{white-space:nowrap;flex-shrink:0}
+.brush-target .select{flex:1;min-width:0}
+.brush-target select{width:100%;text-overflow:ellipsis;color:var(--text);font-size:12px}
+.brush-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0 0 3px}
+.brush-modes button{min-width:0;border:1px solid var(--line);font-size:12px;gap:5px}
+.brush-modes button.on{border-color:color-mix(in srgb,var(--amber) 38%,transparent)}
+.brush-side .check{font-size:12px;min-height:20px;align-items:center}
+.brush-side input[type=checkbox]{width:15px;height:15px;padding:0;accent-color:var(--amber)}
+.brush-slider{display:grid;grid-template-columns:1fr max-content;color:var(--soft);font-size:12px;line-height:1.2}
+.brush-slider output{color:var(--text);font-family:var(--mono)}
+.brush-slider input{width:100%;height:19px;grid-column:1/-1}
+.brush-patterns,.brush-transport,.brush-actions{display:flex;align-items:center;gap:7px;min-width:0}
+.brush-transport input{flex:1;height:30px}
+#brush-time{color:var(--soft);font-size:12px}
+.brush-patterns button{font-size:12px}
+.brush-patterns button.active{background:var(--selected)}
+.brush-dialog button.icon-only{padding:0 6px}
+#brush-hint{min-height:32px;font-size:12px}
+.brush-actions{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#brush-details{min-width:0;color:var(--soft);font-size:12px}
+#brush-details.warn{color:var(--amber)}
+@media(max-height:700px){
+  .brush-side{gap:6px}
+  .brush-work{gap:6px}
+  .brush-dialog .heading{margin-bottom:7px}
+}
+@media(max-width:800px){
+  .brush-editor{grid-template-columns:minmax(0,1fr) 208px;gap:12px}
+  .brush-modes button{font-size:11px;gap:3px;padding:0 3px}
+  .brush-patterns button.soft{gap:4px;padding-inline:7px}
+}
+@media(max-width:700px){
+  dialog.wide.brush-dialog{padding:10px 11px 0}
+  .brush-editor{grid-template-columns:minmax(0,1fr)}
+  .brush-work{gap:4px}
+  .brush-side{grid-template-columns:1fr 1fr;gap:9px 16px}
+  #brush-surface{height:clamp(154px,29vh,300px);min-height:154px}
+  .brush-target,.brush-modes{grid-column:1/-1}
+  .brush-modes{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .brush-side .check{gap:5px}
+  .brush-patterns,.brush-transport,.brush-actions{gap:4px}
+  .brush-actions{position:sticky;bottom:0;padding:8px 0;background:var(--panel)}
+  #brush-details{font-size:11px}
+  #brush-hint{min-height:0}
+}
+@media(max-width:486px){
+  .brush-patterns .soft svg,.brush-modes svg{display:none}
+  .brush-patterns .soft,.brush-modes button{font-size:11px}
+  .brush-side{column-gap:11px}
+  #tools [data-go="timeBrush"]{display:none}
+}
+@media(max-width:350px){
+  .brush-patterns button.soft{padding-inline:6px}
+  .brush-slider,.brush-side .check{font-size:11px}
+  .brush-side .check{grid-column:1/-1}
+}

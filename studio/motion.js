@@ -102,6 +102,7 @@
         const tracks = T.tracks(layer), mods = T.stack(layer.mods);
         const row = {layer, run:this.runs.get(runKey(layer))||emptyRun, base:chunk(WIDTH*4), tracks:chunk(8*tracks.length), len:tracks.length,
           path:chunk(4*layer.path.length), points:layer.path.length,
+          trace:chunk(4*layer.trace.length), traceLen:layer.trace.length, traceData:layer.trace,
           path2:chunk(4*layer.path2.length), points2:layer.path2.length, mods:chunk(16*12*4), modLen:mods.length, parent:null};
         this.byId.set(layer.id,row);
         if (layer.shape==='camera') this.cameras.unshift(row);
@@ -139,6 +140,7 @@
         T.pack(layer,this.f32.subarray(row.base/4,row.base/4+WIDTH));
         this.f64.set(tracks,row.tracks/8);
         this.f32.set(layer.path,row.path/4);
+        this.f32.set(layer.trace,row.trace/4);
         this.f32.set(mods,row.mods/4);
         this.f32.set(layer.path2,row.path2/4);
       }
@@ -173,7 +175,7 @@
           row.run.key !== runKey(layer) ||
           row.brush !== this.byId.get(layer.contact) ||
           row.mask !== this.byId.get(layer.matte) || row.parent !== this.byId.get(layer.parent) || layer.path.length !== row.points ||
-          layer.path2.length !== row.points2 ||
+          layer.path2.length !== row.points2 || row.traceData !== layer.trace || row.traceLen !== layer.trace.length ||
           (layer.links !== 'none' && this.linksAt === this.meshAt)) {
         this.set(this.scene);
       } else {
@@ -307,15 +309,15 @@
       if (!this.e.tm_grab(b+this.viewAt,n,b+this.carrierAt,row.parent?inst:0,z,lens,b+this.grabAt,6)) return null;
       return this.f32.slice(this.grabAt/4,this.grabAt/4+6);
     }
-    sample(id,time,withLinks = true,keepCamera = false) {
+    sample(id,time,withLinks = true,keepCamera = false,unpainted=false) {
       if (!keepCamera) this.cameraAt(time);
       const row = this.byId.get(id);
       if (!row || row.layer.shape==='camera') return null;
       this.input(time);
       if (!this.channels(row,time,this.valuesAt)) return null;
-      return this.emit(row,time,withLinks);
+      return this.emit(row,time,withLinks,unpainted);
     }
-    emit(row,time,withLinks) {
+    emit(row,time,withLinks,unpainted=false) {
       const e = this.e, b = this.ptr, v = b+this.valuesAt, dst = b+this.dstAt;
       if (this.values[P.count] > this.capacity) throw new RangeError('Recompile after changing count');
       const count = this.poses(row,v,dst);
@@ -332,6 +334,10 @@
         throw new T.SceneError(row.layer.name,'Invalid contact path');
       }
       if (this.camera && !row.layer.screen) e.tm_view(b+this.viewAt,inst,v,WIDTH,dst,count*inst);
+      if(!unpainted && row.traceLen && this.values[P.trace_mix]>0 &&
+        e.tm_trace(time,this.scene.duration,+row.layer.trace_loop,v,WIDTH,b+row.trace,row.traceLen,dst,count*inst)!==count){
+        throw new T.SceneError(row.layer.name,'Invalid time brush');
+      }
       const segments = withLinks && this.values[P.links] !== 0
         ? e.tm_join(v,WIDTH,dst,count*inst,b+this.linksAt,2*this.capacity*inst) : 0;
       return {time, layer:row.layer, values:this.values, count, segments, opacity:1,

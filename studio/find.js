@@ -8,7 +8,7 @@ function commandSearch() {
   const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
   const basic=['newType','newLetters','newShape','new3d','newParticles','newLab','newContact','newCamera','newLines','newShader','newFilter','newSvg','newMesh','newImage','newPins'];
   const layer=selected();
-  const ops=['ideas','scenes','story','filmDemo','take','perform','handles','organize','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
+  const ops=['ideas','scenes','story','filmDemo','take','perform','handles','organize','timeBrush','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
     'linkMode','time','focus','zoomReset','language','help'];
   if(layer) {
     ops.push('copy',layer.locked?'unlock':'lock','visibility');
@@ -22,7 +22,7 @@ function commandSearch() {
   }
   const glyphs={organize:'layers',newPins:'pins',newContact:'spark',newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
-  const aliases={organize:'layers|find layers|solo|folders|слои|найти слои|соло|папки|список слоев',
+  const aliases={timeBrush:'paint timing|brush time|time brush|sweep|stroke|кисть|время|ритм|кисть времени|провести|рисовать ритм',organize:'layers|find layers|solo|folders|слои|найти слои|соло|папки|список слоев',
     newPins:'photo|animate new image|motion pins|living photo|оживить фото|фото|анимация картинки|живое изображение',
     warpEditor:'pins|anchors|puppet|animate picture|warp|morph|motion pins|точки движения|оживить картинку|кукла|деформация|анимация изображения',
     handles:'scale|rotate|3D|snap|align|привязка|масштаб|вращение|повернуть|выровнять',

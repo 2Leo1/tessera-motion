@@ -37,6 +37,15 @@ for(const transition of T.transitions){
   const film=T.cutList([plate('#ff2000',.87),plate('#0077ff',.23)],{fps:24,overlap:12,transition});
   scenes.push([JSON.parse(T.serialize(film)),18/24]);
 }
+const traceStart=scenes.length;
+const tiles={id:'slats',shape:'hexagon',color:'#bd4417',end_color:'#ecb9f1',size:10,
+  layout:'grid',count:81,radius:70,flatness:.55,rx:11,opacity:.91,links:'chain',stroke:.82,
+  trace_length:.93,trace_span:1.75,trace_start:.12,trace_lift:24,trace_loop:true,echoes:1,falloff:.55};
+const field={width:w,height:h,duration:3,fps:24,transparent:true,layers:[tiles]};
+const tracing=new T.Motion(T.project(field));
+tiles.trace=T.tracePath(tracing,tiles.id,.5,[-68,-24,0,-13,36,.37,45,-21,.79,72,23,1]).trace;
+tracing.dispose();
+for(const trace_mode of T.catalog.traces)scenes.push([{...field,layers:[{...tiles,trace_mode}]},1.059]);
 const pictureStart=scenes.length;
 scenes.push(...require('./pin-scenes.js').frames(T));
 const decode=buf=>PNG.sync.read(buf).data;
@@ -59,6 +68,8 @@ const refs=scenes.map(([scene,time],i)=>{
 });
 assert.ok(refs[0].some((v,i)=>i%4===3&&v>0&&v<255),'test needs partial alpha');
 assert.ok(refs.slice(1,6).every(b=>err(refs[0],b).mean>.1),'each response must affect the native scene');
+assert.ok(refs.slice(traceStart+1,pictureStart).every(b=>err(refs[traceStart],b).mean>.1),
+  'the six time brush modes must affect native pixels');
 assert.ok(refs.slice(pictureStart+1,pictureStart+5).every(b=>err(refs[pictureStart],b).mean>.1),
   'the five pin modes must be distinct');
 async function check(browser){
@@ -132,7 +143,7 @@ async function check(browser){
     const [download]=await Promise.all([p.waitForEvent('download'),p.click('#form button[type=submit]')]);
     assert.ok(err(refs[0],decode(fs.readFileSync(await download.path()))).largest<=1.5);
     assert.deepEqual(faults,[]);
-    console.log('PASS',browser,'software PNG workflow, six transparent transitions and motion pins');
+    console.log('PASS',browser,'software PNG workflow, six transparent transitions, time brush and motion pins');
   }finally{await b.close();}
 }
 (async()=>{for(const n of process.argv.slice(2).length?process.argv.slice(2):['chromium'])await check(n);})()

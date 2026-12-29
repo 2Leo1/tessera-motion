@@ -7,6 +7,7 @@ function layerKeywords(l){
     l.shape==='text'||l.shape==='letters'?l.text:'',
     l.contact?'contact brush wake water вода след кисть волна':'',
     l.matte?'mask matte маска':'',l.parent?'parent связь родитель':'',
+    l.trace.length?'time brush trace кисть времени ритм':'',
     l.warp.length?'pins warp деформация булавки':'',
     ...l.mods.map(m=>m.kind),...l.bindings.map(s=>s.source)].join(' ');
 }
@@ -45,7 +46,7 @@ function browseLayers(){
     '" role="combobox" aria-controls="org-list" aria-expanded="true" aria-haspopup="grid"></div>'+
     '<div class="org-filters"><label title="'+esc(bulkLabel)+'"><input type="checkbox" id="org-all" aria-label="'+esc(bulkLabel)+'"></label>'+
     dropdown('id="org-filter"','',L('Layer filter','Фильтр слоёв'))+
-    button('linked','branches',linked)+'</div></div>'+
+    button('paint','timeBrush',tr('timeBrush'))+button('linked','branches',linked)+'</div></div>'+
     '<div id="org-scroll"><div id="org-list" role="grid" aria-label="'+esc(tr('layers'))+'" aria-multiselectable="true"></div>'+
     '<p class="org-no muted" hidden></p></div>'+
     '<footer><div class="row"><small id="org-selection" aria-live="polite"></small>'+
@@ -109,6 +110,7 @@ function browseLayers(){
     btn('solo').classList.toggle('on',solo);
     btn('solo').setAttribute('aria-pressed',String(solo));
     btn('solo').disabled=!group.some(l=>l.enabled&&l.shape!=='camera')&&!solo;
+    btn('paint').disabled=!group.some(l=>!l.locked&&l.enabled&&!['camera','shader'].includes(l.shape));
     btn('linked').disabled=!n&&!rows.length;
     btn('visibility').disabled=btn('lock').disabled=!n;
     btn('folder').disabled=btn('remove').disabled=!writable;
@@ -184,6 +186,7 @@ function browseLayers(){
     switch(key){
       case 'done':closeOrganizer(true);break;
       case 'none':marked.clear();anchor='';sync();break;
+      case 'paint':closeOrganizer();paintTime(group);break;
       case 'linked':{
         const id=rows[active]?.l.id;
         marked=T.related(scene,marked.size?marked:id?[id]:[]);

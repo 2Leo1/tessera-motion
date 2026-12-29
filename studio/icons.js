@@ -28,6 +28,7 @@ const iconPath = {
   pins:"M12 21l-1-8-5-1 4-4V4l-1-1h6l-1 1v4l4 4-5 1z",
   folder:"M3 19V5h7l2 3h9v11H3Z",
   only:"M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0M9 12a3 3 0 1 1 6 0 3 3 0 1 1-6 0",
+  timeBrush:"M3 16c1-8 7-1 8-8s7-6 10-4M2 19h2M7 17v4M11 16v6M15 14v8M19 11v11M18 2l3 2-2 3",
   branches:"M4 4h6v5H4zM14 15h6v5h-6zM7 9v8h7",
   handles:"M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4zM7 5h10M7 19h10M5 7v10M19 7v10",
   cube3d:"M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10",

@@ -4,6 +4,7 @@ const manualMorph=new Set();
 const ranges={x:[-960,960],y:[-540,540],z:[-1200,1200],size:[0,520],scale:[0,3],sx:[.01,5],sy:[.01,5],sz:[.01,5],
   arc_y:[-.6,.6],arc_z:[-.8,.8],radius:[0,960],count:[1,480],turns:[.1,12],speed:[-4,4],amount:[-2,2],spin:[-4,4],twist:[-8,8],
   phase:[0,1],shift:[-3,3],hue:[-180,180],stroke:[0,18],echoes:[0,12],shutter:[0,1.5],skip:[1,48],
+  trace_span:[0,5],trace_length:[.01,3],trace_lift:[-480,480],
   contact_radius:[1,720],focus_x:[-960,960],focus_y:[-540,540],reach:[1,1200],magnet:[-1,1],p1:[0,1],p2:[0,1],p3:[0,1],p4:[0,1]};
 for(const k of ['rx','ry','rz','tilt','turn','roll'])ranges[k]=[-180,180];
 function group(id,content,all=false) {
@@ -33,6 +34,7 @@ function field(name,title=name,glyph='') {
 function rangeFor(k,value) {
   const [,low,high]=C.controls[k];
   let [a,b]=ranges[k] || [low,high];
+  if (k==='trace_start')b=scene.duration;
   if (k==='count') b=value>8192?65536:value>2048?16384:value>480?4096:480;
   return [Math.max(low,Math.min(a,value)),Math.min(high,Math.max(b,value))];
 }
@@ -188,9 +190,10 @@ function inspect() {
   ]:[
     group('geometry',geometry),l.shape==='image'?group('warpTitle',warpPanel(l)):'', type?group('text',typeControls(l)):'',shader?group('shader',shaderControls(l)):'',
     l.simulation!=='none'?group('physics',labPanel(l)):'',
+    l.trace.length?group('timeBrush',tracePanel(l)):'',
     l.contact?group('contactTitle',contactPanel(l)):'',
     l.matte?group('masking',maskPanel(l)):'',
-    group('layout',matrix),group('motion',moving),
+    group('layout',matrix),group('motion',moving+(!l.trace.length&&l.shape!=='shader'?command('paintTime','timeBrush'):'')),
     l.simulation==='none'?group('physics',labPanel(l)):'',group('stack',stackList(l)),
     group('transform',alignmentTools()+sliders('x','y','z','scale','rz','rx','ry','opacity')+followControls(l)+fixed),
     group('colorTitle',colorRow('end_color')+field('palette')+field('material')+mapControls(l)+field('blend')+
@@ -434,7 +437,7 @@ panel.addEventListener('change',e=>{
     edit(()=>{
       const k=d.meta,v=a.valueAsNumber;
       if(k==='screen')checkSpace(l,a.checked);
-      if (k==='track'||k==='screen'||k==='wrap_trails'||k==='contact_depth')l[k]=a.checked;
+      if (k==='track'||k==='screen'||k==='wrap_trails'||k==='trace_loop'||k==='contact_depth')l[k]=a.checked;
       if(k==='contact_pin')l.contact_pin=clamp(Math.round(v)-1,0,65535);
       if(k==='matteVisible'){
         const source=scene.layers.find(q=>q.id===l.matte);

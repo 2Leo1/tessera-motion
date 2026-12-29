@@ -6,6 +6,8 @@ Download [Tessera.html](../portable/Tessera.html) and open it in a browser. Stud
 
 You can also start with your own picture. Choose **Layer → Animate a new image…**, pick a file and drag an arrow across the detail you want to move. The [kingfisher exercise](pins.md) shows how to move a wing while holding the head still.
 
+Press <kbd>W</kbd> to [paint the timing](time-brush.md) of an entire layer or a group. On a blank canvas, applying a stroke creates a new field of shapes.
+
 ## Working with layers
 
 Choose **Scenes → Blank scene** to start from scratch. Use the folder beside it to open a saved file. Space toggles playback.

@@ -13,6 +13,8 @@ const dictionary={
   perform:'Record interaction…|Запись взаимодействия…',
   take:'Record movement|Записать движение',takeHint:'Drag to perform · Shift adds a comet · Esc cancels|Веди мышью · Shift добавит комету · Esc для отмены',
   recording:'Recording|Запись',recorded:'Movement recorded|Движение записано',
+  timeBrush:'Time brush|Кисть времени',paintTime:'Draw timing…|Нарисовать ритм…',eraseTime:'Remove timing|Снять эффект',
+  trace_loop:'Wrap|Замкнуть',trace_mode:'Reaction|Реакция',
   organize:'Browse layers|Найти слои',folder:'Folder|Папка',solo:'Solo|Соло',
   handles:'Transform and snap|Трансформация и привязка',
   gripScale:'Drag to scale · Shift for 10% steps|Тяни для масштаба · Shift с шагом 10%',
@@ -44,7 +46,7 @@ const dictionary={
   restart:'Start over|Начать заново',changed:'Unsaved changes|Есть изменения',help:'Quick guide|Как работать',
   markers:'Rhythm marker|Отметка ритма',added:'Marker added|Метка добавлена',runner:'Press Space or tap to pause|Пробел или касание для паузы'
 };
-const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',handles:'E',organize:'L',hand:'H',take:'R',perform:'I',story:'B',pen:'P',text:'T',focus:'F',cue:'M'};
+const keys={find:'⌘ K',undo:'⌘ Z',redo:'⌘ ⇧ Z',open:'⌘ O',save:'⌘ S',copy:'⌘ D',remove:'⌫',play:'Space',pause:'Space',previous:'←',next:'→',start:'Home',select:'V',handles:'E',organize:'L',timeBrush:'W',hand:'H',take:'R',perform:'I',story:'B',pen:'P',text:'T',focus:'F',cue:'M'};
 if(!navigator.platform.includes('Mac'))Object.keys(keys).forEach(k=>keys[k]=keys[k].replace('⌘','Ctrl'));
 const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
 let lang=location.hash.includes('ru')?'ru':'en';
@@ -113,6 +115,7 @@ Object.assign(dictionary,{
   layers:'Layers|Слои',parentOff:'Independent|Независимо', more:'Layer actions|Действия со слоем'
 });
 const optionRU={
+  traces:'Пружина|Появление|Исчезновение|Переворот|Разлёт|Блик',
   warps:'Покачивание|Туда-обратно|Орбита|Вручную|Рябь',
   contacts:'Раздвинуть|Увлечь за собой|Приподнять|Подсветить|Проявить|Стереть',
   masks:'Альфа|Яркость|Инверсия альфы|Инверсия яркости',
@@ -135,6 +138,7 @@ const optionEN={luma:'Luminance',alphaInvert:'Inverted alpha',lumaInvert:'Invert
   level:'Volume',cue:'Markers',beat:'Tempo',press:'Pointer press',path:'Custom path',ortho:'Orthographic'};
 function optionLabel(group,v) {
   const values=C[group] || [];
+  if(group==='traces'&&lang!=='ru')return {spring:'Spring',arrive:'Arrive',leave:'Leave',turn:'Flip',scatter:'Scatter',glint:'Glint'}[v]||v;
   if(group==='contacts'&&lang!=='ru')return {part:'Part the field',drag:'Pull along',lift:'Lift',light:'Illuminate',reveal:'Reveal',erase:'Erase'}[v]||v;
   if(group==='units'&&lang!=='ru')return {glyph:'Characters',word:'Words',line:'Lines'}[v]||v;
   const i=values.indexOf(v);

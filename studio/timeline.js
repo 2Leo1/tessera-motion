@@ -572,6 +572,14 @@ function timelineDown(e,g) {
     g.mode=edge || 'moveClip';
     g.start=l.start;
     g.end=l.end||scene.duration;
+    if(l.trace.length){
+      g.trace={};
+      for(const field of ['trace_start','trace_span','trace_length']){
+        const values=l.keys.filter(k=>k.field===field).map(k=>[k,k.value]);
+        const amounts=l.bindings.filter(k=>k.field===field).map(k=>[k,k.amount]);
+        g.trace[field]={value:l[field],values,amounts};
+      }
+    }
     if(!g.defer)g.originalTimes=Float64Array.from(l.keys,k=>k.time);
     g.stretch=e.shiftKey;
   } else {
@@ -612,6 +620,16 @@ function writeTiming(g,l,change){
   const {start,end,stretch}=change;
   if(g.mode!=='end')l.start=start;
   if(g.mode!=='start')l.end=end>=scene.duration?0:end;
+  if(g.trace){
+    const shift=g.mode==='moveClip',ratio=!shift&&stretch&&g.end>g.start?(end-start)/(g.end-g.start):1;
+    for(const [field,source] of Object.entries(g.trace)){
+      const map=v=>T.adjust(field,field==='trace_start'?
+        (shift?v+start-g.start:stretch?start+(v-g.start)*ratio:v):v*ratio);
+      l[field]=map(source.value);
+      for(const [k,v] of source.values)k.value=map(v);
+      for(const [k,v] of source.amounts)k.amount=clamp(v*ratio,-1e6,1e6);
+    }
+  }
   if(!g.originalTimes&&g.mode!=='moveClip'&&!stretch)return;
   // Out-of-clip keys keep their authored times during trims. For live edits
   // always use the pre-drag values, including when Shift is released.
