@@ -184,22 +184,55 @@ priv fn draw_source(mut r: Renderer, index: u64, time: f64) -> bool {
     true
 }
 
+// A freeze can last thousands of frames. Keep the identity of the pixels
+// already in each RGB buffer. Scene content and render options are fixed
+// for the life of one renderer. All mutable inputs participate bit for bit.
+@derive(Copy, Eq)
+priv struct Exposure {
+    slot: u64 = std.u64.MAX
+    clock: u64 = 0
+    x: u32 = 0
+    y: u32 = 0
+    pressure: u32 = 0
+    live: bool = false
+}
+
+priv fn exposure(r: Renderer, i: u64) -> Exposure {
+    Exposure {
+        slot:r.slots[r.sampled[i].to_u64()], clock:r.sampled[i+1].to_bits(),
+        x:r.pointer_x.to_bits(), y:r.pointer_y.to_bits(), pressure:r.press.to_bits(),
+        live:r.live_pointer,
+    }
+}
+
+priv fn show(mut r: Renderer, image: Exposure) -> bool {
+    if r.shown == image { return true }
+    r.shown = Exposure {}
+    if !draw_source(mut r,image.slot,std.f64.from_bits(image.clock)) { return false }
+    r.shown = image
+    true
+}
+
 priv fn draw_sample(mut r: Renderer, n: u32) -> bool {
     if n == 0 { return false }
-    let a = r.slots[r.sampled[1].to_u64()]
-    let ta = r.sampled[2]
+    let a = exposure(r,1)
     let weight = r.sampled[7].to_f32()
-    if n == 1 || weight == 0.0 { return draw_source(mut r,a,ta) }
-    let b = r.slots[r.sampled[4].to_u64()]
-    let tb = r.sampled[5]
-    if weight == 1.0 { return draw_source(mut r,b,tb) }
-    if !draw_source(mut r,a,ta) { return false }
-    if r.options.samples == 1 {
-        std.mem.swap(mut r.image.pixels,mut r.previous)
-    } else {
-        std.mem.swap(mut r.resolved,mut r.previous)
+    if n == 1 || weight == 0.0 { return show(mut r,a) }
+    let b = exposure(r,4)
+    if weight == 1.0 { return show(mut r,b) }
+    // A held outgoing image survives each mix in the read-only buffer.
+    // The incoming buffer is overwritten by the blend, so never reuse it.
+    if r.outgoing != a {
+        if !show(mut r,a) { return false }
+        if r.options.samples == 1 {
+            std.mem.swap(mut r.image.pixels,mut r.previous)
+        } else {
+            std.mem.swap(mut r.resolved,mut r.previous)
+        }
+        r.outgoing = a
     }
-    if !draw_source(mut r,b,tb) { return false }
+    r.shown = Exposure {}
+    if !draw_source(mut r,b.slot,std.f64.from_bits(b.clock)) { return false }
     let kind = r.sampled[6].to_u32()
     if r.options.samples == 1 {
         return tessera.edit.mix(kind,r.width,r.height,3,weight,r.previous,mut r.image.pixels,mut r.scratch)

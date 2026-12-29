@@ -87,6 +87,8 @@ pub struct Renderer {
     slots: Vec<u64>
     schedule: tessera.edit.Schedule
     sampled: Vec<f64>
+    shown: Exposure = Exposure {}
+    outgoing: Exposure = Exposure {}
     previous: Vec<u8>
     image: tessera.raster.Image
     batch: Batch

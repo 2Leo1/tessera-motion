@@ -149,6 +149,18 @@ def smoke(exe, folder, long=False):
     require(path.read_bytes() == old, "overwrote the input movie")
     run("frame", path, "-", "--time", str(76/30), expected=2)
 
+    # Freeze all source clocks while keeping every transition in motion.
+    # These solid colors must reproduce the moving-clock render byte for
+    # byte, including the bars, upsampling and out-of-order range starts.
+    held = copy.deepcopy(cuts)
+    for shot in held["clips"]:
+        shot["num"] = 0
+    store(path, held)
+    require(run("render", path, "-", "--samples", "3") == stream, "frozen sources leaked a blend")
+    require(run("render", path, "-", "--fps", "120") == hi, "held edit lost transition motion")
+    part = run("render", path, "-", "--fps", "120", "--start", ".4", "--end", "1.25")
+    require(part == hi[48*size:150*size], "held transition seek differs from linear playback")
+
     # All scene schemas are checked. Only referenced scenes need the native
     # drawing feature set. A late incompatible clip fails before any output.
     optional = scene(31, 31, "#ffffff", layers=[{"shape": "shader"}])

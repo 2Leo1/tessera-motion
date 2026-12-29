@@ -187,6 +187,7 @@ priv fn measure(input: Option<str>, frames: u32, options: Options)
         else { init(parse(example())?, options)? }
     let span = timeline(0.0, r.duration(), r.duration(), r.fps())?
     sample_frame(mut r, 0.0)?
+    r.shown = Exposure {} // count frame zero even after the warm-up
     let begin = std.sys.Clock.now()
     for i in 0..frames.to_u64() {
         sample_index(mut r,span,i % span.count)?

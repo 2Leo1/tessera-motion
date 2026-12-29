@@ -228,3 +228,59 @@ test "one native API opens either format and invalid edits never replace the las
         assert std.sys.Fs.read(filename)? == initial
     }
 }
+
+test "held frames track live input and never reuse a blend as a source" {
+    let a = swatch("a","#101010",64,32)
+    a.project.performance = [0.0,-0.5,-0.5,1.0]
+    a.project.layers.push(tessera.Layer { shape:"rect",size:5.0,color:"#ff7333",opacity:0.25,
+        bindings:[
+            tessera.Binding { field:"x",source:"pointerX",amount:16.0 },
+            tessera.Binding { field:"y",source:"pointerY",amount:8.0 },
+            tessera.Binding { field:"opacity",source:"press",amount:0.75 }
+        ]
+    })
+    let movie = tessera.edit.Sequence {
+        width:64,height:64,sources:[move a,swatch("b","#339966",32,64)],clips:[
+            tessera.edit.Clip { id:"left",source:"a",frames:8,num:0,in_frame:12 },
+            tessera.edit.Clip { id:"right",source:"b",frames:8,num:0,overlap:4 },
+            tessera.edit.Clip { id:"again",source:"a",frames:8,num:0,in_frame:12 }
+        ]
+    }
+    for samples in [1u32,2,3] {
+        let r = init_sequence(movie.clone(),Options { samples })?
+        seek_grid(mut r,0,60)
+        let recorded = pixels(r).to_vec()
+        let first = r.shown
+        assert first.slot == 0 && red(r,24,28) == 255
+        seek_grid(mut r,1,60)
+        assert r.shown == first && red(r,24,28) == 255
+        r.live_pointer = true
+        seek_grid(mut r,2,60)
+        assert r.shown != first && red(r,24,28) == 16 && red(r,32,32) > 16
+        r.pointer_x = 0.5
+        seek_grid(mut r,2,60)
+        assert red(r,32,32) == 16 && red(r,40,32) > 16
+        r.pointer_y = 0.5
+        seek_grid(mut r,3,60)
+        assert red(r,40,32) == 16 && red(r,40,36) < 255
+        r.press = 1.0
+        seek_grid(mut r,4,60)
+        assert red(r,40,36) == 255
+        seek_grid(mut r,5,60)
+        let mix_a = red(r,40,36)
+        assert r.shown.slot == std.u64.MAX && mix_a > 51 && mix_a < 255
+        let old = r.outgoing
+        seek_grid(mut r,6,60)
+        assert r.outgoing == old && red(r,40,36) < mix_a && red(r,40,36) > 51
+        r.live_pointer = false
+        seek_grid(mut r,6,60)
+        assert r.outgoing != old && red(r,40,36) < 51 && red(r,24,28) > 51
+        seek_grid(mut r,7,60)
+        assert r.shown.slot == 1 && red(r,24,28) == 51 && red(r,0,28) == 0
+        seek_grid(mut r,12,60)
+        assert pixels(r) == recorded
+        seek_grid(mut r,5,60)
+        seek_grid(mut r,0,60)
+        assert pixels(r) == recorded
+    }
+}

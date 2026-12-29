@@ -78,7 +78,7 @@ The renderer centers each scene with its aspect ratio intact, drawing black bars
 
 ## Memory and output
 
-The renderer keeps one raster surface, one depth buffer, one model cache and a workspace sized for the largest active batch. A cut needs no second image. Edits with overlaps reserve one additional RGB frame. Spatial transitions borrow a scanline of scratch memory. A repeated clip adds timing data and shares its source's compiled tracks, geometry and textures.
+The renderer keeps one raster surface, one depth buffer, one model cache and a workspace sized for the largest active batch. A cut needs no second image. Edits with overlaps reserve one additional RGB frame. Spatial transitions borrow a scanline of scratch memory. A repeated clip adds timing data and shares its source's compiled tracks, geometry and textures. A held pose reuses its rendered pixels while the source, local time and pointer inputs stay identical. When the held frame fades out, the renderer updates the transition against those same outgoing pixels. Neither optimization adds another frame buffer.
 
 The native reader accepts files up to 128 MiB, 512 sources, 32,768 clips and one hour of output. It counts up to 384 MiB of structural array payloads before deserialization. The renderer budgets 512 MiB for retained scene data, including decoded images, generated type, procedural simulation samples and compiled tracks. Pixel buffers and temporary decode allocations use additional memory. Reduce `--scale` or `--samples` when rendering very large frames.
 
