@@ -145,6 +145,15 @@ priv fn layer_issue(layer: Layer) -> str {
     if !layer.end.is_finite() || layer.end > 1000000000.0 || (layer.end != 0.0 && layer.end <= layer.start) {
         return "end must be 0 or later than start"
     }
+    if layer.trace.len()%3 != 0 || layer.trace.len()>3*65536u64 {
+        return "trace expects up to 65,536 triples"
+    }
+    for i in 0..layer.trace.len() {
+        let v = layer.trace[i]
+        if !v.is_finite() || v.abs()>1.0 || (i%3 == 0 && v<0.0 && v != -1.0) {
+            return "invalid time brush triple"
+        }
+    }
     if layer.warp.len()%7 != 0 || layer.warp.len()>64*7 {
         return "warp expects up to 64 pins with seven values each"
     }

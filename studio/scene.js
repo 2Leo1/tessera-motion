@@ -111,6 +111,9 @@
       check(points.length%3 === 0, path+which, 'XYZ triples');
       a[which] = points.map(n => number(n, path+which, -1e6, 1e6));
     }
+    const trace=list(a.trace,path+'trace',65536*3);
+    check(trace.length%3===0,path+'trace','expected [fraction, dirX, dirY] per copy');
+    a.trace=trace.map((n,i)=>number(n,path+'trace['+i+']',i%3||n===-1?-1:0,1));
     const pins=list(a.warp,path+'warp',64*7);
     check(pins.length%7===0,path+'warp','expected [u, v, du, dv, radius, phase, z] per pin');
     a.warp=pins.map((n,i)=>number(n,path+'warp['+i+']',
