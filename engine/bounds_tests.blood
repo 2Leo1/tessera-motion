@@ -1,0 +1,336 @@
+namespace tessera.bounds
+
+test "snap chooses centers and translates an off-center box in both coordinates" {
+    let source: Vec<f32> = [-63.0,12.0,-43.0,24.0]
+    let guides: Vec<f32> = [-500.0,-250.0,500.0,250.0, 60.0,80.0,96.0,120.0]
+    let out = Vec.filled<f32>(8,0.0)
+    assert snap(source,guides,55.0,-15.0,3.0,3,mut out) == 3
+    assert out[0] == 53.0 && out[1] == -18.0
+    assert out[2] == 0.0 && out[3] == 0.0
+    assert out[4] == 0.0 && out[5] == 0.0
+    assert out[6] == 1.0 && out[7] == 1.0
+    assert snap(source,guides,102.0,54.0,2.0,1,mut out) == 1
+    assert out[0] == 103.0 && out[1] == 54.0
+    assert out[2] == 60.0 && out[4] == 1.0 && out[6] == 2.0
+    assert out[5] == -1.0 && out[7] == -1.0
+}
+test "measure a translated plane" {
+    let p = tessera.initial(tessera.Layer { shape:"rect" })
+    let m: Vec<f32> = [20.0,0.0,0.0,13.0, 0.0,6.0,0.0,-12.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],[],0.0,mut out) == 1
+    assert out[0] == 3.0 && out[1] == -15.0 && out[2] == 23.0 && out[3] == -9.0
+}
+priv fn single(p: [f32]) -> Vec<f32> {
+    let m = Vec.filled<f32>(16,0.0)
+    assert tessera.sample(p,[],mut m) == 1
+    m
+}
+
+priv fn near(a: f32, b: f32) -> bool {
+    (a-b).abs() <= 0.00001*b.abs().max(1.0)
+}
+
+test "off-axis rotated ellipse and rounded rectangle differ from their quad" {
+    let p = tessera.initial(tessera.Layer { shape:"disc" })
+    let m: Vec<f32> = [40.0,-6.0,0.0,-83.0, 30.0,8.0,0.0,101.0, 0.0,0.0,1.0,0.0, 1.0,1.0,1.0,1.0]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],[],0.0,mut out)==1
+    let x = 409.0f32.sqrt()
+    let y = 241.0f32.sqrt()
+    assert near(out[0],-83.0-x) && near(out[1],101.0-y)
+    assert near(out[2],-83.0+x) && near(out[3],101.0+y)
+    p[tessera.P_SHAPE]=0.0
+    assert measure(p,m,[],[],0.0,mut out)==1
+    assert out[0]==-106.0 && out[1]==82.0 && out[2]==-60.0 && out[3]==120.0
+    p[tessera.P_BEVEL]=0.25
+    assert measure(p,m,[],[],0.0,mut out)==1
+    assert near(out[0],-83.0-(23.0+x)*0.5)
+    assert near(out[1],101.0-(19.0+y)*0.5)
+    assert near(out[2],-83.0+(23.0+x)*0.5)
+    assert near(out[3],101.0+(19.0+y)*0.5)
+}
+
+test "tilted ring tangents under a perspective lens" {
+    let p = tessera.initial(tessera.Layer { shape:"ring", stroke:2.0 })
+    let m: Vec<f32> = [60.0,0.0,0.0,13.0, 0.0,30.0,0.0,0.0, 80.0,0.0,1.0,200.0, 1.0,1.0,1.0,1.0]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],[],400.0,mut out)==1
+    assert near(out[0],-17.0/0.6)
+    assert near(out[2],43.0/0.4)
+    assert near(out[3],15.0/0.24f32.sqrt())
+    assert near(out[1],-out[3])
+    p[tessera.P_STROKE]=0.0
+    assert measure(p,m,[],[],400.0,mut out)==0
+    assert out[0]==0.0 && out[3]==0.0
+}
+
+test "partial near plane clips a disk to its chord and retains its far tangent" {
+    let p = tessera.initial(tessera.Layer { shape:"disc" })
+    let m: Vec<f32> = [60.0,0.0,0.0,0.0, 0.0,80.0,0.0,0.0, 80.0,0.0,1.0,999.0, 1.0,1.0,1.0,1.0]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],[],1000.0,mut out)==1
+    assert near(out[0],-30.0/0.041)
+    assert out[2].abs()<0.0001
+    assert near(out[1],-40000.0) && near(out[3],40000.0)
+    m[11] = 1050.0
+    assert measure(p,m,[],[],1000.0,mut out)==0
+    assert measure(p,m,[],[],0.0,mut out)==1
+    assert out[2]==30.0
+    m[11] = 999.0
+    p[tessera.P_SHAPE] = 0.0
+    p[tessera.P_BEVEL] = 0.12
+    assert measure(p,m,[],[],1000.0,mut out)==1
+    assert near(out[1],-40000.0) && near(out[3],40000.0)
+    assert out[2].abs()<0.0001
+}
+
+test "hidden copies and zero-area planes do not emit handles" {
+    let p = tessera.initial(tessera.Layer { shape:"disc",size:20.0 })
+    let m = single(p)
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],[],1e18,mut out)==1
+    assert near(out[0],-10.0) && near(out[1],-10.0)
+    m[15] = 0.0
+    assert measure(p,m,[],[],1e18,mut out)==0
+    m[15] = 0.0001
+    assert measure(p,m,[],[],0.0,mut out)==0
+    m[15] = 1.0
+    m[1] = 20.0
+    m[4] = 20.0
+    assert measure(p,m,[],[],0.0,mut out)==0
+}
+
+test "near plane intersections on a triangle include both clipped edges" {
+    let p = tessera.initial(tessera.Layer { shape:"mesh",size:1.0 })
+    let m = single(p)
+    let v: Vec<f32> = [
+        -2.0,0.0,998.0,0.0,0.0,0.0,0.0,0.0,
+         2.0,0.0,998.0,0.0,0.0,0.0,0.0,0.0,
+         0.0,4.0,1000.0,0.0,0.0,0.0,0.0,0.0,
+    ]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,v,[],1000.0,mut out)==1
+    assert near(out[0],-1000.0) && near(out[2],1000.0)
+    assert near(out[1],0.0) && near(out[3],2000.0)
+}
+
+test "animated lettering ignores collapsed glyph markers" {
+    let p = tessera.initial(tessera.Layer { shape:"text",size:10.0,lettering:"typewriter" })
+    let m = single(p)
+    let v: Vec<f32> = [
+        -4.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,
+        -3.0,2.0,0.0,0.0,0.0,0.0,0.0,0.0,
+        -3.0,3.0,0.0,0.0,0.0,0.0,0.0,0.0,
+         8.0,9.0,0.0,0.0,0.0,0.0,0.0,0.0,
+         8.0,9.0,0.0,0.0,0.0,0.0,0.0,0.0,
+         8.0,9.0,0.0,0.0,0.0,0.0,0.0,0.0,
+    ]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,v,[],500.0,mut out)==1
+    assert out[0]==-40.0 && out[1]==20.0 && out[2]==-30.0 && out[3]==30.0
+    assert measure(p,m,v.view_of()[24..48],[],500.0,mut out)==0
+}
+test "three-dimensional text measures the visible glyphs of a moving title" {
+    let v = tessera.typeface.mesh("ЖА  WATER",0.26,0.12,1.3)?
+    let ranges = tessera.typeface.ranges("ЖА  WATER",0.26,0.12,1.3)?
+    let p = tessera.initial(tessera.Layer { shape:"letters",size:96.0,
+        lettering:"typewriter",x:172.0,y:-92.0,ry:27.0,rz:-8.0 })
+    let m = single(p)
+    let out = Vec.filled<f32>(4,0.0)
+    let visible = Vec.filled<f32>(v.len(),0.0)
+    assert tessera.lettering.apply(1,0,0.0,0.0,1.0,ranges,v,mut visible)==1
+    assert measure(p,m,visible,[],1200.0,mut out)==0
+    assert tessera.lettering.apply(1,0,0.12,0.0,1.0,ranges,v,mut visible)==1
+    assert measure(p,m,visible,[],1200.0,mut out)==1
+    let x = out[0]
+    let width = out[2]-x
+    assert width>20.0 && width<180.0
+    assert measure(p,m,v,[],1200.0,mut out)==1
+    assert near(out[0],x)
+    assert out[2]-x>width*4.0
+    assert out[0]<172.0 && out[2]>172.0 && out[1]< -92.0 && out[3]> -92.0
+}
+
+test "text and image planes use their fitted aspect without geometry expansion" {
+    let p = tessera.initial(tessera.Layer { shape:"text",x:-43.0,y:5.0,size:28.0 })
+    let m = single(p)
+    tessera.fit_sprites(4.0,mut m)
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],[],0.0,mut out)==1
+    assert out[2]-out[0]==112.0
+    assert out[3]-out[1]==28.0
+    assert out[0]+out[2]== -86.0
+    p[tessera.P_SHAPE]=19.0
+    assert measure(p,m,[],[],0.0,mut out)==1
+    assert out[2]-out[0]==112.0
+}
+
+test "size zero preserves visible links and ignores invisible strokes" {
+    let p = tessera.initial(tessera.Layer { size:0.0, stroke:4.0 })
+    let link: Vec<f32> = [2.0,-7.0,0.0,4.0, 27.0,16.0,0.0,4.0, 1.0,1.0,1.0,1.0, 1.0,1.0,1.0,0.5]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,[],[],link,1000.0,mut out)==1
+    assert out[0]==0.0 && out[1]== -9.0 && out[2]==29.0 && out[3]==18.0
+    link[11]=0.0
+    link[15]=0.0
+    assert measure(p,[],[],link,1000.0,mut out)==0
+    link[15]=1.0
+    link[3]=0.0
+    link[7]=0.0
+    assert measure(p,[],[],link,1000.0,mut out)==0
+    link[3]=4.0
+    link[7]=4.0
+    link[2]=1200.0
+    link[6]=1001.0
+    assert measure(p,[],[],link,1000.0,mut out)==0
+}
+
+test "depth scales line caps and near clipping interpolates both position and width" {
+    let p = tessera.initial(tessera.Layer { size:0.0 })
+    let link: Vec<f32> = [0.0,0.0,998.0,1.0, 4.0,0.0,1000.0,3.0, 1.0,1.0,1.0,1.0, 1.0,1.0,1.0,1.0]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,[],[],link,1000.0,mut out)==1
+    assert near(out[0],-250.0) && near(out[1],-1000.0)
+    assert near(out[2],3000.0) && near(out[3],1000.0)
+}
+
+test "combined bounds include visible endpoints outside the copy cluster" {
+    let p = tessera.initial(tessera.Layer { shape:"disc",size:20.0 })
+    let m = single(p)
+    let link: Vec<f32> = [0.0,0.0,0.0,4.0, 40.0,0.0,0.0,4.0, 1.0,1.0,1.0,1.0, 1.0,1.0,1.0,1.0]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],link,0.0,mut out)==1
+    assert out[0]== -10.0 && out[1]== -10.0 && out[2]==42.0 && out[3]==10.0
+    link[11]=0.0
+    link[15]=0.0
+    assert measure(p,m,[],link,0.0,mut out)==1
+    assert out[2]==10.0
+    p[tessera.P_OPACITY]=0.0
+    assert measure(p,m,[],link,0.0,mut out)==0
+}
+
+test "nearest snap wins with target order and center tie breaking" {
+    let b: Vec<f32> = [-10.0,-10.0,10.0,10.0]
+    let targets: Vec<f32> = [-20.0,-10.0,20.0,10.0, -19.0,-12.0,27.0,8.0]
+    let out = Vec.filled<f32>(8,0.0)
+    assert snap(b,targets,2.0,0.0,2.0,3,mut out)==3
+    assert out[0]==0.0 && out[1]==0.0
+    assert out[4]==0.0 && out[5]==0.0
+    assert out[6]==1.0 && out[7]==1.0
+    assert snap(b,targets,3.0,-1.8,2.0,3,mut out)==3
+    assert out[0]==4.0 && out[1]== -2.0
+    assert out[2]==4.0 && out[3]== -2.0
+    assert out[4]==1.0 && out[5]==1.0
+    assert snap(b,targets,3.0,-1.8,0.1,3,mut out)==0
+    assert out[0]==3.0 && out[1]== -1.8 && out[4]== -1.0 && out[5]== -1.0
+    assert snap(b,targets,0.0,0.0,0.0,2,mut out)==2
+    assert out[4]== -1.0 && out[5]==0.0
+}
+
+test "all 1024 guide rows are reachable and invalid rows are skipped" {
+    let guides = Vec.filled<f32>(4096,std.f32.NAN)
+    let box: Vec<f32> = [6.0,8.0,20.0,22.0]
+    let out = Vec.filled<f32>(8,0.0)
+    guides[4092] = 40.0
+    guides[4093] = 3.0
+    guides[4094] = 55.0
+    guides[4095] = 30.0
+    assert snap(box,guides,19.5,8.25,1.0,3,mut out)==3
+    assert out[0]==20.0 && out[1]==8.0
+    assert out[4]==1023.0 && out[5]==1023.0
+    assert out[6]==2.0 && out[7]==2.0
+}
+
+@budget(max_heap_allocs:0, max_buffer_copies:0)
+priv fn check_large(p: [f32], m: [f32], mesh: [f32], guides:[f32], mut dst: [f32], mut result:[f32]) {
+    assert measure(p,m,mesh,[],1600.0,mut dst)==2
+    assert snap(dst,guides,0.0,0.0,8.0,3,mut result)<=3
+}
+
+test "large instanced batches bound work and use no frame allocations" {
+    let p = tessera.initial(tessera.Layer {
+        shape:"cube", count:65536.0, layout:"grid", size:6.0, radius:280.0, x:45.0, turn:32.0 })
+    let m = Vec.filled<f32>(65536*16,0.0)
+    let mesh = Vec.filled<f32>(36*8,0.0)
+    assert tessera.sample(p,[],mut m)==65536
+    assert tessera.mesh.emit(8,0,mut mesh)==36
+    let out = Vec.filled<f32>(4,0.0)
+    let result = Vec.filled<f32>(8,0.0)
+    check_large(p,m,mesh,[-600.0,-400.0,600.0,400.0],mut out,mut result)
+    assert out[0]< -235.0 && out[1]< -280.0 && out[2]>325.0 && out[3]>280.0
+    // Keep only the last copy visible. Measuring it costs 36 vertices.
+    for j in 0..65535u64 { m[16*j+15] = 0.0 }
+    assert measure(p,m,mesh,[],1600.0,mut out)==1
+    assert out[2]-out[0]<12.0 && out[3]-out[1]<12.0
+}
+test "hidden copies neither expand the active box nor reappear past a large lens" {
+    let p = tessera.initial(tessera.Layer { shape:"rect",size:40.0,bevel:0.31 })
+    let m: Vec<f32> = [
+        40.0,0.0,0.0,-64.0, 0.0,12.0,0.0,21.0, 4.0,0.0,12.0,0.0, 1.0,1.0,1.0,1.0,
+        78.0,0.0,0.0,990.0, 0.0,92.0,0.0,66.0, 0.0,0.0,12.0,1.0, 1.0,1.0,1.0,0.0,
+    ]
+    let out = Vec.filled<f32>(4,0.0)
+    assert measure(p,m,[],[],std.f32.MAX,mut out)==1
+    assert out[0]== -84.0 && out[1]==15.0 && out[2]== -44.0 && out[3]==27.0
+    m[31] = 1.0
+    m[27] = 1e30
+    assert measure(p,m,[],[],1e29,mut out)==1
+    assert out[0]== -84.0 && out[1]==15.0 && out[2]== -44.0 && out[3]==27.0
+    p[tessera.P_REVEAL] = 0.0
+    assert measure(p,m,[],[],0.0,mut out)==0
+    assert out[0]==0.0 && out[1]==0.0 && out[2]==0.0 && out[3]==0.0
+}
+
+test "empty and malformed buffers do not retain previous handles or guides" {
+    let p = tessera.initial(tessera.Layer { shape:"rect",size:80.0 })
+    let m = single(p)
+    let out = Vec.filled<f32>(8,42.0)
+    assert measure([],m,[],[],0.0,mut out)==0
+    assert out[0]==0.0 && out[3]==0.0 && out[4]==42.0
+    assert measure(p,[1.0],[],[],0.0,mut out)==0
+    assert measure(p,m,[0.0],[],0.0,mut out)==0
+    assert measure(p,m,[],[1.0],0.0,mut out)==0
+    assert measure(p,m,[],[],-1.0,mut out)==0
+    assert measure(p,m,[],[],std.f32.INFINITY,mut out)==0
+    assert measure(p,m,[],[],std.f32.NAN,mut out)==0
+    assert measure(p,[],[],[],0.0,mut out)==0
+    p[tessera.P_SHAPE]=std.f32.NAN
+    assert measure(p,m,[],[],0.0,mut out)==0
+    let box: Vec<f32> = [-1.0,-1.0,1.0,1.0]
+    assert snap(box,box,1.0,2.0,3.0,3,mut out)==3
+    assert snap(box,[1.0],1.0,2.0,3.0,3,mut out)==0
+    assert out[0]==1.0 && out[1]==2.0 && out[2]==0.0 && out[3]==0.0
+    assert out[4]== -1.0 && out[5]== -1.0 && out[6]== -1.0 && out[7]== -1.0
+    assert snap(box,box,1.0,2.0,std.f32.NAN,3,mut out)==0
+    assert snap(box,box,std.f32.INFINITY,2.0,3.0,3,mut out)==0
+    assert out[0]==0.0 && out[1]==2.0
+    let too_many = Vec.filled<f32>(4100,0.0)
+    assert snap(box,too_many,0.0,0.0,3.0,3,mut out)==0
+    let short = Vec.filled<f32>(3,9.0)
+    assert measure(p,m,[],[],0.0,mut short)==0
+    assert snap(box,box,0.0,0.0,3.0,3,mut short)==0
+    assert short[0]==9.0 && short[2]==9.0
+}
+
+test "independent axes can snap to two different pieces of artwork" {
+    let box: Vec<f32> = [-15.0,-5.0,15.0,5.0]
+    let guides: Vec<f32> = [-100.0,-100.0,100.0,100.0, 60.0,40.0,90.0,60.0, 2.0,-40.0,20.0,-28.0]
+    let out = Vec.filled<f32>(8,0.0)
+    assert snap(box,guides,44.5,-21.5,2.0,3,mut out)==3
+    assert out[0]==45.0 && out[1]== -23.0
+    assert out[2]==60.0 && out[3]== -28.0
+    assert out[4]==1.0 && out[5]==2.0
+    assert out[6]==2.0 && out[7]==0.0
+}
+test "drag a disc near the canvas center" {
+    let p = tessera.initial(tessera.Layer { shape:"disc", x:-38.0, y:12.0, size:20.0 })
+    let m = Vec.filled<f32>(16,0.0)
+    let box = Vec.filled<f32>(4,0.0)
+    let guides: Vec<f32> = [-960.0,-540.0,960.0,540.0]
+    let out = Vec.filled<f32>(8,0.0)
+    assert tessera.sample(p,[],mut m)==1
+    assert tessera.bounds.measure(p,m,[],[],0.0,mut box)==1
+    assert tessera.bounds.snap(box,guides,36.0,-11.0,3.0,3,mut out)==3
+    assert out[0]==38.0 && out[1]== -12.0
+}

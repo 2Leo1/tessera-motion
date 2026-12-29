@@ -1,0 +1,229 @@
+namespace tessera.bounds
+
+// All points are in logical, centered canvas coordinates. Work in f64 so a
+// large zoom or an off-axis pivot does not lose the smaller side of a shape.
+priv const NEAR: f64 = 0.001
+priv const WORK: u64 = 300000
+
+@derive(Copy)
+priv struct Span {
+    lo: f64 = std.f64.INFINITY
+    hi: f64 = std.f64.NEG_INFINITY
+}
+
+@derive(Copy)
+priv struct Rect {
+    x: Span = Span {}
+    y: Span = Span {}
+}
+
+@derive(Copy)
+priv struct Point {
+    x: f64
+    y: f64
+    w: f64
+}
+
+@inline(always)
+priv fn extend(mut span: Span, value: f64) {
+    span.lo = span.lo.min(value)
+    span.hi = span.hi.max(value)
+}
+
+@inline(always)
+priv fn include(mut rect: Rect, p: Point) {
+    if p.w < NEAR { return }
+    let scale = 1.0 / p.w
+    extend(mut rect.x,p.x*scale)
+    extend(mut rect.y,p.y*scale)
+}
+
+@inline(always)
+priv fn clip(mut rect: Rect, a: Point, b: Point) {
+    if (a.w < NEAR) == (b.w < NEAR) { return }
+    let t = (NEAR-a.w)/(b.w-a.w)
+    extend(mut rect.x,(a.x+(b.x-a.x)*t)/NEAR)
+    extend(mut rect.y,(a.y+(b.y-a.y)*t)/NEAR)
+}
+
+@inline(always)
+priv fn row(m: [f32], k: u64, x: f64, y: f64, z: f64) -> f64 {
+    m[k].to_f64()*x + m[k+1].to_f64()*y + m[k+2].to_f64()*z + m[k+3].to_f64()
+}
+
+@inline(always)
+priv fn project(m: [f32], i: u64, inv: f64, x: f64, y: f64, z: f64) -> Point {
+    Point { x:row(m,i,x,y,z), y:row(m,i+4,x,y,z), w:1.0-row(m,i+8,x,y,z)*inv }
+}
+
+@inline(always)
+priv fn vertex(m: [f32], i: u64, inv: f64, mesh: [f32], k: u64) -> Point {
+    project(m,i,inv,mesh[k].to_f64(),mesh[k+1].to_f64(),mesh[k+2].to_f64())
+}
+
+// All extrema of a projected triangle with positive W occur at vertices.
+// Triangles that cross the eye plane also contribute clipped edge endpoints.
+priv fn triangles(mut rect: Rect, m: [f32], i: u64, inv: f64, mesh: [f32]) {
+    for j in 0..mesh.len()/24 {
+        let k = 24*j
+        let a = vertex(m,i,inv,mesh,k)
+        let b = vertex(m,i,inv,mesh,k+8)
+        let c = vertex(m,i,inv,mesh,k+16)
+        // A hidden glyph is a set of triangles collapsed at its own
+        // anchor. Several such anchors need not coincide. Test area in
+        // homogeneous coordinates so a point on the eye plane is safe.
+        let bx = b.x-a.x
+        let by = b.y-a.y
+        let bw = b.w-a.w
+        let cx = c.x-a.x
+        let cy = c.y-a.y
+        let cw = c.w-a.w
+        if a.w*(bx*cy-by*cx)+a.x*(by*cw-bw*cy)+a.y*(bw*cx-bx*cw) == 0.0 { continue }
+        include(mut rect,a)
+        include(mut rect,b)
+        include(mut rect,c)
+        if a.w < NEAR || b.w < NEAR || c.w < NEAR {
+            clip(mut rect,a,b)
+            clip(mut rect,b,c)
+            clip(mut rect,c,a)
+        }
+    }
+}
+
+@derive(Copy)
+priv struct Local {
+    x: Span = Span {}
+    y: Span = Span {}
+    z: Span = Span {}
+}
+
+priv fn local_box(mesh: [f32]) -> Local {
+    let b = Local {}
+    for j in 0..mesh.len()/24 {
+        let k = j*24
+        let ux = mesh[k+8].to_f64()-mesh[k].to_f64()
+        let uy = mesh[k+9].to_f64()-mesh[k+1].to_f64()
+        let uz = mesh[k+10].to_f64()-mesh[k+2].to_f64()
+        let vx = mesh[k+16].to_f64()-mesh[k].to_f64()
+        let vy = mesh[k+17].to_f64()-mesh[k+1].to_f64()
+        let vz = mesh[k+18].to_f64()-mesh[k+2].to_f64()
+        if uy*vz==uz*vy && uz*vx==ux*vz && ux*vy==uy*vx { continue }
+        for index in 0..3u64 {
+            let at = k+index*8
+            extend(mut b.x,mesh[at].to_f64())
+            extend(mut b.y,mesh[at+1].to_f64())
+            extend(mut b.z,mesh[at+2].to_f64())
+        }
+    }
+    b
+}
+
+// Work scales as O(vertices + copies) above the exact triangle budget.
+// Transform a tight local box, including intersections of its twelve edges
+// with the near plane, so no extreme is lost by sparse vertex sampling.
+priv fn envelope(mut rect: Rect, m: [f32], i: u64, inv: f64, bounds: Local) {
+    let a = project(m,i,inv,bounds.x.lo,bounds.y.lo,bounds.z.lo)
+    let b = project(m,i,inv,bounds.x.hi,bounds.y.lo,bounds.z.lo)
+    let c = project(m,i,inv,bounds.x.hi,bounds.y.hi,bounds.z.lo)
+    let d = project(m,i,inv,bounds.x.lo,bounds.y.hi,bounds.z.lo)
+    let e = project(m,i,inv,bounds.x.lo,bounds.y.lo,bounds.z.hi)
+    let f = project(m,i,inv,bounds.x.hi,bounds.y.lo,bounds.z.hi)
+    let g = project(m,i,inv,bounds.x.hi,bounds.y.hi,bounds.z.hi)
+    let h = project(m,i,inv,bounds.x.lo,bounds.y.hi,bounds.z.hi)
+    include(mut rect,a)
+    include(mut rect,b)
+    include(mut rect,c)
+    include(mut rect,d)
+    include(mut rect,e)
+    include(mut rect,f)
+    include(mut rect,g)
+    include(mut rect,h)
+    if inv == 0.0 { return }
+    clip(mut rect,a,b)
+    clip(mut rect,b,c)
+    clip(mut rect,c,d)
+    clip(mut rect,d,a)
+    clip(mut rect,e,f)
+    clip(mut rect,f,g)
+    clip(mut rect,g,h)
+    clip(mut rect,h,e)
+    clip(mut rect,a,e)
+    clip(mut rect,b,f)
+    clip(mut rect,c,g)
+    clip(mut rect,d,h)
+}
+
+@inline(always)
+priv fn drawable(m: [f32], i: u64) -> bool {
+    m[i+15]>=0.001 && (m[i]!=0.0 || m[i+1]!=0.0 || m[i+4]!=0.0 ||
+                      m[i+5]!=0.0 || m[i+8]!=0.0 || m[i+9]!=0.0)
+}
+
+// Revealing a small part of a large field can still fit the exact path.
+// Most batches either fit outright or exceed the budget after a few copies.
+priv fn over_budget(m: [f32], vertices: u64) -> bool {
+    if (m.len()/16)*vertices<=WORK { return false }
+    let used = 0u64
+    for j in 0..m.len()/16 {
+        if !drawable(m,16*j) { continue }
+        used += vertices
+        if used>WORK { return true }
+    }
+    false
+}
+
+/// Geometric footprint of one exposure in logical pixels relative to canvas
+/// center. The instances already include parents, aspect fitting and camera.
+/// Returns zero for empty, one for exact, two for a conservative mesh box.
+pub fn measure(p: [f32], m: [f32], mesh: [f32], links: [f32], lens: f32, mut out: [f32]) -> u32 {
+    if out.len() < 4 { return 0 }
+    for i in 0..4u64 { out[i] = 0.0 }
+    if p.len() < tessera.WIDTH || m.len()%16!=0 || links.len()%16!=0 ||
+        mesh.len()%24!=0 || m.len()>16*65536 || links.len()>16*131072 ||
+        mesh.len()>8*300000 || !lens.is_finite() || lens<0.0 ||
+        !p[tessera.P_OPACITY].is_finite() || !p[tessera.P_REVEAL].is_finite() ||
+        !p[tessera.P_SIZE].is_finite() || !p[tessera.P_BEVEL].is_finite() ||
+        p[tessera.P_OPACITY]<=0.0 || p[tessera.P_REVEAL]<=0.0 { return 0 }
+    let kind = p[tessera.P_SHAPE].to_u32_sat()
+    if kind==22 || kind>23 || kind.to_f32()!=p[tessera.P_SHAPE] { return 0 }
+    let sprite = kind==19 || kind==20 || (kind==18 && p[tessera.P_LETTERING]==0.0)
+    let flat = kind<=2 || sprite
+    let wire = kind==2 || (kind<=2 && p[tessera.P_MATERIAL]==4.0)
+    let bevel = if kind==1 || kind==2 { 0.5f64 }
+        else if kind==0 { p[tessera.P_BEVEL].to_f64().clamp(0.0,0.5) }
+        else { 0.0f64 }
+    let inv = if lens>0.0 { 1.0/lens.to_f64() } else { 0.0f64 }
+    let box = Rect {}
+    let result = 1u32
+    if !links.is_empty() { strokes(mut box,links,inv) }
+    if p[tessera.P_SIZE]>0.0 && (!wire || p[tessera.P_STROKE]>0.0) && (flat || !mesh.is_empty()) {
+        let coarse = !flat && over_budget(m,mesh.len()/8)
+        let local = if coarse { local_box(mesh) } else { Local {} }
+        for j in 0..m.len()/16 {
+            let i = 16*j
+            if !drawable(m,i) { continue }
+            if flat { plane(mut box,m,i,inv,bevel) }
+            else if coarse {
+                if local.x.lo>local.x.hi { break }
+                envelope(mut box,m,i,inv,local)
+                result = 2
+            } else { triangles(mut box,m,i,inv,mesh) }
+        }
+    }
+    let x = box.x.lo.to_f32()
+    let y = box.y.lo.to_f32()
+    let u = box.x.hi.to_f32()
+    let v = box.y.hi.to_f32()
+    if !x.is_finite() || !y.is_finite() || !u.is_finite() || !v.is_finite() ||
+        x>=u || y>=v { return 0 }
+    out[0] = x
+    out[1] = y
+    out[2] = u
+    out[3] = v
+    result
+}
+
+@export("tm_bounds")
+pub fn measure_api(p: [f32], m: [f32], mesh: [f32], links: [f32], lens: f32, mut out: [f32]) -> u32 {
+    measure(p,m,mesh,links,lens,mut out)
+}

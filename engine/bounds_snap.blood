@@ -1,0 +1,92 @@
+namespace tessera.bounds
+
+@derive(Copy)
+priv struct Match {
+    distance: f64
+    delta: f64 = 0.0
+    line: f32 = 0.0
+    index: f32 = -1.0
+    anchor: f32 = -1.0
+}
+
+@inline(always)
+priv fn candidate(mut best: Match, source: f64, target: f64, index: u64, anchor: f32) {
+    let correction = target-source
+    let d = correction.abs()
+    // A strict comparison after the first hit gives a stable tie break.
+    if d < best.distance || (d == best.distance && best.index < 0.0) {
+        best.distance = d
+        best.delta = correction
+        best.line = target.to_f32()
+        best.index = index.to_f32()
+        best.anchor = anchor
+    }
+}
+
+@inline
+priv fn compare(mut best: Match, a: f64, b: f64, c: f64, d: f64, index: u64) {
+    candidate(mut best,(a+b)*0.5,(c+d)*0.5,index,1.0)
+    candidate(mut best,a,c,index,0.0)
+    candidate(mut best,b,d,index,2.0)
+    candidate(mut best,a,d,index,0.0)
+    candidate(mut best,b,c,index,2.0)
+}
+
+@inline
+priv fn valid_box(box: [f32], i: u64) -> bool {
+    box[i].is_finite() && box[i+1].is_finite() &&
+    box[i+2].is_finite() && box[i+3].is_finite() &&
+    box[i] <= box[i+2] && box[i+1] <= box[i+3]
+}
+
+/// Snap a moving rectangle against a list of canvas or artwork rectangles.
+/// Use bits one and two to enable X and Y respectively. Both input and result
+/// offsets are relative to the box at the start of the drag.
+pub fn snap(box: [f32], targets: [f32], dx: f32, dy: f32, tolerance: f32,
+            axes: u32, mut out: [f32]) -> u32 {
+    if out.len() < 8 { return 0 }
+    out[0] = if dx.is_finite() { dx } else { 0.0 }
+    out[1] = if dy.is_finite() { dy } else { 0.0 }
+    out[2] = 0.0
+    out[3] = 0.0
+    for i in 4..8u64 { out[i] = -1.0 }
+    if box.len()<4 || targets.len()%4!=0 || targets.len()>4096 || axes==0 || axes>3 ||
+        !valid_box(box,0) || !dx.is_finite() || !dy.is_finite() ||
+        !tolerance.is_finite() || tolerance<0.0 { return 0 }
+    let left = box[0].to_f64()+dx.to_f64()
+    let top = box[1].to_f64()+dy.to_f64()
+    let right = box[2].to_f64()+dx.to_f64()
+    let bottom = box[3].to_f64()+dy.to_f64()
+    let x = Match { distance:tolerance.to_f64() }
+    let y = Match { distance:tolerance.to_f64() }
+    for i in 0..targets.len()/4 {
+        let j = 4*i
+        if !valid_box(targets,j) { continue }
+        if axes & 1 != 0 { compare(mut x,left,right,targets[j].to_f64(),targets[j+2].to_f64(),i) }
+        if axes & 2 != 0 { compare(mut y,top,bottom,targets[j+1].to_f64(),targets[j+3].to_f64(),i) }
+    }
+    let result = 0u32
+    let tx = (dx.to_f64()+x.delta).to_f32()
+    let ty = (dy.to_f64()+y.delta).to_f32()
+    if x.index>=0.0 && tx.is_finite() {
+        out[0] = tx
+        out[2] = x.line
+        out[4] = x.index
+        out[6] = x.anchor
+        result += 1
+    }
+    if y.index>=0.0 && ty.is_finite() {
+        out[1] = ty
+        out[3] = y.line
+        out[5] = y.index
+        out[7] = y.anchor
+        result += 2
+    }
+    result
+}
+
+@export("tm_snap")
+pub fn snap_api(box: [f32], targets: [f32], dx: f32, dy: f32, tolerance: f32,
+                axes: u32, mut out: [f32]) -> u32 {
+    snap(box,targets,dx,dy,tolerance,axes,mut out)
+}

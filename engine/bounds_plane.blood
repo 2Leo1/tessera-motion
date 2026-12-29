@@ -1,0 +1,121 @@
+namespace tessera.bounds
+
+// One screen axis of a projected circle is (c + dot(a,u)) / (w + dot(b,u))
+// on the unit disk u. A tangent has (t*w-c)^2 = dot(a-t*b,a-t*b).
+@inline
+priv fn circle_axis(mut span: Span, c: f64, w: f64, ax: f64, ay: f64,
+                    bx: f64, by: f64, bb: f64) {
+    if bb == 0.0 {
+        let reach = (ax*ax+ay*ay).sqrt()
+        extend(mut span,(c-reach)/w)
+        extend(mut span,(c+reach)/w)
+        return
+    }
+    let nx = w*ay-c*by
+    let ny = c*bx-w*ax
+    let norm = nx*nx+ny*ny
+    let cross = ax*by-ay*bx
+    let disc = norm-cross*cross
+    let cut = NEAR-w
+    if cut < 0.0 && cut*cut >= bb {
+        // Both tangents are visible. This form of the discriminant avoids
+        // subtracting two nearly equal squared center coordinates.
+        let scale = 1.0/(w*w-bb)
+        let center = c*w-ax*bx-ay*by
+        let reach = disc.max(0.0).sqrt()
+        extend(mut span,(center-reach)*scale)
+        extend(mut span,(center+reach)*scale)
+        return
+    }
+    // Clipped disk. Always include both ends of the chord on the near
+    // plane. Recover the tangent points themselves before accepting them.
+    let center = c+cut*(ax*bx+ay*by)/bb
+    let reach = cross.abs()*(bb-cut*cut).max(0.0).sqrt()/bb
+    extend(mut span,(center-reach)/NEAR)
+    extend(mut span,(center+reach)/NEAR)
+    if disc < 0.0 || norm == 0.0 { return }
+    let root = disc.sqrt()
+    for side in 0..2u64 {
+        let s = if side == 0 { root } else { -root }
+        let x = (nx*cross-ny*s)/norm
+        let y = (ny*cross+nx*s)/norm
+        let denominator = w+bx*x+by*y
+        if denominator >= NEAR { extend(mut span,(c+ax*x+ay*y)/denominator) }
+    }
+}
+
+@inline
+priv fn disk(mut rect: Rect, m: [f32], i: u64, inv: f64, center: Point, radius: f64) {
+    let a = -m[i+8].to_f64()*inv*radius
+    let b = -m[i+9].to_f64()*inv*radius
+    let bb = a*a+b*b
+    let cut = NEAR-center.w
+    if cut > 0.0 && cut*cut > bb { return }
+    circle_axis(mut rect.x,center.x,center.w,m[i].to_f64()*radius,m[i+1].to_f64()*radius,a,b,bb)
+    circle_axis(mut rect.y,center.y,center.w,m[i+4].to_f64()*radius,m[i+5].to_f64()*radius,a,b,bb)
+}
+
+// The convex hull of four equal disks gives the rounded rectangle exactly.
+// When the hull crosses the near plane, the straight joins can contribute
+// two additional extrema between the visible arcs.
+priv fn plane(mut rect: Rect, m: [f32], i: u64, inv: f64, radius: f64) {
+    let w = 1.0-m[i+11].to_f64()*inv
+    let reach = 0.5*inv*(m[i+8].to_f64().abs()+m[i+9].to_f64().abs())
+    if w+reach < NEAR { return }
+    let x = m[i+3].to_f64()
+    let y = m[i+7].to_f64()
+    let a0 = m[i].to_f64()
+    let a1 = m[i+1].to_f64()
+    let b0 = m[i+4].to_f64()
+    let b1 = m[i+5].to_f64()
+    let c0 = -m[i+8].to_f64()*inv
+    let c1 = -m[i+9].to_f64()*inv
+    if w*(a0*b1-a1*b0)+x*(b0*c1-b1*c0)+y*(c0*a1-c1*a0) == 0.0 { return }
+    if radius == 0.5 {
+        disk(mut rect,m,i,inv,Point { x,y,w },radius)
+        return
+    }
+    let d = 0.5-radius
+    if reach == 0.0 {
+        // Constant depth turns the four corner disks into one common
+        // ellipse added to the inner rectangle. Only two lengths are needed.
+        let dx = d*(a0.abs()+a1.abs())
+        let dy = d*(b0.abs()+b1.abs())
+        if radius > 0.0 {
+            dx += radius*(a0*a0+a1*a1).sqrt()
+            dy += radius*(b0*b0+b1*b1).sqrt()
+        }
+        extend(mut rect.x,(x-dx)/w)
+        extend(mut rect.x,(x+dx)/w)
+        extend(mut rect.y,(y-dy)/w)
+        extend(mut rect.y,(y+dy)/w)
+        return
+    }
+    let a = project(m,i,inv,-d,-d,0.0)
+    let b = project(m,i,inv,d,-d,0.0)
+    let c = project(m,i,inv,d,d,0.0)
+    let e = project(m,i,inv,-d,d,0.0)
+    if radius == 0.0 {
+        include(mut rect,a)
+        include(mut rect,b)
+        include(mut rect,c)
+        include(mut rect,e)
+        if w-reach < NEAR {
+            clip(mut rect,a,b)
+            clip(mut rect,b,c)
+            clip(mut rect,c,e)
+            clip(mut rect,e,a)
+        }
+    } else {
+        disk(mut rect,m,i,inv,a,radius)
+        disk(mut rect,m,i,inv,b,radius)
+        disk(mut rect,m,i,inv,c,radius)
+        disk(mut rect,m,i,inv,e,radius)
+        if w-reach < NEAR {
+            clip(mut rect,project(m,i,inv,-d,-0.5,0.0),project(m,i,inv,d,-0.5,0.0))
+            clip(mut rect,project(m,i,inv,-d,0.5,0.0),project(m,i,inv,d,0.5,0.0))
+            clip(mut rect,project(m,i,inv,-0.5,-d,0.0),project(m,i,inv,-0.5,d,0.0))
+            clip(mut rect,project(m,i,inv,0.5,-d,0.0),project(m,i,inv,0.5,d,0.0))
+        }
+    }
+}

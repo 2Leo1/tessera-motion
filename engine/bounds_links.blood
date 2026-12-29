@@ -1,0 +1,69 @@
+namespace tessera.bounds
+
+@derive(Copy)
+priv struct Tip {
+    x: f64
+    y: f64
+    w: f64
+    r: f64
+    alpha: f64
+}
+
+@inline
+priv fn tip(links: [f32], i: u64, inv: f64) -> Tip {
+    Tip {
+        x:links[i].to_f64(), y:links[i+1].to_f64(), w:1.0-links[i+2].to_f64()*inv,
+        r:links[i+3].to_f64()*0.5, alpha:links[i+11].to_f64(),
+    }
+}
+
+@inline
+priv fn cropped(a: Tip, b: Tip) -> Tip {
+    let t = (NEAR-a.w)/(b.w-a.w)
+    Tip {
+        x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, w:NEAR,
+        r:a.r+(b.r-a.r)*t, alpha:a.alpha+(b.alpha-a.alpha)*t,
+    }
+}
+
+@inline
+priv fn cap_axis(mut span: Span, a: f64, b: f64, r: f64, s: f64, normal: f64) {
+    if b>=a {
+        extend(mut span,(a-r).min(b-s*normal))
+        extend(mut span,(b+s).max(a+r*normal))
+    } else {
+        extend(mut span,(b-s).min(a-r*normal))
+        extend(mut span,(a+r).max(b+s*normal))
+    }
+}
+
+priv fn strokes(mut rect: Rect, links: [f32], inv: f64) {
+    for j in 0..links.len()/16 {
+        let i = 16*j
+        let a = tip(links,i,inv)
+        let b = tip(links,i+4,inv)
+        if a.w<NEAR && b.w<NEAR { continue }
+        if a.w<NEAR { a = cropped(a,b) }
+        if b.w<NEAR { b = cropped(b,a) }
+        if a.alpha.max(b.alpha)<0.001 || a.r.max(b.r)<=0.0 { continue }
+        let x = a.x/a.w
+        let y = a.y/a.w
+        let u = b.x/b.w
+        let v = b.y/b.w
+        let r = a.r.max(0.0)/a.w
+        let s = b.r.max(0.0)/b.w
+        let dx = (u-x).abs()
+        let dy = (v-y).abs()
+        let n = (dx*dx+dy*dy).sqrt()
+        if n < 0.0000001 {
+            if a.alpha<0.001 || r<=0.0 { continue }
+            extend(mut rect.x,x-r)
+            extend(mut rect.x,x+r)
+            extend(mut rect.y,y-r)
+            extend(mut rect.y,y+r)
+        } else {
+            cap_axis(mut rect.x,x,u,r,s,dy/n)
+            cap_axis(mut rect.y,y,v,r,s,dx/n)
+        }
+    }
+}
