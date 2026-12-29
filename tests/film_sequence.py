@@ -122,8 +122,9 @@ def roundtrip(directory, browser):
     assert rgba(whole, 36, 66, 27) == A+"ff"
     assert rgba(whole, 36, 30, 27) == GREEN+"ff"
     parts = []
+    split = opts if browser else [*opts, "--jobs", "3"]
     for lo, hi in [(first, 1241), (1241, end)]:
-        render(scene, output, *opts, "--start", f"{lo}f", "--end", f"{hi}f", "--force")
+        render(scene, output, *split, "--start", f"{lo}f", "--end", f"{hi}f", "--force")
         parts.append(pixels(output))
     assert b"".join(parts) == whole, "A split inside the transition changed a frame"
     render(scene, output, *opts, "--start", f"{2*first}f", "--fps", str(2*rate), "--force")

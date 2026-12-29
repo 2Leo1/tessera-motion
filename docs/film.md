@@ -20,6 +20,18 @@ python3 tools/film.py examples/01-solar-silk.tessera native.mp4 --backend native
 
 The native CLI reports which layers require Studio. It applies bloom from frame brightness, grain, vignette, RGB split and mirrors on the CPU. Per-layer glow needs WebGL 2. The exporter automatically requests [RGBA frames](alpha.md) for transparent scenes and for edits with transparent sources. It uses RGB24 for opaque projects.
 
+## Render several frames at once
+
+For CPU-heavy scenes, try four concurrent native frames. The following command renders two seconds at full resolution and writes a lossless movie.
+
+```sh
+python3 tools/film.py examples/02-china-blue.tessera proof.mkv --backend native --jobs 4 --end 2
+```
+
+`--jobs N` (or `-j N`) accepts integers from 1 to 64 with `--backend native`. One frame at a time is the default. The native renderer caps concurrency at the available processors, frame count and working memory budget. It delivers frames in timeline order to a single FFmpeg process. That keeps the same timing and detail for scenes and sequences.
+
+At large resolutions or with high `--samples`, each worker needs more memory. Start with two or four workers and time a representative section. FFmpeg chooses its own encoder threads. If encoding already uses most of the CPU, extra render workers may have little effect. Older Tessera binaries can still render serially when you omit `--jobs`.
+
 ## Render a sequence
 
 Save a sequence from Studio and pass the resulting `.tessera` file to the same command. A v2 sequence keeps its source scenes inside the document. The edit rate sets the length of a clip in frames. The source rate sets the unit of `in_frame`. An incoming transition overlaps the previous clip, so two 180-frame clips with a 24-frame transition produce 336 frames. At 60 fps the film lasts 5.6 seconds.
@@ -82,11 +94,11 @@ python3 tools/film.py "My scene.tessera" "Check.mkv" --fps 60 --start 180f --end
 
 The script returns zero only after FFmpeg reports the expected frame count and both child processes finish successfully. It writes beside the destination, then publishes the finished movie. Use `--force` to let it replace an existing movie after a successful render. Press Ctrl+C to cancel. The previous movie stays in place. `--quiet` hides progress messages.
 
-The Studio adapter sends one lossless PNG at a time. The native CLI streams RGB24 directly. Neither path captures the desktop or starts a web server.
+The Studio adapter sends one lossless PNG at a time. The native CLI streams ordered RGB24 or RGBA8 frames directly, including when several workers are active. Neither path captures the desktop or starts a web server.
 
 ### Verify your environment
 
-The integration tests require `ffprobe`, the native binary and all four encoders. Add one or more browser names to check Studio. The long test samples a small 213-second scene at 60 fps and checks an isolated audio impulse near the end.
+The integration tests require `ffprobe`, a native binary with `--jobs` support and all four encoders. They compare decoded RGBA and audio samples from serial and parallel renders. Add one or more browser names to check Studio. The long test samples a small 213-second scene at 60 fps and checks an isolated audio impulse near the end.
 
 ```sh
 python3 tests/film.py

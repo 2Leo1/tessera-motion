@@ -6,6 +6,7 @@ import array
 import json
 import os
 from pathlib import Path
+import runpy
 import signal
 import struct
 import subprocess
@@ -128,6 +129,44 @@ def backend(directory, browser=None):
     print("PASS", browser or "native", "4 movie formats, frame count, hold, sample-exact click, alpha and color")
 
 
+def parallel(directory):
+    scene = directory / "jobs.tessera"
+    sound = directory / "jobs.wav"
+    out = directory / "jobs.mkv"
+    write(scene, transparent=True, layers=[dict(
+        shape="disc", size=18, color="#ef4809", opacity=.71, echoes=4, shutter=.13,
+        keys=[dict(field="x", time=0, value=-54, ease="linear"),
+              dict(field="x", time=1, value=54)])])
+    click(sound, 44100, 4410)
+    # Pixel equality alone cannot catch a silently ignored job argument.
+    command = runpy.run_path(str(SCRIPT))["renderer"]
+    args = argparse.Namespace(backend="native", scene=scene, quality="auto", scale=1, samples=2, jobs=None)
+    job = dict(start=1/60, end=38/60, fps=60, transparent=True)
+    single = command(args, job)
+    assert "--jobs" not in single and "--rgba" in single
+    args.jobs = 3
+    multiple = command(args, job)
+    assert multiple[multiple.index("--jobs") + 1] == "3" and "--rgba" in multiple
+    opts = ["--backend", "native", "--samples", "2", "--start", "1f", "--audio", sound, "--force"]
+    reference = None
+    for flags in [(), ("--jobs", "1"), ("-j", "3"), ("--jobs", "64")]:
+        render(scene, out, *opts, "--end", "38f", *flags)
+        rgba = decode(out, "-an", "-pix_fmt", "rgba", "-f", "rawvideo")
+        pcm = samples(out)
+        if reference is None:
+            stride = 128*72*4
+            assert len(rgba) == stride*37
+            assert len({rgba[i:i+stride] for i in range(0, len(rgba), stride)}) == 37
+            assert any(0 < a < 255 for a in rgba[3::4])
+            assert len(pcm) == 37*800 and max(range(len(pcm)), key=lambda i: abs(pcm[i])) == 4000
+            reference = rgba, pcm
+        else:
+            assert (rgba, pcm) == reference, f"Native frame or audio order changed with {flags}"
+    render(scene, out, *opts, "--jobs", "64", "--end", "2f")
+    assert probe(out)[0]["nb_read_frames"] == "1"
+    print("PASS native concurrent render, 37 unique RGBA frames, supersampling, audio and one-frame tail")
+
+
 def failures(directory):
     scene = directory / "input.tessera"
     out = directory / "existing.mov"
@@ -138,25 +177,33 @@ def failures(directory):
     for flags in [[], ["--force", "--fps", "0"], ["--force", "--scale", "nan"],
                   ["--force", "--end", "0"], ["--force", "--quality", "invalid"],
                   ["--force", "--audio", "missing.wav"], ["--force", "--audio", scene],
+                  ["--force", "--audio", scene, "--jobs", "4"],
                   ["--force", "--browser", "chromium"]]:
         render(scene, out, *opts, *flags, succeeds=False)
         assert out.read_bytes() == original
+    for flags in [[*opts, "--jobs", "0"], [*opts, "-j", "-1"], [*opts, "--jobs", "65"],
+                  [*opts, "--jobs", "1.5"], ["--backend", "studio", "--jobs", "1"]]:
+        error = render(scene, out, "--force", *flags, succeeds=False)
+        assert "--jobs" in error and out.read_bytes() == original, error
     render(scene, scene, *opts, "--force", "--format", "mp4", succeeds=False)
     assert json.loads(scene.read_text(encoding="utf-8"))["layers"]
     write(scene, layers=[dict(shape="invalid")])
-    render(scene, out, *opts, "--force", succeeds=False)
-    assert out.read_bytes() == original
+    for flags in [(), ("-j", "4")]:
+        render(scene, out, *opts, "--force", *flags, succeeds=False)
+        assert out.read_bytes() == original
     assert not list(directory.rglob(".tessera-film-*"))
     print("PASS rejected inputs and existing-file protection")
 
 
-def cancel(directory, browser=None):
+def cancel(directory, browser=None, jobs=None):
     if os.name == "nt":
         return  # TerminateProcess on Windows skips the Python signal handler.
     scene, out = directory / "stop.tessera", directory / "stop.mp4"
     write(scene, width=320, height=180, duration=3600)
     out.write_bytes(b"old")
     opts = ["--browser", browser] if browser else ["--backend", "native"]
+    if jobs:
+        opts.extend(["--jobs", str(jobs)])
     command = [sys.executable, SCRIPT, scene, out, *opts, "--force"]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
@@ -170,7 +217,7 @@ def cancel(directory, browser=None):
                 proc.kill()
     assert out.read_bytes() == b"old"
     assert not list(directory.glob(".tessera-film-*"))
-    print("PASS", browser or "native", "interrupt cleanup")
+    print("PASS", browser or "native", "interrupt cleanup" + (f" ({jobs} jobs)" if jobs else ""))
 
 
 def long_run(directory, browser):
@@ -196,6 +243,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="Tessera (видео); ") as tmp:
         directory = Path(tmp)
         failures(directory)
+        parallel(directory)
+        cancel(directory, jobs=4)
         for browser in [None, *(args.browser or [])]:
             backend(directory, browser)
             cancel(directory, browser)

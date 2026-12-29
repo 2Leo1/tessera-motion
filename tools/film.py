@@ -25,7 +25,7 @@ def arguments():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=("Quick start\n"
                 "  python3 tools/film.py examples/01-solar-silk.tessera clip.mp4 --scale .5 --end 2\n"
-                "  python3 tools/film.py loom.tessera master.mov --backend native --samples 2\n\n"
+                "  python3 tools/film.py loom.tessera master.mov --backend native --samples 2 --jobs 4\n\n"
                 "Examples and codec requirements are in docs/film.md."),
         allow_abbrev=False,
     )
@@ -47,6 +47,8 @@ def arguments():
     parser.add_argument("--no-aa", action="store_true", help="Disable Studio multisampling")
     parser.add_argument("--trust-shaders", action="store_true", help="Run the project's embedded GLSL in Studio")
     parser.add_argument("--samples", type=int, default=1, help="Native supersampling, 1–4 per axis")
+    parser.add_argument("-j", "--jobs", type=int, metavar="N",
+                        help="Maximum concurrent native frames, 1–64 (default 1)")
     parser.add_argument("-f", "--force", action="store_true", help="Replace the destination on success")
     parser.add_argument("--quiet", action="store_true", help="Only report warnings and failures")
     return parser.parse_args()
@@ -176,6 +178,11 @@ def plan(args):
         raise ValueError("--browser, --no-aa and --trust-shaders need --backend studio.")
     if not 1 <= args.samples <= 4 or (args.backend == "studio" and args.samples != 1):
         raise ValueError("--samples 1–4 is for the native backend.")
+    if args.jobs is not None:
+        if args.backend != "native":
+            raise ValueError("--jobs requires --backend native.")
+        if not 1 <= args.jobs <= 64:
+            raise ValueError("--jobs must be an integer from 1 to 64.")
     if args.crf is not None:
         maximum = {"mp4": 51, "webm": 63}.get(fmt)
         if maximum is None or not 0 <= args.crf <= maximum:
@@ -214,9 +221,15 @@ def renderer(args, job):
         path = Path(os.environ.get("TESSERA_CLI") or ROOT / "build" / name)
         if not path.is_file():
             raise ValueError(f"Missing {path}. Build the native CLI or set TESSERA_CLI.")
-        return [str(path.resolve()), "render", str(args.scene), "-", "--quality", args.quality,
-                "--start", str(job["start"]), "--end", str(job["end"]), "--fps", str(job["fps"]),
-                "--scale", str(args.scale), "--samples", str(args.samples)] + (["--rgba"] if job["transparent"] else [])
+        command = [str(path.resolve()), "render", str(args.scene), "-", "--quality", args.quality,
+                   "--start", str(job["start"]), "--end", str(job["end"]), "--fps", str(job["fps"]),
+                   "--scale", str(args.scale), "--samples", str(args.samples)]
+        if job["transparent"]:
+            command.append("--rgba")
+        # Older renderers understand the same pipe when no worker cap is requested.
+        if args.jobs is not None:
+            command += ["--jobs", str(args.jobs)]
+        return command
     runtime = Path(os.environ.get("TESSERA_JS") or ROOT / "build" / "tessera.js")
     if not os.environ.get("TESSERA_JS") and not runtime.is_file():
         runtime = ROOT / "portable" / "Tessera.html"
