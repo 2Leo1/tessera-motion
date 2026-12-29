@@ -1,0 +1,197 @@
+namespace tessera.nib
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn render(xyp: [f32], ends: [u32], width: f32, growth: f32, taper: f32, mut out:[f32]) -> u32 {
+    draw(xyp,ends,width,growth,taper,mut out)
+}
+
+test "pressure strokes can be drawn without allocating" {
+    let a:Vec<f32>=[-0.8,0.0,0.5, 0.0,0.5,0.9, 0.8,0.0,1.0]
+    let out=Vec.filled<f32>(capacity(3,1),0.0)
+    let n=render(a,[3],0.01,1.0,0.1,mut out)
+    assert n>6
+    let empty: Vec<f32>=[]
+    assert render(a,[3],0.01,1.0,0.1,mut empty)==n
+}
+
+@derive(Copy)
+priv struct Extent {
+    x0: f32 = 1.0
+    y0: f32 = 1.0
+    x1: f32 = -1.0
+    y1: f32 = -1.0
+    area: f64 = 0.0
+}
+
+priv fn bounds(data: [f32], vertices: u32) -> Extent {
+    let box=Extent {}
+    assert vertices%3==0 && vertices.to_u64()*8<=data.len()
+    for i in 0..vertices.to_u64() {
+        let j=8*i
+        let x=data[j]
+        let y=data[j+1]
+        assert x.is_finite() && y.is_finite() && x.abs()<0.75001 && y.abs()<0.75001
+        assert data[j+2]==0.0 && data[j+3]==0.0 && data[j+4]==0.0 && data[j+5]==1.0
+        assert data[j+6]==x+0.5 && data[j+7]==y+0.5
+        box.x0=box.x0.min(x)
+        box.x1=box.x1.max(x)
+        box.y0=box.y0.min(y)
+        box.y1=box.y1.max(y)
+        if i%3==0 {
+            let bx=data[j+8].to_f64()-x.to_f64()
+            let by=data[j+9].to_f64()-y.to_f64()
+            let cx=data[j+16].to_f64()-x.to_f64()
+            let cy=data[j+17].to_f64()-y.to_f64()
+            let area=0.5*(bx*cy-cx*by)
+            assert area>0.0
+            box.area+=area
+        }
+    }
+    box
+}
+
+priv fn near(a: f32, b: f32) -> bool { (a-b).abs()<0.000002 }
+
+test "a zero-length touch keeps peak pressure and grows into a disk" {
+    let xyp: Vec<f32>=[0.6,-0.4,0.2, 0.6,-0.4,0.8, 0.6,-0.4,0.1]
+    let out=Vec.filled<f32>(capacity(3,1),0.0)
+    let n=render(xyp,[3],0.5,1.0,1.0,mut out)
+    let b=bounds(out,n)
+    assert near(b.x0,0.2) && near(b.y0,-0.3) && near(b.x1,0.4) && near(b.y1,-0.1)
+    assert (b.area-std.f64.PI*0.01).abs()<0.0001
+    let partial=render([0.6,-0.4,0.8],[1],0.5,0.5,1.0,mut out)
+    let a=bounds(out,partial)
+    assert a.area>0.0 && a.area<b.area && near(a.x1,0.375)
+    assert render([0.6,-0.4,0.0],[1],0.5,1.0,0.0,mut out)==0
+    assert render([0.1,0.0,0.0,0.8,0.7,0.0],[2],0.5,1.0,0.0,mut out)==0
+}
+
+test "the reveal clock follows length across pen lifts and taps" {
+    let xyp: Vec<f32>=[
+        -0.75,0.0,1.0, -0.25,0.0,1.0,
+        0.25,0.0,1.0,
+        0.75,0.0,1.0, 0.75,0.25,1.0,
+    ]
+    let out=Vec.filled<f32>(capacity(5,3),0.0)
+    let ends: Vec<u32>=[2,3,5]
+    assert render(xyp,ends,0.25,0.0,0.0,mut out)==0
+    for i in 1..=8u64 {
+        let g=i.to_f32()/8.0
+        let n=render(xyp,ends,0.25,g,0.0,mut out)
+        let b=bounds(out,n)
+        assert near(b.x0,-0.4375)
+        if i<=4 { assert near(b.x1,-0.3125+0.5*g) }
+        if i==5 { assert near(b.x1,0.171875) }
+        if i==6 { assert near(b.x1,0.1875) }
+        if i>=7 { assert near(b.y1,(i-5).to_f32()*0.0625) && near(b.x1,0.4375) }
+        for j in 0..(n/3).to_u64() {
+            let x=out[j*24]
+            let y=out[j*24+8]
+            let z=out[j*24+16]
+            assert x.max(y).max(z)-x.min(y).min(z)<0.26
+        }
+    }
+}
+
+test "two pen samples support continuous taper, pressure and both pointed ends" {
+    let line: Vec<f32>=[-0.8,0.0,1.0, 0.8,0.0,1.0]
+    let out=Vec.filled<f32>(capacity(2,1),0.0)
+    let area=1.0f64
+    for t in [0.0f32,0.5,1.0] {
+        let n=render(line,[2],0.25,1.0,t,mut out)
+        let b=bounds(out,n)
+        assert b.area<area && b.area>0.08
+        assert near(b.x1,0.4+0.0625*(1.0-t)) && near(b.x0,-b.x1)
+        assert near(b.y1,0.0625) && near(b.y0,-0.0625)
+        area=b.area
+    }
+    let pressure: Vec<f32>=[-0.8,0.0,0.25, 0.8,0.0,0.75]
+    let n=render(pressure,[2],0.25,0.5,0.0,mut out)
+    let b=bounds(out,n)
+    assert near(b.x1,0.03125) && near(b.x0,-0.415625)
+}
+
+test "a right angle has a round outer join and one shared inner corner" {
+    let a: Vec<f32>=[-0.75,0.0,1.0, 0.0,0.0,1.0, 0.0,0.75,1.0]
+    let out=Vec.filled<f32>(capacity(3,1),0.0)
+    let n=render(a,[3],0.25,1.0,0.0,mut out)
+    let b=bounds(out,n)
+    let r=0.0625f64
+    let expected=2.0*r*0.75+r*r*(1.25*std.f64.PI-1.0)
+    assert (b.area-expected).abs()<0.00006
+    assert near(b.x0,-0.4375) && near(b.x1,0.0625)
+    let back=render([0.0,0.75,1.0, 0.0,0.0,1.0, -0.75,0.0,1.0],[3],0.25,1.0,0.0,mut out)
+    assert (bounds(out,back).area-b.area).abs()<0.000001
+}
+
+test "a closed stroke has a continuous seam with no caps or taper" {
+    let a: Vec<f32>=[
+        -0.75,-0.75,1.0, 0.75,-0.75,1.0, 0.75,0.75,1.0, -0.75,0.75,1.0,
+        -0.75,-0.75,0.5,
+    ]
+    let out=Vec.filled<f32>(capacity(5,1),0.0)
+    let n=render(a,[5],0.25,1.0,1.0,mut out)
+    let b=bounds(out,n)
+    let r=0.0625f64
+    let area=6.0*r+(std.f64.PI-4.0)*r*r
+    assert (b.area-area).abs()<0.0001
+    let copy=out.clone()
+    assert render(a,[5],0.25,0.7,1.0,mut out)>0
+    assert render(a,[5],0.25,1.0,0.0,mut out)==n
+    for i in 0..n.to_u64()*8 { assert out[i]==copy[i] }
+}
+
+test "a short buffer gets a complete vertex prefix and the exact required count" {
+    let a: Vec<f32>=[-0.6,0.9,0.45, 0.5,0.2,0.75, -0.9,-0.8,0.5]
+    let full=Vec.filled<f32>(capacity(3,1),0.0)
+    let n=draw_api(a,[3],0.3,1.0,0.1,mut full)
+    assert n>0
+    for size in [0u64,1,7,8,9,16,23,24,25,32,55,72,n.to_u64()*8-1] {
+        let partial=Vec.filled<f32>(size,7.0)
+        assert render(a,[3],0.3,1.0,0.1,mut partial)==n
+        for i in 0..size {
+            if i<8*(size/8) { assert partial[i]==full[i] }
+            else { assert partial[i]==7.0 }
+        }
+    }
+}
+
+test "invalid pressure, stroke spans and non-finite controls cannot write" {
+    let line: Vec<f32>=[-0.6,0.9,1.0, 0.5,0.2,0.75]
+    let dst=Vec.filled<f32>(200,17.0)
+    assert render(line,[],0.1,1.0,0.0,mut dst)==0
+    assert render(line,[1],0.1,1.0,0.0,mut dst)==0
+    assert render(line,[0,2],0.1,1.0,0.0,mut dst)==0
+    assert render(line,[1,1],0.1,1.0,0.0,mut dst)==0
+    assert render(line,[1,std.u32.MAX],0.1,1.0,0.0,mut dst)==0
+    assert render([0.0,1.0],[1],0.1,1.0,0.0,mut dst)==0
+    for v in [std.f32.INFINITY,std.f32.NAN,-0.01,1.01] {
+        assert render([0.0,0.0,v],[1],0.1,1.0,0.0,mut dst)==0
+        assert render(line,[2],v,1.0,0.0,mut dst)==0
+        assert render(line,[2],0.1,v,0.0,mut dst)==0
+        assert render(line,[2],0.1,1.0,v,mut dst)==0
+    }
+    assert render(line,[2],0.00099,1.0,0.0,mut dst)==0
+    line[3]=-1.001
+    assert render(line,[1,2],0.15,0.25,0.0,mut dst)==0
+    for v in dst { assert v==17.0 }
+}
+
+test "the maximum is tight for 128 tapered strokes with 30 hairpins each" {
+    assert capacity(4096,129)==0 && capacity(4097,1)==0
+    assert capacity(1,2)==0 && capacity(0,0)==0 && capacity(5,0)==0
+    assert capacity_api(4096,128)==8*238848
+    let samples=Vec.with_capacity<f32>(4096*3)
+    let ends: Vec<u32>=[]
+    for i in 0..128u32 {
+        for j in 0..32u32 {
+            samples.push(if j%2==0 { 1.0 } else { -1.0 })
+            samples.push(0.0)
+            samples.push(1.0)
+        }
+        ends.push((i+1)*32)
+    }
+    let empty: Vec<f32>=[]
+    let n=render(samples,ends,0.92,1.0,0.6,mut empty)
+    assert n.to_u64()*8==capacity(4096,128)
+}

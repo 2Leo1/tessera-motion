@@ -1,0 +1,257 @@
+namespace tessera.nib
+
+priv const MAX_POINTS: u64 = 4096
+priv const MAX_STROKES: u64 = 128
+priv const EPS2: f32 = 0.00000000000025
+
+/// Upper bound in output floats, including the round joins and the taper.
+/// For n≥2 input points in an open stroke there are ≤2(n−1) strip triangles,
+/// 16(n−2) at the joins, 48 at the caps and 32 more for both tapered tips.
+/// This gives 54n+138 vertices. Loops use ≤18(n−1) triangles and taps ≤48.
+pub fn capacity(points: u64, strokes: u64) -> u64 {
+    if strokes==0 || strokes>MAX_STROKES || points<strokes || points>MAX_POINTS { return 0 }
+    8*(54*points+138*strokes)
+}
+
+@export("tm_nib_capacity")
+pub fn capacity_api(points: u32, strokes: u32) -> u32 {
+    capacity(points.to_u64(),strokes.to_u64()).to_u32()
+}
+
+@derive(Copy)
+priv struct Sample {
+    center: Point
+    pressure: f32
+}
+
+@derive(Copy)
+priv struct Run {
+    length: f64 = 0.0
+    duration: f64 = 0.0
+    closing: Point = Point {}
+    pressure: f32 = 0.0
+    closed: bool = false
+}
+
+priv fn point(xyp: [f32], i: u64) -> Point {
+    Point { x:0.5*xyp[3*i], y:0.5*xyp[3*i+1] }
+}
+
+// Repeated pen events at one position keep the largest touched diameter.
+// Using the same grouping for measurement and drawing keeps the cut stable.
+priv fn next(xyp: [f32], mut i: u64, stop: u64) -> Sample {
+    let center=point(xyp,i)
+    let pressure=xyp[3*i+2]
+    i+=1
+    while i<stop {
+        let v=minus(point(xyp,i),center)
+        if dot(v,v)>EPS2 { break }
+        pressure=pressure.max(xyp[3*i+2])
+        i+=1
+    }
+    Sample { center, pressure }
+}
+
+priv fn measure(xyp: [f32], start: u64, stop: u64, radius: f32) -> Run {
+    let i=start
+    let first=next(xyp,mut i,stop)
+    let a=first
+    let n=1u64
+    let pressure=first.pressure
+    let run=Run {}
+    while i<stop {
+        let b=next(xyp,mut i,stop)
+        let v=minus(b.center,a.center)
+        let len=length(v)
+        if i==stop && n>=3 {
+            let gap=minus(b.center,first.center)
+            let final=minus(first.center,a.center)
+            if dot(gap,gap)<=EPS2 && dot(final,final)>EPS2 {
+                len=length(final)
+                run.closing=final
+                run.closed=true
+                run.pressure=first.pressure.max(b.pressure)
+            }
+        }
+        run.length+=len.to_f64()
+        pressure=pressure.max(b.pressure)
+        a=b
+        n+=1
+    }
+    // A tap consumes its own diameter in the pen clock. Completely invisible
+    // strokes get no time so a vanished morph partner cannot delay the rest.
+    if pressure>0.0 {
+        run.duration=if n==1 { (2.0*radius*pressure).to_f64() } else { run.length }
+    }
+    run
+}
+
+@derive(Copy)
+priv struct Brush {
+    length: f64
+    radius: f32
+    taper: f32
+    step: f64
+}
+
+priv fn mark(sample: Sample, brush: Brush, d: f64) -> Mark {
+    let r=sample.pressure*brush.radius
+    if brush.step>0.0 {
+        let u=(d.min(brush.length-d)/(8.0*brush.step)).clamp(0.0,1.0).to_f32()
+        r*=1.0-brush.taper*(1.0-u)*(1.0-u)
+    }
+    Mark { center:sample.center, radius:r }
+}
+
+priv fn between(a: Sample, b: Sample, t: f32) -> Sample {
+    Sample {
+        center:plus(a.center,scale(minus(b.center,a.center),t)),
+        pressure:a.pressure+(b.pressure-a.pressure)*t,
+    }
+}
+
+// Add at most eight intermediate sections near each tip. A single line
+// with just two input samples can have two sharp ends and a full middle.
+priv fn cutoff(brush: Brush, k: u64) -> f64 {
+    if k<=8 { k.to_f64()*brush.step }
+    else { brush.length-(17-k).to_f64()*brush.step }
+}
+
+priv fn normal(d: Point) -> Point { scale(turn(d),1.0/length(d)) }
+
+priv fn stroke(xyp: [f32], start: u64, stop: u64, run: Run,
+               visible: f64, radius: f32, taper: f32, mut out: [f32], mut at: u64) {
+    let i=start
+    let a=next(xyp,mut i,stop)
+    if i==stop {
+        let u=(visible/run.duration).to_f32()
+        spot(mut out,mut at,Mark { center:a.center, radius:a.pressure*radius*u*(2.0-u) })
+        return
+    }
+    let complete=visible>=run.length
+    let looped=run.closed && complete
+    if run.closed { a.pressure=run.pressure }
+    let first=a
+    let ramp=run.length.min((radius*a.pressure).to_f64())
+    let brush=Brush {
+        length:run.length,
+        radius:if visible<ramp { radius*(visible/ramp).to_f32() } else { radius },
+        taper, step:if run.closed || taper<=0.0 { 0.0 } else { (run.length/32.0).min(radius.to_f64()) },
+    }
+    let b=next(xyp,mut i,stop)
+    let delta=minus(b.center,a.center)
+    let n=normal(delta)
+    let m=mark(a,brush,0.0)
+    let from=edge(m,n)
+    let close=from
+    if looped {
+        let j=join(mut out,mut at,m,normal(run.closing),n,length(delta).min(length(run.closing)))
+        from=j.outgoing
+        close=j.incoming
+    } else {
+        cap(mut out,mut at,m,from.left,from.right)
+    }
+    let d=0.0f64
+    let cut=if brush.step>0.0 { 1u64 } else { 17u64 }
+    while d<visible {
+        let len=length(delta).to_f64()
+        let stop_d=d+len
+        let end=visible.min(stop_d)
+        let last=d
+        while cut<=16 {
+            let here=cutoff(brush,cut)
+            if here>=end { break }
+            cut+=1
+            if here<=d { continue }
+            let t=((here-d)/len).to_f32()
+            let to=edge(mark(between(a,b,t),brush,here),n)
+            strip(mut out,mut at,from,to)
+            from=to
+            last=here
+        }
+        if i==stop || end>=visible {
+            if looped {
+                strip(mut out,mut at,from,close)
+            } else {
+                let p=if end>=stop_d { b } else { between(a,b,((end-d)/len).to_f32()) }
+                let tip=mark(p,brush,end)
+                let to=edge(tip,n)
+                strip(mut out,mut at,from,to)
+                cap(mut out,mut at,tip,to.right,to.left)
+            }
+            return
+        }
+        let c=next(xyp,mut i,stop)
+        if i==stop && run.closed { c=first }
+        let v=minus(c.center,b.center)
+        let next_n=normal(v)
+        let reach=(end-last).min((visible-end).min(length(v).to_f64()))
+        if cut<=16 && cutoff(brush,cut)==end { cut+=1 }
+        if cut<=16 { reach=reach.min(cutoff(brush,cut)-end) }
+        let j=join(mut out,mut at,mark(b,brush,end),n,next_n,reach.to_f32())
+        strip(mut out,mut at,from,j.incoming)
+        from=j.outgoing
+        a=b
+        b=c
+        n=next_n
+        delta=v
+        d=stop_d
+    }
+}
+
+/// Draw packed (x, y, pressure) triples. The first two coordinates use
+/// [-1,1], pressure uses [0,1]. Each entry in ends is an exclusive point
+/// index. Width is the full diameter in drawing units. Growth traces the
+/// concatenated pen travel in [0,1]. Taper sharpens both open ends.
+///
+/// Return the required vertex count even for an empty or short output
+/// buffer. Write only whole xyz/normal/uv vertices. Invalid input returns
+/// zero and leaves the entire output unchanged.
+pub fn draw(xyp: [f32], ends: [u32], width: f32, growth: f32, taper: f32, mut out: [f32]) -> u32 {
+    let count=xyp.len()/3
+    if xyp.len()%3!=0 || capacity(count,ends.len())==0 ||
+       !width.is_finite() || width<0.001 || width>1.0 ||
+       !growth.is_finite() || growth<=0.0 || growth>1.0 ||
+       !taper.is_finite() || taper<0.0 || taper>1.0 { return 0 }
+    for i in 0..count {
+        let x=xyp[3*i]
+        let y=xyp[3*i+1]
+        let p=xyp[3*i+2]
+        if !x.is_finite() || !y.is_finite() || !p.is_finite() ||
+           x.abs()>1.0 || y.abs()>1.0 || p<0.0 || p>1.0 { return 0 }
+    }
+    let radius=0.25*width
+    let runs=[Run {};128]
+    let start=0u64
+    let total=0.0f64
+    for i in 0..ends.len() {
+        let stop=ends[i].to_u64()
+        if stop<=start || stop>count { return 0 }
+        let run=measure(xyp,start,stop,radius)
+        runs[i]=run
+        total+=run.duration
+        start=stop
+    }
+    if start!=count { return 0 }
+    start=0
+    let at=0u64
+    let cursor=0.0f64
+    let limit=total*growth.to_f64()
+    for i in 0..ends.len() {
+        let stop=ends[i].to_u64()
+        let run=runs[i]
+        let finish=cursor+run.duration
+        if run.duration>0.0 && (cursor<limit || growth==1.0) {
+            let visible=if finish<=limit || growth==1.0 { run.duration } else { limit-cursor }
+            stroke(xyp,start,stop,run,visible,radius,taper,mut out,mut at)
+        }
+        cursor=finish
+        start=stop
+    }
+    (at/8).to_u32()
+}
+
+@export("tm_nib")
+pub fn draw_api(xyp: [f32], ends: [u32], width: f32, growth: f32, taper: f32, mut out: [f32]) -> u32 {
+    draw(xyp,ends,width,growth,taper,mut out)
+}

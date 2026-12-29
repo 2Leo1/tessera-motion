@@ -1,0 +1,148 @@
+namespace tessera.nib
+
+@derive(Copy)
+priv struct Point {
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+@derive(Copy)
+priv struct Mark {
+    center: Point
+    radius: f32
+}
+
+@derive(Copy)
+priv struct Edge {
+    left: Point
+    right: Point
+}
+
+@derive(Copy)
+priv struct Join {
+    incoming: Edge
+    outgoing: Edge
+}
+
+priv fn plus(a: Point, b: Point) -> Point { Point { x:a.x+b.x, y:a.y+b.y } }
+priv fn minus(a: Point, b: Point) -> Point { Point { x:a.x-b.x, y:a.y-b.y } }
+priv fn scale(a: Point, s: f32) -> Point { Point { x:a.x*s, y:a.y*s } }
+priv fn turn(a: Point) -> Point { Point { x:-a.y, y:a.x } }
+priv fn dot(a: Point, b: Point) -> f32 { a.x*b.x+a.y*b.y }
+priv fn cross(a: Point, b: Point) -> f32 { a.x*b.y-a.y*b.x }
+priv fn length(d: Point) -> f32 { dot(d,d).sqrt() }
+
+priv fn edge(m: Mark, normal: Point) -> Edge {
+    let v=scale(normal,m.radius)
+    Edge { left:plus(m.center,v), right:minus(m.center,v) }
+}
+
+@inline
+priv fn write(mut out: [f32], at: u64, p: Point) {
+    if at+8>out.len() { return }
+    out[at]=p.x
+    out[at+1]=p.y
+    out[at+2]=0.0
+    out[at+3]=0.0
+    out[at+4]=0.0
+    out[at+5]=1.0
+    out[at+6]=p.x+0.5
+    out[at+7]=p.y+0.5
+}
+
+// A pointed end collapses one side of the final quad. Drop precisely
+// degenerate triangles, while keeping the winding of every other triangle.
+priv fn tri(mut out: [f32], mut at: u64, a: Point, b: Point, c: Point) {
+    let x=a.x.to_f64()
+    let y=a.y.to_f64()
+    let area=(b.x.to_f64()-x)*(c.y.to_f64()-y)-(b.y.to_f64()-y)*(c.x.to_f64()-x)
+    if area==0.0 { return }
+    if at<out.len() {
+        write(mut out,at,a)
+        write(mut out,at+8,if area>0.0 { b } else { c })
+        write(mut out,at+16,if area>0.0 { c } else { b })
+    }
+    at+=24
+}
+
+priv fn strip(mut out: [f32], mut at: u64, a: Edge, b: Edge) {
+    tri(mut out,mut at,a.left,a.right,b.right)
+    tri(mut out,mut at,a.left,b.right,b.left)
+}
+
+// Rotate only the intermediate rays. Copy the two boundary vertices from
+// the adjoining strips verbatim, so the top-left rule sees the same edge.
+priv fn fan(mut out: [f32], mut at: u64, center: Point, pivot: Point, start: Point,
+            end: Point, angle: f32, steps: u64) {
+    let v=start
+    if steps>1 {
+        let (s,c)=(angle/steps.to_f32()).sin_cos()
+        let ray=minus(start,center)
+        for _i in 1..steps {
+            ray=plus(scale(ray,c),scale(turn(ray),s))
+            let w=plus(center,ray)
+            tri(mut out,mut at,pivot,v,w)
+            v=w
+        }
+    }
+    tri(mut out,mut at,pivot,v,end)
+}
+
+priv fn cap(mut out: [f32], mut at: u64, m: Mark, start: Point, end: Point) {
+    if m.radius<=0.0 { return }
+    let n=if m.radius<0.003 { 8u64 } else if m.radius<0.009 { 12u64 }
+          else if m.radius<0.020 { 16u64 } else { 24u64 }
+    fan(mut out,mut at,m.center,m.center,start,end,std.f32.PI,n)
+}
+
+priv fn spot(mut out: [f32], mut at: u64, m: Mark) {
+    let e=edge(m,Point { x:1.0 })
+    cap(mut out,mut at,m,e.left,e.right)
+    cap(mut out,mut at,m,e.right,e.left)
+}
+
+// Tangent continuity at a shallow bend. At wider bends, share an inner
+// corner and sweep the outer edge around it. Each segment lends at most
+// 45% of its length to either join, even at very high sample densities.
+// A hairpin may fold back over itself. Its overlapping inner strips keep
+// the full pressure width and the exposed arc pivots on the centerline.
+priv fn join(mut out: [f32], mut at: u64, m: Mark, a: Point, b: Point, reach: f32) -> Join {
+    let start=edge(m,a)
+    let finish=edge(m,b)
+    let cosine=dot(a,b).clamp(-1.0,1.0)
+    let sine=cross(a,b)
+    let radius=m.radius
+    if radius<=0.0 || (sine==0.0 && cosine>0.0) {
+        return Join { incoming:start, outgoing:start }
+    }
+    let extend=1.0+cosine
+    let fit=extend>0.00001 && radius*sine.abs()<=0.45*reach*extend
+    if fit && cosine>=0.9962 {
+        let normal=plus(a,b)
+        let e=edge(m,scale(normal,1.0/length(normal)))
+        return Join { incoming:e, outgoing:e }
+    }
+    let positive=sine>=0.0
+    let side=if positive { 1.0f32 } else { -1.0f32 }
+    let pivot=m.center
+    if fit {
+        pivot=plus(m.center,scale(plus(a,b),side*radius/extend))
+        if positive {
+            start.left=pivot
+            finish.left=pivot
+        } else {
+            start.right=pivot
+            finish.right=pivot
+        }
+    }
+    let before=if positive { start.right } else { start.left }
+    let after=if positive { finish.right } else { finish.left }
+    if cosine>=0.98079 {
+        tri(mut out,mut at,pivot,before,after)
+    } else {
+        let angle=sine.abs().atan2(cosine)
+        let steps=(angle*(16.0/std.f32.PI)).ceil().clamp(1.0,16.0).to_u32_sat().to_u64()
+        fan(mut out,mut at,m.center,pivot,before,after,side*angle,steps)
+    }
+    Join { incoming:start, outgoing:finish }
+}
