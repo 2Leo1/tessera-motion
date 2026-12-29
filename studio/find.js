@@ -88,6 +88,7 @@ function commandSearch() {
     const score=item=>{
       if(!query)return 0;
       const title=normalize(item.name);
+      if(item.group===make && (title===query||item.titles.includes(query)))return -2;
       if(title===query && item.group===tr('layer'))return -1;
       return title===query||item.titles.includes(query)?0:title.startsWith(query)?1:title.includes(query)?2:item.terms.includes(' '+query+' ')?3:4;
     };
