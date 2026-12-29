@@ -1,0 +1,98 @@
+namespace tessera.inbetween
+
+// Only needed when the union of corners exceeds the studio point limit.
+// A tournament maintains the least expensive removable vertex. Deleting
+// it changes at most two other costs. Compare both key drawings so the
+// retained vertices are independent of playback time.
+priv struct Queue {
+    prev: [u16;8192] = [0;8192]
+    next: [u16;8192] = [0;8192]
+    winner: [u16;8192] = [0;8192]
+    cost: [f32;8192] = [std.f32.INFINITY;8192]
+}
+
+@inline(always)
+priv fn deviation(l: Point, m: Point, r: Point) -> f32 {
+    let x = r.x-l.x
+    let y = r.y-l.y
+    let z = (r.p-l.p)*0.1
+    let u = m.x-l.x
+    let v = m.y-l.y
+    let w = (m.p-l.p)*0.1
+    let t = ((u*x+v*y+w*z)/(x*x+y*y+z*z).max(1.0e-20)).clamp(0.0,1.0)
+    sq(u-t*x)+sq(v-t*y)+sq(w-t*z)
+}
+
+@inline(always)
+priv fn error(l: Joint, m: Joint, r: Joint) -> f32 {
+    deviation(l.a,m.a,r.a).max(deviation(l.b,m.b,r.b))
+}
+
+@inline(always)
+priv fn select(i: u64, mut q: Queue) {
+    let a = if i>=8192 { i-8192 } else { q.winner[i].to_u64() }
+    let b = if i>=8192 { a+1 } else { q.winner[i+1].to_u64() }
+    q.winner[i/2] = if q.cost[a]<=q.cost[b] { a.to_u16() } else { b.to_u16() }
+}
+
+priv fn repair(k: u64, mut q: Queue) {
+    let child = 8192+k
+    while child>1 {
+        let before = q.winner[child/2]
+        select(child-child%2,mut q)
+        child /= 2
+        if before==q.winner[child] && before.to_u64()!=k { break }
+    }
+}
+
+@inline(never)
+priv fn reduce(mut path: [Joint], mut stops: [u32], count: u64) -> u64 {
+    let q = Queue {}
+    let start = 0u64
+    for end in stops {
+        let stop = end.to_u64()
+        let n = stop-start
+        for i in start+1..stop-1 {
+            q.prev[i] = (i-1).to_u16()
+            q.next[i] = (i+1).to_u16()
+            // Even a very small loop keeps two interior anchors.
+            if i==start+n/3 || i==start+2*n/3 { continue }
+            q.cost[i] = error(path[i-1],path[i],path[i+1])
+        }
+        start = stop
+    }
+    let parent = 8192u64
+    while parent>1 {
+        parent -= 1
+        select(parent*2,mut q)
+    }
+    for _ in LIMIT..count {
+        let i = q.winner[1].to_u64()
+        let l = q.prev[i].to_u64()
+        let r = q.next[i].to_u64()
+        q.prev[i] = 8192
+        q.cost[i] = std.f32.INFINITY
+        q.prev[r] = l.to_u16()
+        q.next[l] = r.to_u16()
+        repair(i,mut q)
+        for k in [l,r] {
+            if q.cost[k]==std.f32.INFINITY { continue }
+            q.cost[k] = error(path[q.prev[k].to_u64()],path[k],path[q.next[k].to_u64()])
+            repair(k,mut q)
+        }
+    }
+    let to = 0u64
+    start = 0
+    for j in 0..stops.len() {
+        let stop = stops[j].to_u64()
+        for i in start..stop {
+            if q.prev[i]!=8192 {
+                path[to] = path[i]
+                to += 1
+            }
+        }
+        stops[j] = to.to_u32()
+        start = stop
+    }
+    to
+}

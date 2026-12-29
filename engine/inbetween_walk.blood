@@ -1,0 +1,98 @@
+namespace tessera.inbetween
+
+@derive(Copy)
+priv struct Joint {
+    a: Point = Point {}
+    b: Point = Point {}
+}
+
+priv struct Walk {
+    stroke: Stroke = Stroke {}
+    m: Alignment = Alignment {}
+    at: u64 = 0
+    left: u64 = 0
+    t: f64 = 0.0
+    next: f64 = 1.0
+    p: Point = Point {}
+    q: Point = Point {}
+    tail: Point = Point {}
+}
+
+priv fn rest(p: Point) -> Walk {
+    Walk { p, q:p, tail:p }
+}
+
+priv fn load(raw: [f32], arc: [f64], mut w: Walk) {
+    while w.left>0 {
+        let i = w.at
+        w.left -= 1
+        if w.m.reverse { w.at = if i==w.stroke.first { w.stroke.last-1 } else { i-1 } }
+        else { w.at = if i+1==w.stroke.last { w.stroke.first } else { i+1 } }
+        let t = if w.m.reverse { w.m.phase-arc[i] } else { arc[i]-w.m.phase }
+        if t<0.0 { t += 1.0 }
+        if t<=w.t+1.0e-12 || t>=1.0-1.0e-12 { continue }
+        w.next = t
+        w.q = knot(raw,w.stroke,arc,i)
+        return
+    }
+    w.next = 1.0
+    w.q = w.tail
+}
+
+priv fn start(raw: [f32], d: Drawing, id: u64, other: Stroke, m: Alignment) -> Walk {
+    if id==MISSING { return rest(Point { x:other.center.x,y:other.center.y }) }
+    let s = d.strokes[id]
+    if s.first==s.last { return rest(s.center) }
+    let w = Walk { stroke:s,m }
+    if closed(s) {
+        w.p = sample(raw,s,d.arc,m.phase)
+        w.tail = w.p
+        let j = segment(s,d.arc,m.phase)
+        w.at = if m.reverse { j } else if j+1==s.last { s.first } else { j+1 }
+        w.left = s.last-s.first
+    } else {
+        w.p = knot(raw,s,d.arc,if m.reverse { s.last } else { s.first })
+        w.tail = knot(raw,s,d.arc,if m.reverse { s.first } else { s.last })
+        w.m.phase = if m.reverse { 1.0f64 } else { 0.0f64 }
+        w.at = if m.reverse { s.last-1 } else { s.first+1 }
+        w.left = s.last-s.first-1
+    }
+    load(raw,d.arc,mut w)
+    w
+}
+
+@inline(always)
+priv fn follow(raw: [f32], arc: [f64], t: f64, mut w: Walk) -> Point {
+    if t+1.0e-12<w.next {
+        return lerp(w.p,w.q,((t-w.t)/(w.next-w.t)).to_f32())
+    }
+    w.t = w.next
+    w.p = w.q
+    if w.t<1.0 { load(raw,arc,mut w) }
+    w.p
+}
+
+// The sorted union of both sets of arc-length knots preserves each
+// authored corner, including pressure changes. No uniform resampling.
+priv fn join(a: [f32], x: Drawing, i: u64, b: [f32], y: Drawing, j: u64,
+             offset: u64, mut joints: [Joint]) -> u64 {
+    let u = if i==MISSING { Stroke {} } else { x.strokes[i] }
+    let v = if j==MISSING { Stroke {} } else { y.strokes[j] }
+    let m = align(a,u,x.arc,b,v,y.arc)
+    let left = start(a,x,i,v,Alignment {})
+    let right = start(b,y,j,u,m)
+    let k = offset
+    joints[k] = Joint { a:left.p,b:right.p }
+    k += 1
+    if u.first==u.last && v.first==v.last { return k }
+    loop {
+        let t = left.next.min(right.next)
+        joints[k] = Joint {
+            a:follow(a,x.arc,t,mut left),
+            b:follow(b,y.arc,t,mut right),
+        }
+        k += 1
+        if t>=1.0 { break }
+    }
+    k
+}

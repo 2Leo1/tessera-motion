@@ -1,0 +1,204 @@
+namespace tessera.inbetween
+
+test "ink matching uses length, independent of tablet timing" {
+    let line: Vec<f32> = [-1.0,0.5,0.0, -0.5,0.5,0.25, -0.5,0.5,0.25, 1.0,0.5,1.0]
+    let pose = Drawing {}
+    assert valid(line,[4])
+    map_pose(line,[4],mut pose)
+    let s = pose.strokes[0]
+    assert s.center.x==0.0 && s.center.y==0.5 && s.center.p==0.5
+    assert pose.arc[1]==0.25 && pose.arc[2]==0.25
+    assert s.width==2.0 && s.axis_x==2.0 && !closed(s)
+}
+
+test "ink matching optimizes all pairs and leaves an isolated dot alone" {
+    let a = Drawing {}
+    let b = Drawing {}
+    map_pose([0.0,0.0,1.0, -0.5,0.0,1.0],[1,2],mut a)
+    map_pose([-0.1,0.0,1.0, 0.2,0.0,1.0, 0.0,1.0,1.0],[1,2,3],mut b)
+    let pairs = [MISSING;128]
+    match_strokes(a,b,true,mut pairs)
+    assert pairs[0]==1 && pairs[1]==0
+    let reverse = [MISSING;128]
+    match_strokes(b,a,true,mut reverse)
+    assert reverse[0]==1 && reverse[1]==0 && reverse[2]==MISSING
+    match_strokes(a,b,false,mut pairs)
+    assert pairs[0]==0 && pairs[1]==1
+}
+
+test "ink alignment accounts for winding and a seam halfway along a side" {
+    let a: Vec<f32> = [0.0,-1.0,1.0, 1.0,-1.0,1.0, 1.0,1.0,1.0, -1.0,1.0,1.0, -1.0,-1.0,1.0, 0.0,-1.0,1.0]
+    let b: Vec<f32> = [1.0,1.0,1.0, 1.0,-1.0,1.0, -1.0,-1.0,1.0, -1.0,1.0,1.0, 1.0,1.0,1.0]
+    let x = Drawing {}
+    let y = Drawing {}
+    map_pose(a,[6],mut x)
+    map_pose(b,[5],mut y)
+    let m = align(a,x.strokes[0],x.arc,b,y.strokes[0],y.arc)
+    assert m.reverse && m.phase==0.375
+}
+
+test "ink walk merges different corner samples without erasing vertices" {
+    let a: Vec<f32> = [-1.0,0.0,0.25, 0.0,0.0,1.0, 1.0,0.0,0.75]
+    let b: Vec<f32> = [1.0,1.0,1.0, 0.5,1.0,0.5, -1.0,1.0,0.25]
+    let x = Drawing {}
+    let y = Drawing {}
+    map_pose(a,[3],mut x)
+    map_pose(b,[3],mut y)
+    let path = [Joint {};6]
+    assert join(a,x,0,b,y,0,0,mut path)==4
+    for i in 0..4u64 {
+        assert path[i].a.x==path[i].b.x
+        assert path[i].a.y==0.0 && path[i].b.y==1.0
+    }
+    assert path[1].a.p==1.0 && path[2].b.p==0.5
+}
+
+test "ink reduction protects taps, corners and pressure accents" {
+    let path = [Joint {};4100]
+    path[2233].a.p = 1.0
+    path[3333].b.y = 0.7
+    let ends = [1u32,4100u32]
+    assert reduce(mut path,mut ends,4100)==LIMIT
+    assert ends[0]==1 && ends[1]==4096
+    let pressure = false
+    let accent = false
+    for i in 0..LIMIT {
+        if path[i].a.p==1.0 { pressure = true }
+        if path[i].b.y==0.7 { accent = true }
+    }
+    assert accent && pressure
+}
+
+@budget(max_heap_allocs:0, max_buffer_copies:0)
+priv fn render(a: [f32], ae: [u32], b: [f32], be: [u32], mix: f32, auto: bool,
+               mut points: [f32], mut ends: [u32]) -> u32 {
+    draw(a,ae,b,be,mix,auto,mut points,mut ends)
+}
+
+test "ink morph keeps the original poses, interpolates pressure and adds a tap" {
+    let a: Vec<f32> = [-1.0,0.0,0.25, 1.0,0.0,0.75]
+    let b: Vec<f32> = [0.0,0.0,0.5, 1.0,1.0,1.0, -1.0,1.0,0.75]
+    let points = [3.0f32;10]
+    let ends = [5u32;3]
+    assert render(a,[2],b,[1,3],0.0,true,mut points,mut ends)==1
+    assert points[0]==-1.0 && points[5]==0.75 && points[6]==3.0
+    assert ends[0]==2 && ends[1]==5
+    assert render(a,[2],b,[1,3],0.5,true,mut points,mut ends)==2
+    assert ends[0]==2 && ends[1]==3
+    assert points[0]==-1.0 && points[1]==0.5 && points[2]==0.5
+    assert points[3]==1.0 && points[4]==0.5 && points[5]==0.875
+    assert points[6]==0.0 && points[7]==0.0 && points[8]==0.25
+    assert draw_api(a,[2],b,[1,3],1.0,1,mut points,mut ends)==2
+    for i in 0..9u64 { assert points[i]==b[i] }
+    assert ends[0]==1 && ends[1]==3 && ends[2]==5 && points[9]==3.0
+}
+
+test "held pen samples use peak pressure including reversed endpoints" {
+    let a: Vec<f32> = [-1.0,0.0,0.1, -1.0,0.0,1.0, 0.0,0.0,0.2, 0.0,0.0,0.8, 1.0,0.0,0.3, 1.0,0.0,0.7]
+    let b: Vec<f32> = [1.0,0.0,0.7, 0.0,0.0,0.8, -1.0,0.0,1.0]
+    let r = [0.0f32;9]
+    let e = [0u32]
+    assert render(a,[6],b,[3],0.5,true,mut r,mut e)==1
+    assert e[0]==3 && r[2]==1.0 && r[5]==0.8 && r[8]==0.7
+    assert render(b,[3],a,[6],0.5,true,mut r,mut e)==1
+    assert e[0]==3 && r[2]==0.7 && r[5]==0.8 && r[8]==1.0
+}
+
+test "ink phase is continuous across the seam of a reversed triangular loop" {
+    let a: Vec<f32> = [-0.9,-0.5,0.2, 0.6,-0.8,0.5, 0.2,1.0,0.7, -0.9,-0.5,1.0]
+    let b: Vec<f32> = [0.2,1.0,0.7, 0.6,-0.8,0.5, -0.9,-0.5,1.0, 0.2,1.0,0.7]
+    let dst = [0.0f32;12]
+    let ends = [0u32]
+    assert render(a,[4],b,[4],0.37,false,mut dst,mut ends)==1
+    assert ends[0]==4
+    for i in 0..12u64 {
+        if i!=2 { assert (dst[i]-a[i]).abs()<0.000001 }
+    }
+    assert dst[2]==1.0 && dst[11]==1.0
+}
+
+test "ink automatic ordering distinguishes two crossed lines" {
+    let a: Vec<f32> = [-1.0,-1.0,1.0, 1.0,1.0,1.0, -1.0,1.0,1.0, 1.0,-1.0,1.0]
+    let b: Vec<f32> = [1.0,-1.0,1.0, -1.0,1.0,1.0, 1.0,1.0,1.0, -1.0,-1.0,1.0]
+    let p = [0.0f32;12]
+    let e = [0u32;2]
+    assert render(a,[2,4],b,[2,4],0.5,true,mut p,mut e)==2
+    for i in 0..12u64 { assert p[i]==a[i] }
+    assert render(a,[2,4],b,[2,4],0.5,false,mut p,mut e)==2
+    assert p[0]==0.0 || p[1]==0.0
+}
+
+test "ink unmatched strokes shrink at their own center rather than flying across the page" {
+    let a: Vec<f32> = [0.1,0.4,1.0, -1.0,0.0,1.0, -0.5,0.0,1.0, 1.0,0.0,1.0]
+    let b: Vec<f32> = [0.1,0.4,1.0]
+    let p = [0.0f32;12]
+    let e = [0u32;2]
+    assert render(a,[1,4],b,[1],0.75,true,mut p,mut e)==2
+    assert e[0]==1 && e[1]==4
+    assert p[3]==-0.25 && p[6]==-0.125 && p[9]==0.25
+    assert p[5]==0.25 && p[11]==0.25
+    assert render(b,[1],a,[1,4],0.25,true,mut p,mut e)==2
+    assert p[3]==-0.25 && p[6]==-0.125 && p[9]==0.25
+}
+
+test "ink accepts dissimilar 4096-point poses and simplifies consistently across time" {
+    let a = Vec.with_capacity<f32>(3*4096)
+    let b = Vec.with_capacity<f32>(3*4096)
+    let ae = Vec.with_capacity<u32>(128)
+    for i in 0..4096u32 {
+        let u = (i%32).to_f32()/31.0
+        let v = (i/32).to_f32()/128.0
+        a.push(u)
+        a.push(v)
+        a.push(u)
+        b.push(u*u)
+        b.push(v)
+        b.push(1.0-u)
+        if i%32==31 { ae.push(i+1) }
+    }
+    let p = Vec.filled<f32>(12288,2.0)
+    let r = Vec.filled<f32>(12288,2.0)
+    let end = [0u32;128]
+    let next = [0u32;128]
+    assert render(a,ae,b,ae,0.125,true,mut p,mut end)==128
+    assert render(a,ae,b,ae,0.875,true,mut r,mut next)==128
+    assert end[127]==4096
+    let j = 0u64
+    for i in 0..128u64 {
+        assert end[i]==next[i] && end[i].to_u64()>=j+4
+        assert p[3*j]==0.0 && p[3*j+2]==0.125
+        assert r[3*j]==0.0 && r[3*j+2]==0.875
+        j = end[i].to_u64()
+        assert p[3*j-3]==1.0 && p[3*j-1]==0.875
+    }
+    for i in 0..4096u64 {
+        assert p[3*i]>=0.0 && p[3*i]<=1.0
+        assert r[3*i]>=0.0 && r[3*i]<=1.0
+        assert p[3*i+1]==r[3*i+1]
+    }
+    assert render(a,ae,b,ae,0.125,true,mut r,mut next)==128
+    assert p==r
+}
+
+test "ink failures leave caller buffers unchanged" {
+    let a: Vec<f32> = [0.0,0.0,1.0]
+    let b: Vec<f32> = [-1.0,-1.0,0.5, 1.0,1.0,1.0]
+    let p = [7.0f32;6]
+    let e = [9u32;2]
+    assert draw_api(a,[1],b,[2],0.5,2,mut p,mut e)==0
+    assert render(a,[1],b,[2],0.5,false,mut p[0..5],mut e)==0
+    assert render(a,[1],b,[1,2],0.5,true,mut p,mut e[0..1])==0
+    assert render(a,[1],b,[1],0.0,true,mut p,mut e)==0
+    assert render(a,[0],b,[2],1.0,true,mut p,mut e)==0
+    assert render([],[],b,[2],0.5,true,mut p,mut e)==0
+    assert render(a,[1],b,[2,2],0.5,true,mut p,mut e)==0
+    assert render(a,[1],b,[2],std.f32.NAN,true,mut p,mut e)==0
+    assert render(a,[1],b,[2],1.01,true,mut p,mut e)==0
+    assert render(a,[1],[0.0,0.0,-0.5],[1],0.5,true,mut p,mut e)==0
+    assert render(a,[1],[std.f32.NAN,0.0,0.5],[1],0.5,true,mut p,mut e)==0
+    assert render(a,[1],[1.01,0.0,0.5],[1],0.5,true,mut p,mut e)==0
+    let huge = Vec.filled<f32>(4097*3,0.5)
+    assert render(a,[1],huge,[4097],0.5,true,mut p,mut e)==0
+    for v in p { assert v==7.0 }
+    for v in e { assert v==9 }
+}

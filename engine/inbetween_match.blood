@@ -1,0 +1,112 @@
+namespace tessera.inbetween
+
+@inline(always)
+priv fn sq(x: f32) -> f32 { x*x }
+
+@inline(always)
+priv fn difference(a: Stroke, b: Stroke) -> f32 {
+    let point = (a.first==a.last)!=(b.first==b.last)
+    let penalty = if point { 0.6f32 } else if closed(a)!=closed(b) { 0.32f32 } else { 0.0f32 }
+    sq(a.center.x-b.center.x)+sq(a.center.y-b.center.y)+penalty+
+    0.46*(sq(a.width-b.width)+sq(a.height-b.height))+
+    0.23*(sq(a.reach-b.reach)+sq(a.axis_x-b.axis_x)+sq(a.axis_y-b.axis_y))+
+    0.68*(sq(a.bend_x-b.bend_x)+sq(a.bend_y-b.bend_y))+
+    0.055*sq(a.center.p-b.center.p)
+}
+
+@derive(Copy)
+priv struct Column {
+    row: u64 = 0
+    prev: u64 = 0
+    taken: bool = false
+    price: f64 = 0.0
+    distance: f64 = 0.0
+}
+
+// Rectangular shortest augmenting paths. There is one row per stroke in
+// the smaller drawing. Unused columns appear or vanish in place. Ties
+// favor a free column, then the earliest one in the original pen order.
+@inline(never)
+priv fn solve(rows: Drawing, cols: Drawing, reverse: bool, mut costs: [f32], mut partners: [u64]) {
+    let n = rows.count
+    let m = cols.count
+    for i in 0..n {
+        for j in 0..m {
+            costs[i*m+j] = difference(rows.strokes[i],cols.strokes[j])
+        }
+    }
+    let prices = [0.0f64;129]
+    let c = [Column {};129]
+    for row in 1..n+1 {
+        c[0].row = row
+        for j in 1..m+1 {
+            c[j].taken = false
+            c[j].distance = std.f64.INFINITY
+        }
+        let j = 0u64
+        loop {
+            c[j].taken = true
+            let i = c[j].row
+            let offset = c[j].distance-prices[i]
+            let best = 0u64
+            let step = std.f64.INFINITY
+            for k in 1..m+1 {
+                if c[k].taken { continue }
+                let d = costs[(i-1)*m+k-1].to_f64()+offset-c[k].price
+                if d<c[k].distance {
+                    c[k].distance = d
+                    c[k].prev = j
+                }
+                if c[k].distance<step || (c[k].distance==step && c[k].row==0 && c[best].row!=0) {
+                    step = c[k].distance
+                    best = k
+                }
+            }
+            j = best
+            if c[j].row==0 { break }
+        }
+        // Settle all dual prices in one pass once the path is complete.
+        for k in 0..m+1 {
+            if c[k].taken {
+                let delta = c[j].distance-c[k].distance
+                prices[c[k].row] += delta
+                c[k].price -= delta
+            }
+        }
+        while j!=0 {
+            let from = c[j].prev
+            c[j].row = c[from].row
+            j = from
+        }
+    }
+    for j in 1..m+1 {
+        if c[j].row==0 { continue }
+        if reverse { partners[j-1] = c[j].row-1 }
+        else { partners[c[j].row-1] = j-1 }
+    }
+}
+
+@inline(never)
+priv fn large_match(rows: Drawing, cols: Drawing, reverse: bool, mut partners: [u64]) {
+    let costs = [0.0f32;16384]
+    solve(rows,cols,reverse,mut costs,mut partners)
+}
+
+priv fn assign(rows: Drawing, cols: Drawing, reverse: bool, mut partners: [u64]) {
+    if rows.count*cols.count>512 {
+        large_match(rows,cols,reverse,mut partners)
+    } else {
+        let costs = [0.0f32;512]
+        solve(rows,cols,reverse,mut costs,mut partners)
+    }
+}
+
+priv fn match_strokes(a: Drawing, b: Drawing, auto: bool, mut partners: [u64]) {
+    if !auto || (a.count==1 && b.count==1) {
+        for i in 0..std.num.min(a.count,b.count) { partners[i] = i }
+    } else if a.count<=b.count {
+        assign(a,b,false,mut partners)
+    } else {
+        assign(b,a,true,mut partners)
+    }
+}

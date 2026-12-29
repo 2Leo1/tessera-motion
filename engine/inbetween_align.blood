@@ -1,0 +1,161 @@
+namespace tessera.inbetween
+
+@derive(Copy)
+priv struct Alignment {
+    reverse: bool = false
+    phase: f64 = 0.0
+}
+
+// arc is normalized separately for each stroke. Return the last point
+// with this parameter, skipping repeated tablet samples on the same spot.
+priv fn segment(s: Stroke, arc: [f64], t: f64) -> u64 {
+    let lo = s.first
+    let hi = s.last
+    while lo+1<hi {
+        let mid = (lo+hi)/2
+        if arc[mid]<=t { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+// Pick the same pressure from a held point in either traversal direction.
+priv fn knot(raw: [f32], s: Stroke, arc: [f64], i: u64) -> Point {
+    let t = arc[i]
+    if closed(s) && (t==0.0 || t==1.0) {
+        let v = read(raw,s.first)
+        v.p = s.seam
+        return v
+    }
+    let j = i
+    while j>s.first && arc[j-1]==t { j -= 1 }
+    let v = read(raw,j)
+    while j<s.last && arc[j+1]==t {
+        j += 1
+        v.p = v.p.max(raw[3*j+2])
+    }
+    v
+}
+
+priv fn sample(raw: [f32], s: Stroke, arc: [f64], t: f64) -> Point {
+    if s.first==s.last { return s.center }
+    if t<=0.0 { return knot(raw,s,arc,s.first) }
+    if t>=1.0 { return knot(raw,s,arc,s.last) }
+    let i = segment(s,arc,t)
+    let w = (t-arc[i])/(arc[i+1]-arc[i])
+    lerp(knot(raw,s,arc,i),knot(raw,s,arc,i+1),w.to_f32())
+}
+
+@inline(always)
+priv fn unit(p: Point, s: Stroke) -> Point {
+    let k = 1.0/s.width.max(s.height).max(1.0e-8)
+    Point { x:(p.x-s.center.x)*k,y:(p.y-s.center.y)*k,p:p.p }
+}
+
+@inline(always)
+priv fn residual(a: Point, b: Point) -> f32 {
+    sq(a.x-b.x)+sq(a.y-b.y)+0.01*sq(a.p-b.p)
+}
+
+priv fn ring_error(a: [Point], b: [Point], shift: u64, reverse: bool) -> f32 {
+    let error = 0.0f32
+    for i in 0..16u64 {
+        let j = if reverse { shift+16-i } else { shift+i }
+        error += residual(a[i],b[j%16])
+    }
+    error
+}
+
+priv fn exact_error(a: [Point], b: [f32], s: Stroke, arc: [f64], m: Alignment) -> f32 {
+    let step = if m.reverse { -0.0625f64 } else { 0.0625f64 }
+    let error = 0.0f32
+    for i in 0..16u64 {
+        let t = m.phase+step*i.to_f64()
+        error += residual(a[i],unit(sample(b,s,arc,t-t.floor()),s))
+    }
+    error
+}
+
+// Congruent contours often have their seams at different authored
+// vertices. A projection recovers their exact offset even if the seam
+// falls inside a long edge, as on a rectangle drawn from the other side.
+priv fn projection(a: Point, b: [f32], s: Stroke, arc: [f64]) -> f64 {
+    let prev = unit(read(b,s.first),s)
+    let best = std.f32.INFINITY
+    let result = 0.0f64
+    for j in s.first+1..s.last+1 {
+        let q = unit(read(b,j),s)
+        let dx = q.x-prev.x
+        let dy = q.y-prev.y
+        let l2 = dx*dx+dy*dy
+        if l2>0.0 {
+            let t = (((a.x-prev.x)*dx+(a.y-prev.y)*dy)/l2).clamp(0.0,1.0)
+            if t<1.0e-6 { t = 0.0 }
+            if t>1.0-1.0e-6 { t = 1.0 }
+            let score = sq(prev.x+t*dx-a.x)+sq(prev.y+t*dy-a.y)
+            if score<best {
+                best = score
+                result = arc[j-1]+t.to_f64()*(arc[j]-arc[j-1])
+            }
+        }
+        prev = q
+    }
+    result-result.floor()
+}
+
+priv fn align(a: [f32], u: Stroke, au: [f64], b: [f32], v: Stroke, bv: [f64]) -> Alignment {
+    if u.first==u.last || v.first==v.last { return Alignment {} }
+    if !closed(u) || !closed(v) {
+        let forward = 0.0f32
+        let backward = 0.0f32
+        for i in 0..9u64 {
+            let t = 0.125*i.to_f64()
+            let p = unit(sample(a,u,au,t),u)
+            forward += residual(p,unit(sample(b,v,bv,t),v))
+            backward += residual(p,unit(sample(b,v,bv,1.0-t),v))
+        }
+        return Alignment { reverse:backward<forward }
+    }
+    let x = [Point {};16]
+    let y = [Point {};16]
+    for i in 0..16u64 {
+        let t = i.to_f64()*0.0625
+        x[i] = unit(sample(a,u,au,t),u)
+        y[i] = unit(sample(b,v,bv,t),v)
+    }
+    // Preserve winding on ordinary loops. For self intersections and
+    // nearly collinear contours the signed area is a poor orientation cue.
+    let winding = u.area.abs()>0.05*u.width*u.height && v.area.abs()>0.05*v.width*v.height
+    let opposite = (u.area<0.0)!=(v.area<0.0)
+    let result = Alignment {}
+    let best = std.f32.INFINITY
+    let shift = 0u64
+    for d in 0..2u64 {
+        let reverse = d==1
+        if winding && reverse!=opposite { continue }
+        for j in 0..16u64 {
+            let error = ring_error(x,y,j,reverse)
+            if error<best {
+                best = error
+                result = Alignment { reverse,phase:j.to_f64()*0.0625 }
+                shift = j
+            }
+        }
+    }
+    if best<1.0e-11 { return result }
+    // A sub-sample phase estimate from the adjacent scores and the
+    // projected seam compete against the coarse minimum on the real path.
+    let left = ring_error(x,y,shift+15,result.reverse)-best
+    let right = ring_error(x,y,shift+1,result.reverse)-best
+    if left+right>0.0 {
+        let t = result.phase+0.03125*((left-right)/(left+right)).to_f64()
+        let m = Alignment { reverse:result.reverse,phase:t-t.floor() }
+        let score = exact_error(x,b,v,bv,m)
+        if score<best {
+            best = score
+            result = m
+        }
+    }
+    let anchor = Alignment { reverse:result.reverse,phase:projection(x[0],b,v,bv) }
+    let residual = exact_error(x,b,v,bv,anchor)
+    if residual<best || residual<1.0e-11 { anchor } else { result }
+}

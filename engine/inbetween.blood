@@ -1,0 +1,248 @@
+namespace tessera.inbetween
+
+priv const LIMIT: u64 = 4096
+priv const PARTS: u64 = 128
+priv const MISSING: u64 = 128
+
+@derive(Copy)
+priv struct Point {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    p: f32 = 0.0
+}
+
+@derive(Copy)
+priv struct Stroke {
+    first: u64 = 0
+    last: u64 = 0
+    center: Point = Point {}
+    width: f32 = 0.0
+    height: f32 = 0.0
+    reach: f32 = 0.0
+    axis_x: f32 = 0.0
+    axis_y: f32 = 0.0
+    bend_x: f32 = 0.0
+    bend_y: f32 = 0.0
+    // A nonnegative pressure welds the ends of a closed stroke.
+    seam: f32 = -1.0
+    area: f32 = 0.0
+}
+
+@inline(always)
+priv fn closed(s: Stroke) -> bool { s.seam>=0.0 }
+
+@inline(always)
+priv fn read(raw: [f32], i: u64) -> Point {
+    Point { x:raw[3*i], y:raw[3*i+1], p:raw[3*i+2] }
+}
+
+@inline(always)
+priv fn lerp(a: Point, b: Point, t: f32) -> Point {
+    if t<=0.0 { return a }
+    if t>=1.0 { return b }
+    Point {
+        x:(a.x+t*(b.x-a.x)).clamp(-1.0,1.0),
+        y:(a.y+t*(b.y-a.y)).clamp(-1.0,1.0),
+        p:(a.p+t*(b.p-a.p)).clamp(0.0,1.0),
+    }
+}
+
+priv fn valid(raw: [f32], ends: [u32]) -> bool {
+    if raw.len()%3!=0 || raw.len()>3*LIMIT || ends.is_empty() || ends.len()>PARTS { return false }
+    let before = 0u32
+    for end in ends {
+        if end<=before { return false }
+        before = end
+    }
+    if before.to_u64()!=raw.len()/3 { return false }
+    for i in 0..raw.len()/3 {
+        let q = read(raw,i)
+        if !(q.x.abs()<=1.0 && q.y.abs()<=1.0 && q.p>=0.0 && q.p<=1.0) { return false }
+    }
+    true
+}
+
+// Integrate along the polyline. A pause or a dense cluster of tablet
+// events at a corner must not pull the center of the whole stroke there.
+priv fn describe(raw: [f32], first: u64, last: u64, mut arc: [f64]) -> Stroke {
+    let a = read(raw,first)
+    let prev = a
+    let x0 = a.x
+    let x1 = a.x
+    let y0 = a.y
+    let y1 = a.y
+    let initial = a.p
+    let last_distance = 0.0f64
+    let length = 0.0f64
+    let cx = 0.0f64
+    let cy = 0.0f64
+    let pressure = 0.0f64
+    let area = 0.0f64
+    let steps = 0u64
+    arc[first] = 0.0
+    for i in first+1..last+1 {
+        let q = read(raw,i)
+        let dx = q.x.to_f64()-prev.x.to_f64()
+        let dy = q.y.to_f64()-prev.y.to_f64()
+        let distance = (dx*dx+dy*dy).sqrt()
+        // Use the same one-millionth spatial threshold as the ink ribbon.
+        // On a held point the highest pressure covers all earlier marks.
+        if distance<=1.0e-6 {
+            if q.p>prev.p {
+                pressure += (q.p.to_f64()-prev.p.to_f64())*last_distance
+                prev.p = q.p
+                if steps==0 { initial = q.p }
+            }
+            arc[i] = length
+            continue
+        }
+        x0 = x0.min(q.x)
+        x1 = x1.max(q.x)
+        y0 = y0.min(q.y)
+        y1 = y1.max(q.y)
+        steps += 1
+        last_distance = distance
+        length += distance
+        arc[i] = length
+        cx += (q.x.to_f64()+prev.x.to_f64())*distance
+        cy += (q.y.to_f64()+prev.y.to_f64())*distance
+        pressure += (q.p.to_f64()+prev.p.to_f64())*distance
+        area += prev.x.to_f64()*q.y.to_f64()-prev.y.to_f64()*q.x.to_f64()
+        prev = q
+    }
+    if length==0.0 { return Stroke { first, last:first, center:Point { x:a.x,y:a.y,p:initial } } }
+    for k in first+1..last+1 { arc[k] /= length }
+    let c = Point {
+        x:(cx/(2.0*length)).to_f32(),
+        y:(cy/(2.0*length)).to_f32(),
+        p:(pressure/(2.0*length)).to_f32(),
+    }
+    let dx = prev.x-a.x
+    let dy = prev.y-a.y
+    let span = (dx*dx+dy*dy).sqrt()
+    let looped = span<=1.0e-6 && steps>=3
+    area += prev.x.to_f64()*a.y.to_f64()-prev.y.to_f64()*a.x.to_f64()
+    let s = Stroke {
+        first,last,center:c,width:x1-x0,height:y1-y0,
+        reach:length.sqrt().to_f32(),area:area.to_f32(),
+    }
+    if looped {
+        s.seam = initial.max(prev.p)
+    } else {
+        // Double the chord angle. Reversing the pen leaves this unchanged.
+        let k = 1.0/span.max(1.0e-8)
+        s.axis_x = (dx*dx-dy*dy)*k
+        s.axis_y = 2.0*dx*dy*k
+        s.bend_x = (a.x+prev.x)*0.5-c.x
+        s.bend_y = (a.y+prev.y)*0.5-c.y
+    }
+    s
+}
+
+priv struct Drawing {
+    strokes: [Stroke; 128] = [Stroke {}; 128]
+    arc: [f64; 4096] = [0.0; 4096]
+    count: u64 = 0
+}
+
+priv fn map_pose(raw: [f32], ends: [u32], mut pose: Drawing) {
+    let start = 0u64
+    pose.count = ends.len()
+    for i in 0..ends.len() {
+        let stop = ends[i].to_u64()
+        pose.strokes[i] = describe(raw,start,stop-1,mut pose.arc)
+        start = stop
+    }
+}
+
+priv fn copy_pose(data: [f32], offsets: [u32], mut points: [f32], mut ends: [u32]) -> u32 {
+    if ends.len()<offsets.len() || points.len()<data.len() { return 0 }
+    for i in 0..data.len() { points[i] = data[i] }
+    for i in 0..offsets.len() { ends[i] = offsets[i] }
+    offsets.len().to_u32()
+}
+
+priv fn fill(a: [f32], x: Drawing, b: [f32], y: Drawing, partners: [u64], mix: f32,
+             mut path: [Joint], mut points: [f32], mut ends: [u32]) -> u32 {
+    let count = 0u64
+    let strokes = x.count
+    let paired = [false;128]
+    let stops = [0u32;128]
+    for i in 0..x.count {
+        let j = partners[i]
+        if j!=MISSING { paired[j] = true }
+        count = join(a,x,i,b,y,j,count,mut path)
+        stops[i] = count.to_u32()
+    }
+    for j in 0..y.count {
+        if paired[j] { continue }
+        count = join(a,x,MISSING,b,y,j,count,mut path)
+        stops[strokes] = count.to_u32()
+        strokes += 1
+    }
+    if count>LIMIT { count = reduce(mut path,mut stops[0..strokes],count) }
+    if points.len()<3*count { return 0 }
+    for i in 0..count {
+        let p = lerp(path[i].a,path[i].b,mix)
+        points[3*i] = p.x
+        points[3*i+1] = p.y
+        points[3*i+2] = p.p
+    }
+    for i in 0..strokes { ends[i] = stops[i] }
+    strokes.to_u32()
+}
+
+// Keep the large workspaces off the ordinary path. The number of union
+// knots never exceeds the sum of both inputs, including a split seam.
+@inline(never)
+priv fn full(a: [f32], x: Drawing, b: [f32], y: Drawing, partners: [u64], mix: f32,
+             mut points: [f32], mut ends: [u32]) -> u32 {
+    let path = [Joint {};8192]
+    fill(a,x,b,y,partners,mix,mut path,mut points,mut ends)
+}
+
+@inline(never)
+priv fn medium(a: [f32], x: Drawing, b: [f32], y: Drawing, partners: [u64], mix: f32,
+               mut points: [f32], mut ends: [u32]) -> u32 {
+    let path = [Joint {};4096]
+    fill(a,x,b,y,partners,mix,mut path,mut points,mut ends)
+}
+
+@inline(never)
+priv fn tween(a: [f32], ae: [u32], b: [f32], be: [u32], mix: f32, auto: bool,
+              mut points: [f32], mut ends: [u32]) -> u32 {
+    let x = Drawing {}
+    let y = Drawing {}
+    map_pose(a,ae,mut x)
+    map_pose(b,be,mut y)
+    let partners = [MISSING;128]
+    match_strokes(x,y,auto,mut partners)
+    let floats = a.len()+b.len()
+    if floats>3*LIMIT { return full(a,x,b,y,partners,mix,mut points,mut ends) }
+    if floats>3*512 { return medium(a,x,b,y,partners,mix,mut points,mut ends) }
+    let path = [Joint {};512]
+    fill(a,x,b,y,partners,mix,mut path,mut points,mut ends)
+}
+
+/// Interpolate two drawings. Each contains [x,y,pressure] triples with
+/// x,y in [-1,1], pressure in [0,1] and exclusive ends in points.
+/// Each input and the result have at most 4096 points and 128 strokes.
+/// Use auto to match by shape and position, false to pair by pen order.
+/// Return the stroke count or zero on invalid input or insufficient space.
+/// An error never changes either output slice.
+pub fn draw(a: [f32], ae: [u32], b: [f32], be: [u32], mix: f32, auto: bool,
+            mut points: [f32], mut ends: [u32]) -> u32 {
+    if !(mix>=0.0 && mix<=1.0) || !valid(a,ae) || !valid(b,be) { return 0 }
+    if mix<=0.0 { return copy_pose(a,ae,mut points,mut ends) }
+    if mix>=1.0 { return copy_pose(b,be,mut points,mut ends) }
+    if ends.len()<std.num.max(ae.len(),be.len()) { return 0 }
+    if ae==be && a==b { return copy_pose(a,ae,mut points,mut ends) }
+    tween(a,ae,b,be,mix,auto,mut points,mut ends)
+}
+
+@export("tm_inbetween")
+pub fn draw_api(a: [f32], ae: [u32], b: [f32], be: [u32], mix: f32, auto: u32,
+                mut points: [f32], mut ends: [u32]) -> u32 {
+    if auto>1 { return 0 }
+    draw(a,ae,b,be,mix,auto==1,mut points,mut ends)
+}
