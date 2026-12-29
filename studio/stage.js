@@ -293,6 +293,23 @@ function useDrawing(points) {
   changeMode('select');
   if(!hiddenMotion)start();
 }
+let titleTap=null;
+function enterTitle(l){
+  titleTap=null;
+  pause();
+  expanded.add('text');
+  if(document.body.classList.contains('focus')){
+    document.body.classList.remove('focus');
+    byAction('focus').classList.remove('on');
+  }
+  select(l.id,true);
+  const input=el('text-entry');
+  if(!input)return;
+  input.focus({preventScroll:true});input.select();
+  const top=panel.getBoundingClientRect().top;
+  panel.scrollTop+=input.getBoundingClientRect().top-top-89;
+  invalidate();
+}
 function stageFinish(g) {
   engine.pointer(engine.motion.pointer[0],engine.motion.pointer[1],false);
   if(g.mode==='take'){finishTake(g);return;}
@@ -300,6 +317,16 @@ function stageFinish(g) {
   if(g.mode==='pen'){useDrawing(g.drawing);drawOverlay();}
   if(g.mode==='drag'||g.mode==='handle'){
     commit();
+    const l=selected(),t=performance.now(),last=titleTap;
+    titleTap=null;
+    if(!g.moved&&g.mode==='drag'&&l&&!l.locked&&['text','letters'].includes(l.shape)){
+      // Pointer capture and prevented mousedown can suppress a browser's
+      // dblclick event. Pair taps on the same object, never drags.
+      if(last&&l.id===last.id&&t-last.time<470&&Math.hypot(g.x-last.x,g.y-last.y)<8){
+        enterTitle(l);return;
+      }
+      titleTap={time:t,id:l.id,x:g.x,y:g.y};
+    }
     if (g.moved) refresh();
     else if (g.mode!=='handle'&&compact())document.body.classList.add('props');
     else if (g.held) start();

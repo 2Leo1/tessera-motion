@@ -21,7 +21,7 @@ function gallery(insert=null){
     'Aeolian engine':L('String 2 · Try Influence in Physics to compare the motion.',
       'String 2 · Измени «Влияние» в разделе «Физика» и проследи за струной.'),
     'China blue':L('Porcelain · Try 12 copies in Geometry.','Porcelain · Измени число копий на 12.'),
-    'Cathode':L('Replace SIGNAL with your own word.','Замени SIGNAL своим словом.'),
+    'Cathode':L('Double-click SIGNAL on the canvas to type your own word.','Дважды нажми на SIGNAL на холсте и введи своё слово.'),
     'Signal mono':L('Headline · Edit the 3D title in Text.','Headline · Замени заголовок в разделе «Текст».'),
     'Shift register':L('Headline · Replace SHIFT in Text.','Headline · Замени SHIFT в разделе «Текст».'),
     'Deep listening':L('Move over the eclipse. Hold Shift and press to send a signal.',
@@ -66,7 +66,7 @@ function revealLesson(name,section,prop){
   expanded.add(section);
   select(l.id);revealLayer();
   const group=panel.querySelector('[data-group="'+section+'"]');
-  const item=group?.querySelector('[data-row="'+prop+'"],[data-go="'+prop+'"],[data-meta="'+prop+'"]');
+  const item=prop==='text'?el('text-entry'):group?.querySelector('[data-row="'+prop+'"],[data-go="'+prop+'"],[data-meta="'+prop+'"]');
   if(item){
     if(!hiddenMotion)item.classList.add('teaching');
     const d=item.getBoundingClientRect(),r=panel.getBoundingClientRect();

@@ -78,6 +78,11 @@ function drawVolume(target=null,imported=null,fileName='') {
   const colour=target?.color||'#ef9860';
   const an=option('turn',L('Turntable','Оборот'),true)+option('grow',L('Draw on','Прорисовка'))+
     option('breathe',L('Breathe','Дыхание'))+option('still',L('Still','Без движения'));
+  function historyKey(e){
+    if(!(e.ctrlKey||e.metaKey)||e.altKey||e.isComposing)return;
+    const k=e.code==='KeyZ'?'z':e.code==='KeyY'?'y':e.key.toLowerCase();
+    if(k==='z'||k==='y'){e.preventDefault();back(k==='z'&&!e.shiftKey);}
+  }
   modal(tr(target?'editDrawing':'newDrawing').replace('…',''),'<div class="loft-tabs">'+tabs+'<span class="spacer"></span>'+
     button('import',L('Open SVG','Открыть SVG'),'path')+'<input hidden type="file" id="loft-file" accept=".svg,image/svg+xml"></div>'+
     '<div class="loft-work">'+
@@ -102,7 +107,7 @@ function drawVolume(target=null,imported=null,fileName='') {
     '<div class="loft-footer">'+button('obj','OBJ','download')+'<span aria-live="polite" id="loft-info"></span><span class="spacer"></span>'+
     '<button data-go="close" type="button" class="soft">'+tr('cancel')+'</button>'+
     button('apply',target?tr('ok'):L('Add layer','Добавить слой'),'','primary')+'</div>',true,()=>{
-      stopped=true;cancelAnimationFrame(raf);
+      stopped=true;cancelAnimationFrame(raf);document.removeEventListener('keydown',historyKey,true);
       if(renderer){
         const gl=renderer.backend.gl;
         renderer.dispose();gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -445,11 +450,7 @@ function applyDrawing(){
   get('undo').onclick=()=>back();get('redo').onclick=()=>back(false);
   get('spin').onclick=()=>enableSpin(!spin);
   get('reset').onclick=()=>{rx=kind==='lathe'?-14:-17;ry=kind==='solid'?-27:-21;enableSpin(false);pending=true;request();};
-  dialog.querySelector('.loft-work').onkeydown=e=>{
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){
-      e.preventDefault();back(!e.shiftKey);
-    }
-  };
+  document.addEventListener('keydown',historyKey,true);
   try{
     renderer=new T.Engine(view,{layers:[]},{software:engine.kind==='software',preserve:true});
     if(renderer.kind==='software')renderer.resize(480,480);
