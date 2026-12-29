@@ -1,7 +1,6 @@
 """Run the signed-in user's WebView2 Runtime against a fresh, disposable profile."""
 
 import json
-from pathlib import Path
 import shutil
 import struct
 import subprocess

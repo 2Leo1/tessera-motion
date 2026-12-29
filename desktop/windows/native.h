@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <ole2.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
@@ -71,7 +72,7 @@ inline bool outputType(const std::wstring& extension) {
 }
 
 // Only the user's chosen absolute path leaves this function. Ignore the
-// directory following WebView's suggested filename. A title like "D:\foo"
+// directory from WebView's suggested path. A title like "D:\foo"
 // must never influence the location or extension of a save.
 inline HRESULT chooseFile(HWND owner, const fs::path& name, fs::path& selected) {
     const auto suffix = name.extension().wstring();

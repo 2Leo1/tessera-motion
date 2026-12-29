@@ -212,7 +212,7 @@ class Studio {
             }).Get(), &token));
         REQUIRE(web->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
             [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
-                if (loaded || ending) return S_OK;
+                if (!started || loaded || ending) return S_OK;
                 BOOL ok = FALSE;
                 if (FAILED(args->get_IsSuccess(&ok)) || !ok || !trusted()) {
                     reject("Bundled page navigation");
@@ -276,7 +276,7 @@ HRESULT beginSave(ICoreWebView2DownloadStartingEventArgs* args) {
         const HRESULT hr = sender->get_State(&state);
         if (SUCCEEDED(hr) && state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) return;
         transfer.signaled = true;
-        const BOOL ok = SUCCEEDED(hr) && state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
+        const bool ok = SUCCEEDED(hr) && state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
         PostMessageW(window, finishDownload, ok, ok ? S_OK : E_FAIL);
     }
 
@@ -328,8 +328,8 @@ HRESULT beginSave(ICoreWebView2DownloadStartingEventArgs* args) {
         if (ending || !trusted()) return;
         feedback = true;
         HRESULT sent = web->ExecuteScript(
-            ok ? L"window.Tessera?.studio?.downloaded(true); true"
-               : L"window.Tessera?.studio?.downloaded(false); true",
+            ok ? L"Boolean(window.Tessera?.studio?.downloaded(true))"
+               : L"Boolean(window.Tessera?.studio?.downloaded(false))",
             Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
                 [this, ok](HRESULT hr, LPCWSTR result) -> HRESULT {
                     feedback = false;
@@ -461,7 +461,7 @@ void takeSnapshot() {
         switch (id) {
         case WM_GETMINMAXINFO: {
             auto* limits = reinterpret_cast<MINMAXINFO*>(l);
-            const auto dpi = GetDpiForWindow(window);
+            const int dpi = static_cast<int>(GetDpiForWindow(window));
             limits->ptMinTrackSize = {MulDiv(396, dpi, 96), MulDiv(422, dpi, 96)};
             return 0;
         }
@@ -540,7 +540,7 @@ public:
         wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
         wc.lpszClassName = L"Tessera.Studio.Window";
         if (!RegisterClassExW(&wc)) return 2;
-        const UINT dpi = GetDpiForSystem();
+        const int dpi = static_cast<int>(GetDpiForSystem());
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         const int width = testing ? 1280 : std::min<int>(work.right - work.left, MulDiv(1420, dpi, 96));
