@@ -1,0 +1,79 @@
+namespace tessera.raster
+
+// A requested depth attachment forces the general triangle-free plane
+// sampler. A single affine instance must produce identical color bytes
+// when that attachment is disposable and the sprite shortcut is used.
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn verify_texture(cam: View, s: Style, matrix: [f32], texture: [u8],
+    mut a: [u8], mut b: [u8], mut depth: [f32]) -> bool {
+    let fast = cam
+    fast.disposable_depth = true
+    let empty: [f32] = matrix[0..0]
+    for i in 0..a.len() {
+        a[i] = ((i*11+23)%256).to_u8()
+        b[i] = a[i]
+    }
+    draw(cam,s,matrix,empty,empty,texture,mut a,mut depth)
+    draw(fast,s,matrix,empty,empty,texture,mut b,mut depth)
+    let changed = false
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+        if a[i] != ((i*11+23)%256).to_u8() { changed = true }
+    }
+    changed
+}
+
+test "sprite sampling agrees with depth rendering on all surfaces" {
+    let p = tessera.initial(tessera.Layer { shape:"image", size:33.0 })
+    let s = style(p,1.0)
+    s.texture_width = 16
+    s.texture_height = 16
+    let texture = Vec.filled<u8>(1024,255)
+    let matrix: Vec<f32> = [
+        31.7,0.0,0.0,1.85, 0.0,-29.3,0.0,-4.58,
+        0.0,0.0,1.0,0.0, 0.774,0.234,0.966,0.807,
+    ]
+    let a = Vec.filled<u8>(43*35*4,0)
+    let b = Vec.filled<u8>(43*35*4,0)
+    let depth = Vec.filled<f32>(43*35,0.0)
+    for variant in 0..3u32 {
+        for i in 0..256 {
+            let k = if variant == TEXTURE_ROWS { i/16*16 } else { i }
+            let white = variant == TEXTURE_WHITE && i != 0
+            texture[i*4] = if white { 255 } else { (255-k).to_u8() }
+            texture[i*4+1] = if white { 255 } else { k.to_u8() }
+            texture[i*4+2] = if white { 255 } else { ((k*19)%256).to_u8() }
+            texture[i*4+3] = k.to_u8()
+        }
+        assert classify_texture(texture,16) == variant
+        for pose in 0..2 {
+            matrix[1] = if pose == 0 { 0.0 } else { -11.2 }
+            matrix[4] = if pose == 0 { 0.0 } else { 6.7 }
+            for mode in 0..12u32 {
+                if mode > WRITE_LUMA && mode < WRITE_RGBA { continue }
+                s.blend = mode
+                let stride: u64 = if mode >= WRITE_RGBA { 4 } else if mode >= WRITE_ALPHA { 1 } else { 3 }
+                let cam = camera(43,35,43,35,true,stride)
+                let n = 43*35*stride
+                assert verify_texture(cam,s,matrix,texture,mut a[0..n],mut b[0..n],mut depth)
+            }
+        }
+    }
+}
+
+test "white sprites preserve f32 unassociation at every alpha" {
+    let s = style(tessera.initial(tessera.Layer { shape:"image", size:1.0 }),1.0)
+    s.texture_width = 256
+    s.texture_height = 1
+    let texture = Vec.filled<u8>(1024,255)
+    for i in 0..256 { texture[4*i+3] = i.to_u8() }
+    texture[1] = 0
+    assert classify_texture(texture,256) == TEXTURE_WHITE
+    let color = Color { r:0.951,g:0.756,b:0.493,a:0.531 }
+    for i in 0..1032 {
+        let u = (i.to_f32()-4.0)/1024.0-0.5
+        let a = mapped(texture,s,u,0.0,color)
+        let b = white_sprite(texture,s,u,0.0,color)
+        assert a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a
+    }
+}

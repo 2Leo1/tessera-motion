@@ -68,37 +68,6 @@ priv fn disc(cam: View, s: Style, color: Color, cx: f32, cy: f32, z: f32, r: f32
     }
 }
 
-@inline
-priv fn texel(texture: [u8], index: u64) -> Color {
-    let i = index * 4
-    let unit: f32 = 1.0/255.0
-    // Interpolate associated colors. RGB in a fully transparent PNG pixel
-    // must not bleed across the cutout or produce a dark fringe.
-    let alpha = texture[i+3].to_f32()*unit
-    let gain = unit*alpha
-    Color {
-        r: texture[i].to_f32()*gain, g: texture[i+1].to_f32()*gain,
-        b: texture[i+2].to_f32()*gain, a: alpha,
-    }
-}
-
-priv fn mapped(texture: [u8], s: Style, u: f32, v: f32, tint: Color) -> Color {
-    let width = s.texture_width
-    let height = s.texture_height
-    let fx = ((u+0.5)*width.to_f32()-0.5).clamp(0.0, (width-1).to_f32())
-    let fy = ((v+0.5)*height.to_f32()-0.5).clamp(0.0, (height-1).to_f32())
-    let x = fx.to_u32_sat().to_u64()
-    let y = fy.to_u32_sat().to_u64()
-    let x1 = std.num.min(x+1,width-1)
-    let y1 = std.num.min(y+1,height-1)
-    let dx = fx-x.to_f32()
-    let a = fade(texel(texture, y*width+x), texel(texture, y*width+x1), dx)
-    let b = fade(texel(texture, y1*width+x), texel(texture, y1*width+x1), dx)
-    let c = fade(a,b,fy-y.to_f32())
-    let straight = if c.a > 0.000001 { 1.0/c.a } else { 0.0 }
-    Color { r: c.r*straight*tint.r, g: c.g*straight*tint.g, b: c.b*straight*tint.b, a: c.a*tint.a }
-}
-
 // Analytic distance in the local plane. Transform its derivative back into
 // screen pixels so stretched ellipses and rotated rounded corners get a
 // one-pixel antialias band even when the plane recedes in perspective.
@@ -188,7 +157,7 @@ priv fn scan_band(cam: View, u: Point, v: Point, w: Point, gradients: f32,
 }
 
 @inline(never)
-priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [u8],
+priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [u8], mut kind: u32,
     mut pixels: [u8], mut depth: [f32]) {
     let a = point(inst[i]*cam.scale, inst[i+4]*cam.scale, -inst[i+8]*cam.inv)
     let b = point(inst[i+1]*cam.scale, inst[i+5]*cam.scale, -inst[i+9]*cam.inv)
@@ -254,6 +223,25 @@ priv fn plane(cam: View, s: Style, inst: [f32], i: u64, color: Color, texture: [
     let solid = if !flat && orthographic {
         light(color,normal,cam.cx,cam.cy,cam,s)
     } else { color }
+    if affine && (flat || orthographic) && s.shape >= 18 && s.texture_width != 0 && depth.is_empty()
+        && inst[i+8] == 0.0 && inst[i+9] == 0.0 {
+        // Bound inspection by the visible batch. A tiny thumbnail should
+        // never pay to read an entire high-resolution texture.
+        if kind == TEXTURE_UNKNOWN {
+            let footprint = (max_x-min_x)*(max_y-min_y)
+            if footprint.to_f32()*(inst.len()/16).to_f32() >= texture.len().to_f32()*0.125 {
+                kind = classify_texture(texture,s.texture_width)
+            }
+        }
+        // The last four source texels can only be reused if adjacent
+        // screen pixels advance by less than a texel on both axes.
+        let step = (row_u.x.abs()*s.texture_width.to_f32()).max(row_v.x.abs()*s.texture_height.to_f32())
+        if kind == TEXTURE_WHITE || kind == TEXTURE_ROWS || step*constant_w < 1.0 {
+            sprite(cam,s,solid,texture,kind,row_u,row_v,row_w,constant_w,pad,band,
+                min_x,max_x,min_y,max_y,mut pixels)
+            return
+        }
+    }
     for y in min_y..max_y {
         let py = y.to_f32()+0.5-cam.cy
         let a_u = row_u.y*py + row_u.z

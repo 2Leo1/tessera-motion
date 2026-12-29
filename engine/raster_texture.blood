@@ -1,0 +1,233 @@
+namespace tessera.raster
+
+priv const TEXTURE_WHITE: u32 = 1
+priv const TEXTURE_ROWS: u32 = 2
+priv const TEXTURE_UNKNOWN: u32 = 3
+
+// Inspect a small repeated sprite once per layer. Fully transparent
+// pixels contribute zero associated RGB regardless of their hidden color.
+// Limit the scan to 256 KiB and try the row shortcut on narrow ramps.
+priv fn classify_texture(texture: [u8], width: u64) -> u32 {
+    if texture.len() > 256*1024 { return 0 }
+    let white = true
+    let rows = width <= 64
+    let start = 0u64
+    for i in 0..texture.len()/4 {
+        let k = 4*i
+        let a = texture[k+3]
+        if white && a != 0 && (texture[k] & texture[k+1] & texture[k+2]) != 255 { white = false }
+        if rows {
+            if k == start+4*width { start = k }
+            else if texture[k] != texture[start] || texture[k+1] != texture[start+1] ||
+                    texture[k+2] != texture[start+2] || a != texture[start+3] { rows = false }
+        }
+        if !white && !rows { return 0 }
+    }
+    if rows { TEXTURE_ROWS } else if white { TEXTURE_WHITE } else { 0 }
+}
+
+@inline(always)
+priv fn texel(texture: [u8], index: u64) -> Color {
+    let i = index * 4
+    let unit: f32 = 1.0/255.0
+    // Interpolate associated colors. RGB in a fully transparent PNG pixel
+    // must not bleed across the cutout or produce a dark fringe.
+    let alpha = texture[i+3].to_f32()*unit
+    let gain = unit*alpha
+    Color {
+        r: texture[i].to_f32()*gain, g: texture[i+1].to_f32()*gain,
+        b: texture[i+2].to_f32()*gain, a: alpha,
+    }
+}
+
+@derive(Copy)
+priv struct Sample {
+    a: u64
+    b: u64
+    c: u64
+    d: u64
+    x: f32
+    y: f32
+}
+
+@inline(always)
+priv fn sample_at(s: Style, u: f32, v: f32) -> Sample {
+    let width = s.texture_width
+    let height = s.texture_height
+    let fx = ((u+0.5)*width.to_f32()-0.5).clamp(0.0, (width-1).to_f32())
+    let fy = ((v+0.5)*height.to_f32()-0.5).clamp(0.0, (height-1).to_f32())
+    let x = fx.to_u32_sat().to_u64()
+    let y = fy.to_u32_sat().to_u64()
+    let x1 = std.num.min(x+1,width-1)
+    let y1 = std.num.min(y+1,height-1)
+    Sample {
+        a:y*width+x, b:y*width+x1, c:y1*width+x, d:y1*width+x1,
+        x:fx-x.to_f32(), y:fy-y.to_f32(),
+    }
+}
+
+@inline(always)
+priv fn straight_tint(c: Color, tint: Color) -> Color {
+    let straight = if c.a > 0.000001 { 1.0/c.a } else { 0.0f32 }
+    Color { r:c.r*straight*tint.r, g:c.g*straight*tint.g, b:c.b*straight*tint.b, a:c.a*tint.a }
+}
+
+@inline(always)
+priv fn mapped(texture: [u8], s: Style, u: f32, v: f32, tint: Color) -> Color {
+    let p = sample_at(s,u,v)
+    let top = fade(texel(texture,p.a),texel(texture,p.b),p.x)
+    let bottom = fade(texel(texture,p.c),texel(texture,p.d),p.x)
+    straight_tint(fade(top,bottom,p.y),tint)
+}
+
+priv struct Taps {
+    index: u64 = std.u64.MAX
+    a: Color = Color { r:0.0, g:0.0, b:0.0, a:0.0 }
+    b: Color = Color { r:0.0, g:0.0, b:0.0, a:0.0 }
+    c: Color = Color { r:0.0, g:0.0, b:0.0, a:0.0 }
+    d: Color = Color { r:0.0, g:0.0, b:0.0, a:0.0 }
+}
+
+// Neighboring pixels mostly share the same four samples on enlarged
+// sprites. Reuse those exact associated f32 colors, never rounded RGB.
+@inline(always)
+priv fn cached(mut t: Taps, texture: [u8], s: Style, u: f32, v: f32, tint: Color) -> Color {
+    let p = sample_at(s,u,v)
+    if p.a != t.index {
+        t.index = p.a
+        t.a = texel(texture,p.a)
+        t.b = texel(texture,p.b)
+        t.c = texel(texture,p.c)
+        t.d = texel(texture,p.d)
+    }
+    straight_tint(fade(fade(t.a,t.b,p.x),fade(t.c,t.d,p.x),p.y),tint)
+}
+
+@inline(always)
+priv fn bilerp(a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) -> f32 {
+    mix(mix(a,b,x),mix(c,d,x),y)
+}
+
+@inline(always)
+priv fn premul_white(a: f32) -> f32 { 255.0*((1.0/255.0)*a) }
+
+// White sprites have three identical color channels. Preserve the exact
+// f32 normalization of texel(), including the last bit of soft highlights.
+@inline(always)
+priv fn white_sprite(t: [u8], s: Style, u: f32, v: f32, tint: Color) -> Color {
+    let p = sample_at(s,u,v)
+    let unit: f32 = 1.0/255.0
+    let a = t[p.a*4+3].to_f32()*unit
+    let b = t[p.b*4+3].to_f32()*unit
+    let c = t[p.c*4+3].to_f32()*unit
+    let d = t[p.d*4+3].to_f32()*unit
+    let alpha = bilerp(a,b,c,d,p.x,p.y)
+    let level = bilerp(premul_white(a),premul_white(b),premul_white(c),premul_white(d),p.x,p.y)
+    let gain = if alpha > 0.000001 { level*(1.0/alpha) } else { 0.0f32 }
+    Color { r:gain*tint.r, g:gain*tint.g, b:gain*tint.b, a:alpha*tint.a }
+}
+
+// Add and screen are frequent on large glow sprites. Keep those
+// equations inline while routing alpha, luma and RGBA to composite().
+@inline(always)
+priv fn paint_sample(mut pixels: [u8], k: u64, c: Color, coverage: f32, blend: u32) {
+    if coverage*c.a < 0.001 { return }
+    if blend == 1 || blend == 3 {
+        let a = (c.a * coverage).min(1.0)
+        pixels[k] = channel(pixels[k],c.r,a,blend)
+        pixels[k+1] = channel(pixels[k+1],c.g,a,blend)
+        pixels[k+2] = channel(pixels[k+2],c.b,a,blend)
+    } else { composite(mut pixels,k,c,coverage,blend) }
+}
+
+@inline(never)
+priv fn sprite_span(cam: View, s: Style, color: Color, texture: [u8], kind: u32,
+    start: u64, stop: u64, row: u64, du: f32, origin: f32, w: f32, v: f32, mut pixels: [u8]) {
+    if kind == TEXTURE_ROWS {
+        if color.a < 0.001 { return }
+        for x in start..stop { composite(mut pixels,(row+x)*cam.stride,color,1.0,s.blend) }
+        return
+    }
+    if kind == TEXTURE_WHITE && s.blend == 1 {
+        for x in start..stop {
+            let px = x.to_f32()+0.5-cam.cx
+            let c = white_sprite(texture,s,(du*px+origin)*w,v,color)
+            paint_sample(mut pixels,(row+x)*cam.stride,c,1.0,1)
+        }
+        return
+    }
+    let taps = Taps {}
+    for x in start..stop {
+        let px = x.to_f32()+0.5-cam.cx
+        let c = cached(mut taps,texture,s,(du*px+origin)*w,v,color)
+        paint_sample(mut pixels,(row+x)*cam.stride,c,1.0,s.blend)
+    }
+}
+
+// In painter's order, affine sprites with constant lighting need no
+// depth test or perspective divide. Keep the same mask on edge pixels.
+@inline(never)
+priv fn sprite(cam: View, s: Style, solid: Color, texture: [u8], kind: u32,
+    row_u: Point, row_v: Point, row_w: Point, w: f32, pad: f32, band: Band,
+    min_x: u64, max_x: u64, min_y: u64, max_y: u64, mut pixels: [u8]) {
+    // Exact interior of an axis-aligned sprite. Both projections are
+    // monotone, so only the end points need the coverage test.
+    let begin = min_x
+    let end = max_x
+    if row_u.y == 0.0 && row_v.x == 0.0 && max_x-min_x >= 12 {
+        while begin < end {
+            let px = begin.to_f32()+0.5-cam.cx
+            if ((row_u.x*px + row_u.z)*w).abs()-0.5 < -pad { break }
+            begin += 1
+        }
+        while begin < end {
+            let px = (end-1).to_f32()+0.5-cam.cx
+            if ((row_u.x*px + row_u.z)*w).abs()-0.5 < -pad { break }
+            end -= 1
+        }
+    } else { end = begin }
+    // Equal texels across every texture row imply a constant sample
+    // along the screen row only when local V is independent of X.
+    let uniform = kind == TEXTURE_ROWS && row_v.x == 0.0
+    let taps = Taps {}
+    for y in min_y..max_y {
+        let py = y.to_f32()+0.5-cam.cy
+        let a_u = row_u.y*py + row_u.z
+        let a_v = row_v.y*py + row_v.z
+        let first = min_x
+        let last = max_x
+        if band.inv != 0.0 {
+            let center = cam.cx - (if band.along_u { a_u } else { a_v })*band.inv
+            first = std.num.max(first, low(center-band.half+0.5,cam.width))
+            last = std.num.min(last, high(center+band.half-0.5,cam.width))
+            if first >= last { continue }
+        }
+        let row_color = if uniform { mapped(texture,s,0.0,a_v*w,solid) } else { solid }
+        let row = y*cam.width
+        let inner = begin < end && (a_v*w).abs()-0.5 < -pad && first <= begin && last >= end
+        if inner {
+            sprite_span(cam,s,row_color,texture,kind,begin,end,row,row_u.x,a_u,w,a_v*w,mut pixels)
+            if first == begin && end == last { continue }
+        }
+        // A complete span leaves just two antialias strips. Tilted or
+        // narrow images keep the full scan band as one continuous run.
+        let pieces = if inner { 2u32 } else { 1u32 }
+        for piece in 0..pieces {
+            let start = if piece == 0 { first } else { end }
+            let stop = if inner && piece == 0 { begin } else { last }
+            for x in start..stop {
+                let px = x.to_f32()+0.5-cam.cx
+                let u = (row_u.x*px + a_u)*w
+                let v = (row_v.x*px + a_v)*w
+                let max_d = u.abs().max(v.abs())-0.5
+                if max_d >= pad { continue }
+                let alpha = if max_d < -pad { 1.0f32 } else { mask(s,u,v,row_u,row_v,row_w,w) }
+                if alpha <= 0.0 { continue }
+                let c = if uniform { row_color } else if kind == TEXTURE_WHITE {
+                    white_sprite(texture,s,u,v,solid)
+                } else { cached(mut taps,texture,s,u,v,solid) }
+                paint_sample(mut pixels,(row+x)*cam.stride,c,alpha,s.blend)
+            }
+        }
+    }
+}

@@ -230,12 +230,13 @@ priv fn draw(cam: View, s: Style, instances: [f32], links: [f32], mesh: [f32], t
             model(cam, first, instances, o, rgba(instances,o+12,s.opacity), mesh, texture, mut pixels, mut depth)
         }
     }
+    let kind = TEXTURE_UNKNOWN
     for i in 0..instances.len()/16 {
         let o = i * 16
         if instances[o+15]*s.opacity < 0.001 { continue }
         let color = rgba(instances, o+12, s.opacity)
         if flat {
-            plane(cam, s, instances, o, color, texture, mut pixels, mut depth[0..size])
+            plane(cam, s, instances, o, color, texture, mut kind, mut pixels, mut depth[0..size])
         } else {
             model(cam, s, instances, o, color, mesh, texture, mut pixels, mut depth)
         }
