@@ -143,4 +143,7 @@ body.source-editor #top #project,body.source-editor #story{display:none}
 #gallery-film{flex-shrink:0;gap:6px;color:var(--amber);margin-left:auto;font-size:12px}
 .samples .heading small{min-width:0}
 @media(max-width:900px){.samples .heading small{display:none}}
-@media(max-width:500px){#gallery-film span{display:none}#gallery-film{padding-inline:7px}}
+@media(max-width:500px){
+  #gallery-film span,.film-sources [data-insert=new] small{display:none}
+  #gallery-film{padding-inline:7px}
+}

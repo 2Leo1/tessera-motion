@@ -431,8 +431,9 @@ dialog.collection.samples .cards small{margin-left:auto;color:var(--soft);font-s
   dialog.collection.samples{width:min(94vw,clamp(670px,calc(156vh - 312px),920px))}
 }
 @media(max-width:700px){
-  dialog.collection.samples .heading{display:grid;grid-template-columns:1fr auto;row-gap:4px}
-  dialog.collection.samples .heading small{grid-row:2;grid-column:1/-1;margin:0}
+  dialog.collection.samples .heading{display:flex;align-items:center}
+  dialog.collection.samples .heading h2{flex:1;min-width:0}
+  dialog.collection.samples .heading small{display:none}
   dialog.collection.samples .cards span{padding:0 4px}
   dialog.collection.samples .cards small{font-size:10px}
   dialog.collection.samples .cards small i{display:none}

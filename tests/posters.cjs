@@ -61,6 +61,19 @@ async function test(browser){
       assert.equal(await p.locator('.cards .live:visible').count(),0);
       console.log('PASS',browser,reduced?'still':'hover',elapsed+' ms from click receipt to all posters, no extra WebGL contexts');
     }
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await go('scenes');
+    for(const width of [320,390,500,642,667,701,820,914,1366]){
+      await p.setViewportSize({width,height:750});
+      const [play,close]=await p.evaluate(()=>['#gallery-film','.heading [data-go=close]'].map(id=>{
+        const r=document.querySelector(id).getBoundingClientRect();
+        return [r.left,r.right,r.width,r.y+r.height/2];
+      }));
+      assert.ok(play[0]>0 && play[2]>20 && play[1]<=close[0] && close[1]<=width && close[2]<55 &&
+        Math.abs(play[3]-close[3])<=3,JSON.stringify({width,play,close}));
+      if(process.env.SHOTS&&width===390)await p.screenshot({path:path.join(dir,browser+'-posters-mobile.png')});
+    }
+    await p.click('.heading [data-go=close]');
     assert.deepEqual(errors,[]);
   }finally{await b.close();}
 }

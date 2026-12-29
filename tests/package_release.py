@@ -46,10 +46,12 @@ def write_studio(root):
     put(root / "shaders/body.frag", "void main(){}")
     runtime = {"catalog": {}, "glsl": {"body.frag": "void main(){}"},
                "binary": base64.b64encode(release.WASM).decode()}
+    film = dict(version=2, kind="sequence", sources=[dict(id="shot", library=0)])
+    put(root / release.SHOWCASE, json.dumps(dict(film, sources=[dict(id="shot", project=scenes[0])])))
     put(root / "portable/Tessera.html",
         f'<script id="runtime">globalThis.Tessera = {json.dumps(runtime)};</script>'
         '<script id="io"></script>'
-        f'<script id="editor">const LIBRARY = {json.dumps(scenes)};</script>')
+        f'<script id="editor">const LIBRARY = {json.dumps(scenes)};const SHOWCASE = {json.dumps(film)};</script>')
     put(root / "docs/studio.md", "Open [Studio](../portable/Tessera.html) or read [the guide](studio-ru.md)")
     put(root / "docs/studio-ru.md", "Начни здесь")
     put(root / "docs/shaders.md", "Choose a shader\n\n## From code\nnever include")
@@ -232,6 +234,7 @@ class ReleaseTests(unittest.TestCase):
         for data in (original + b"/Users/example/private",
                      original + b'<script src="https://invalid.test/script"></script>',
                      original.replace(b"Scene 9", b"stale"),
+                     original.replace(b'"library": 0', b'"library": 2'),
                      original.replace(b"void main()", b"changed")):
             put(page, data)
             with self.assertRaises(ValueError):

@@ -4,6 +4,8 @@
 
 Open [Tessera.html](../portable/Tessera.html) in a browser. To explore a finished film, choose **Scenes → Play the sample film**. In *Signal garden*, pause with <kbd>Space</kbd> and drag along the ruler above the clips to see where two scenes overlap. If you already had a montage open, **Undo** brings it back.
 
+On a phone, open the **Tessera** menu at the top left for **Montage** and **Record interaction…**.
+
 ## Make a six-second film, *Night signal*
 
 Turn a ribbon of light into a jellyfish, scatter the plankton with a swipe, then open a circular window onto a spinning turbine.

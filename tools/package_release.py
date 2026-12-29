@@ -31,8 +31,13 @@ VERSION = "0.1.0"
 WINDOWS = "windows-x86_64"
 WASM = b"\0asm\x01\0\0\0"
 DEMO = "examples/02-china-blue.tessera"
-GUIDES = ("studio.md", "studio-ru.md", "shaders.md", "obj.md", "modifiers.md", "type.md", "finish.md")
-SDK_SECTIONS = {"obj.md": "SDK", "finish.md": "Blood API",
+GUIDES = ("studio.md", "studio-ru.md", "montage.md", "montage-ru.md", "timeline.md",
+          "sound.md", "paths.md", "routes.md", "mattes.md", "lab.md", "kinetic.md",
+          "shaders.md", "obj.md", "modifiers.md", "type.md", "finish.md")
+SHOWCASE = "examples/film/signal-garden.tessera"
+SDK_SECTIONS = {"obj.md": "SDK", "finish.md": "Blood API", "kinetic.md": "Blood API",
+                "paths.md": "Work with Blood", "lab.md": "Blood and WebAssembly",
+                "routes.md": "Browser example", "sound.md": "Check the adapter",
                 "type.md": "Blood and WebAssembly", "modifiers.md": "Blood and WebAssembly"}
 PRIVATE = re.compile(
     rb"[/\\](?:Users|home|root|Volumes|private|tmp|\.ssh|\.codex|\.studio|\.git)[/\\]|/var/folders/"
@@ -180,6 +185,19 @@ def studio(root, scenes):
                for p in (root / "shaders").iterdir() if p.is_file() and not p.name.startswith(".")}
     check(shaders and runtime["glsl"] == shaders, "Stale Studio shaders")
     check(embedded("const LIBRARY = ") == scenes, "Stale Studio gallery or unlisted scene")
+    plan = embedded("const SHOWCASE = ")
+    sources = []
+    for entry in plan["sources"]:
+        if "project" in entry:
+            sources.append(entry)
+            continue
+        i = entry["library"]
+        check(type(i) is int and 0 <= i < len(scenes), "Missing film source")
+        project = dict(scenes[i])
+        if "performance" in entry:
+            project["performance"] = entry["performance"]
+        sources.append({"id": entry["id"], "project": project})
+    check(dict(plan, sources=sources) == json.loads(read(root, SHOWCASE)), "Stale sample film")
     return data
 
 
@@ -222,7 +240,7 @@ def common_files(root):
         check(isinstance(scene, dict) and scene.get("version", 1) == 1 and scene["layers"], f"Invalid example {name}")
         scenes.append(scene)
     check(len(scenes) >= 8 and DEMO in examples, "Missing gallery examples")
-    for name in ("examples/obj/Iris.tessera", "examples/obj/iris.obj", "examples/svg/flight.svg"):
+    for name in ("examples/obj/Iris.tessera", "examples/obj/iris.obj", "examples/svg/flight.svg", SHOWCASE):
         examples[name] = read(root, name)
     mesh = examples["examples/obj/iris.obj"].decode().replace("\r\n", "\n")
     check(any(a["kind"] == "obj" and a["data"] == mesh
@@ -264,11 +282,13 @@ def first_steps(target, version, files):
 4. Choose Export → PNG frame → Render to save a still. For animation try
    GIF or a PNG sequence. MP4 and WebM depend on your browser's encoders.
    Ctrl+K (⌘K on Mac) finds commands.{help_en}
+5. Open Scenes → Play the sample film to explore Signal garden. Press B
+   to switch between your own scene and the montage. See docs/montage.md.
 
 {en}
 
-The CLI handles geometry, OBJ and Signal Mono 3D lettering. Use Studio for
-system fonts, images, GLSL, per-layer glow and transparent output.
+The CLI handles scenes, montages, 3D type, OBJ and PNG. Use Studio for
+system fonts, other image formats, GLSL and per-layer glow.
 
 
 TESSERA   /   Быстрый старт
@@ -285,11 +305,13 @@ TESSERA   /   Быстрый старт
 4. Выбери «Экспорт» → «Кадр PNG» → «Создать» для одного кадра. Для
    анимации попробуй GIF или серию PNG. MP4 и WebM зависят от кодеков
    браузера. Ctrl+K (⌘K на Mac) открывает поиск команд.{help_ru}
+5. Выбери «Сцены» → «Открыть демофильм». Клавиша B переключает между
+   твоей сценой и монтажом. Разбор на русском в docs/montage-ru.md.
 
 {ru}
 
-CLI поддерживает геометрию, OBJ и объёмные буквы Signal Mono. Для системных
-шрифтов, изображений, GLSL, свечения отдельных слоёв и прозрачного фона
+CLI поддерживает сцены, монтаж, объёмный текст, OBJ и PNG. Для системных
+шрифтов, других форматов картинок, GLSL и свечения отдельных слоёв
 используй студию.
 """
     return text.replace("\n", "\r\n").encode("utf-8-sig")

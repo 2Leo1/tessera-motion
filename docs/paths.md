@@ -1,5 +1,11 @@
 # Animate an SVG path
 
+Drop [flight.svg](../examples/svg/flight.svg) onto [Studio](../portable/Tessera.html). Choose **Trace the outline** to draw it in strokes, **Release particles** to turn its contours into a morph, or **Send a comet** to leave a moving trail. Choose one contour to follow. **Animate selected layer** sends an existing unlocked, unparented object along the route. Studio reads geometry, so text must have been converted to outlines in your vector editor. The original file stays on disk.
+
+To adjust the timing later, select the moving layer and drag either of its **Path offset** keys. Use the layer's **Radius** to scale the route without resizing the moving object. Save the project to keep the resulting points.
+
+## Work with Blood
+
 Give `tessera.svg.parse` the value of one SVG `d` attribute. The result is a list of independent contours in the same coordinate system. You can put each one on its own layer, distribute particles along it or pair it with another curve for a morph. Everything below runs locally in Blood.
 
 ## Try two contours
