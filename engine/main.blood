@@ -1,7 +1,7 @@
 namespace tessera
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        native.run(std.os.args())
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        native.run_pool(std.os.args())
     }
 }

@@ -3,7 +3,7 @@ namespace tessera.native
 test "parse paths, typed options, command errors and help" {
     let command = arguments(["render", "пример 1.tessera", "-", "--fps", "30",
                              "--start", "0.2", "--end", "0.9", "-q", "print"])?
-    let .Render { input, output, start, end, fps, quality, scale, samples, rgba, force } = command
+    let .Render { input, output, start, end, fps, quality, scale, samples, rgba, force, jobs } = command
         else { assert false; return }
     assert input == "пример 1.tessera"
     assert output == "-"
@@ -12,7 +12,9 @@ test "parse paths, typed options, command errors and help" {
     assert fps == .Some(30)
     assert quality is .Print
     assert scale == 1.0
-    assert samples == 1
+    assert samples == 1 && jobs == 1
+    let .Render { jobs: n, .. } = arguments(["render","scene","-","-j","3"])? else { assert false; return }
+    assert n == 3
     assert !force && !rgba
     let .Render { rgba: alpha, .. } = arguments(["render","scene","-","--rgba"])? else { assert false; return }
     assert alpha
@@ -22,5 +24,5 @@ test "parse paths, typed options, command errors and help" {
     assert (try arguments(["bench"])).is_ok()
     let .Err(help) = try arguments(["help", "render"]) else { assert false; return }
     assert help.code == 0
-    assert help.message.contains("--fps") && help.message.contains("--rgba")
+    assert help.message.contains("--fps") && help.message.contains("--rgba") && help.message.contains("--jobs")
 }

@@ -1,0 +1,105 @@
+namespace tessera.native
+
+test "jobs are bounded by source data, frame storage, available CPUs and range" {
+    let a = Allocation {}
+    let tiny = Size {width:48,height:32}
+    let opt = Options {}
+    assert concurrency(tiny,opt,a,false,64,3,0) == 3
+    assert concurrency(tiny,opt,a,false,2,21,0) == 2
+    assert concurrency(tiny,opt,a,false,1,100,0) == 1
+    assert concurrency(tiny,opt,a,false,0,100,0) == 1
+    let size = Size {width:1920,height:1080}
+    let rich = Allocation { channels:4, overlap:true, workspace:67108864,
+                            count:65536, lines:131072, longest:40000 }
+    let ss = Options {samples:2}
+    let cost = slot_budget(size,ss,rich,true)
+    assert cost > slot_budget(size,ss,rich,false)
+    assert cost > slot_budget(size,opt,rich,true)
+    let jobs = concurrency(size,ss,rich,true,64,100,0)
+    assert jobs > 1 && jobs*cost <= 536870912 && (jobs+1)*cost > 536870912
+    rich.bytes = 400000000
+    assert concurrency(size,ss,rich,true,64,100,0) == 1
+    rich.bytes = 536870912
+    assert concurrency(tiny,opt,rich,false,64,100,8192) == 1
+    let huge = Size {width:8192,height:4096}
+    assert concurrency(huge,ss,a,false,8,8,0) == 1
+}
+
+priv fn mixed_edit() -> Renderer fails { Invalid } {
+    let a = swatch("a","#17201f",48,32)
+    a.project.layers = [tessera.Layer {
+        shape:"disc",size:9.0, color:"#fc67a3",
+        bindings:[tessera.Binding {field:"x",source:"press",amount:18.0}],
+    }]
+    let b = swatch("b","#ffffff",32,32)
+    b.project.transparent = true
+    b.project.layers = [tessera.Layer { shape:"cube",size:14.0,opacity:0.72,
+        keys:[tessera.Key { field:"x",time:0.0,value:-12.0 },
+              tessera.Key { field:"x",time:0.4,value:12.0 }] }]
+    let scene = tessera.edit.Sequence {
+        width:48,height:32,fps:24,sources:[move a,move b],
+        clips:[
+            tessera.edit.Clip {id:"hold",source:"a",frames:9,num:0},
+            tessera.edit.Clip {id:"full",source:"b",frames:10,overlap:5,transition:"prism"},
+            tessera.edit.Clip {id:"back",source:"b",frames:13,reverse:true,overlap:5,transition:"push"},
+        ]
+    }
+    let r = init_sequence(move scene,Options { samples:2 })?
+    r.press = 0.6
+    r.live_pointer = true
+    r
+}
+
+test "batch output follows the exact mixed edit clock for warm, held and reversed frames" {
+    provide { std.tasks.PoolTasks } {
+        for encoded in [false,true] {
+            for start in [0.0f64,0.017] {
+                let r = mixed_edit()?
+                assert draw_frame(mut r,10,24)
+                let stream = frames(move r,start,0.83,37,encoded,4)?
+                let reference = mixed_edit()?
+                assert stream.jobs() >= 1 && stream.jobs() <= 4
+                assert stream.jobs() <= std.tasks.Tasks.width()
+                assert stream.width() == 48 && stream.height() == 32 && stream.channels() == 4
+                assert stream.bytes(0).len() == 0
+                let base = 0u64
+                loop {
+                    let n = stream.next()?
+                    if n == 0 { break }
+                    assert n <= stream.jobs() && n <= stream.count()-base
+                    assert stream.bytes(n).len() == 0
+                    for i in 0..n {
+                        if start == 0.0 {
+                            assert draw_frame(mut reference,base+i,37)
+                        } else {
+                            assert draw(mut reference,start+(base+i).to_f64()/37.0)
+                        }
+                        if encoded { assert stream.bytes(i) == png(reference) }
+                        else { assert stream.bytes(i) == pixels(reference) }
+                    }
+                    base += n
+                }
+                assert base == stream.count() && base == 31
+                assert stream.bytes(0).len() == 0 && stream.next()? == 0
+            }
+        }
+    }
+}
+
+test "range validation, one-slot fallback and no stale tail in the SDK" {
+    provide { std.tasks.PoolTasks } {
+        let p = tessera.Project { width:32,height:16 }
+        assert (try frames(init(p.clone(),Options {})?,0.0,1.0,15,false,0)).is_err()
+        assert (try frames(init(p.clone(),Options {})?,0.0,1.0,15,false,65)).is_err()
+        assert (try frames(init(p.clone(),Options {})?,1.0,1.0,15,false,2)).is_err()
+        let span = timeline(0.0,0.3,p.duration,10)?
+        let stream = create_frames(init(move p,Options {})?,span,false,64,1)
+        assert stream.jobs() == 1 && stream.channels() == 3
+        assert stream.count() == 3
+        for _i in 0..3u64 {
+            assert stream.next()? == 1
+            assert stream.bytes(0).len() == 32*16*3
+        }
+        assert stream.next()? == 0 && stream.bytes(0).len() == 0
+    }
+}

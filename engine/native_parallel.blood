@@ -1,0 +1,163 @@
+namespace tessera.native
+
+// The surfaces stay resident across batches. Each one owns everything
+// that draw_source or the PNG compressor can mutate.
+priv struct Slot {
+    surface: Surface
+    encoder: Encoder = Encoder {}
+    ready: bool = false
+}
+
+/// A finite stream of ordered, borrowed frames. Owns the renderer.
+pub struct Frames {
+    graph: Graph
+    span: Span
+    slots: Vec<Slot>
+    png: bool
+    done: u64 = 0
+    available: u64 = 0
+}
+
+priv fn check_jobs(jobs: u32) fails { Invalid } {
+    if jobs == 0 || jobs > 64 { fail Invalid { message:"jobs must be 1 to 64" } }
+}
+
+// Image.prepare_mesh caches one vertex buffer per (shape,detail). Account
+// for every candidate, even ones that may only appear late in an edit.
+priv fn mesh_budget(detail: u32) -> u64 {
+    let bytes = 0u64
+    let query: Vec<f32> = []
+    for shape in 3u32..18u32 {
+        for level in 0u32..4u32 {
+            if detail == level || (detail == 4 && level != 2) {
+                bytes += tessera.mesh.emit(shape,level,mut query).to_u64()*32
+            }
+        }
+    }
+    bytes
+}
+
+// Estimate what each worker can allocate over the entire edit. The
+// compiled scene and schedule are shared and charged separately below.
+priv fn slot_budget(size: Size, opts: Options, a: Allocation, png: bool) -> u64 {
+    let pixels = size.width.to_u64()*size.height.to_u64()
+    let ss = opts.samples.to_u64()
+    let bytes = pixels*a.channels.to_u64()
+    let cost = pixels*ss*ss*(a.channels.to_u64()+4)
+    if a.overlap { cost += bytes }
+    if ss > 1 { cost += bytes }
+    cost += a.workspace+(a.count+a.lines)*64+a.longest*4
+    cost += mesh_budget(opts.detail)
+    // Scanlines, growing output including a transient previous allocation,
+    // a level-1 DEFLATE table and block space. Raw export uses none of these.
+    if png { cost += 5*(bytes+size.height.to_u64()) + 4194304 }
+    cost + 1048576 // fixed vectors, camera, sample clocks and slot overhead
+}
+
+priv fn concurrency(size: Size, opts: Options, a: Allocation, png: bool,
+                    limit: u64, count: u64, metadata: u64) -> u64 {
+    let cap = std.num.max(1u64,std.num.min(limit,count))
+    if cap == 1 { return 1 }
+    // Extra workers must fit into the 512 MiB planning budget alongside
+    // retained source data. Never reject a legal serial export here.
+    let ceiling = 536870912u64
+    if a.bytes >= ceiling || metadata >= ceiling-a.bytes { return 1 }
+    let bytes = slot_budget(size,opts,a,png)
+    let budget = (ceiling-a.bytes-metadata)/bytes
+    std.num.max(1u64,std.num.min(budget,cap))
+}
+
+priv fn create_frames(move r: Renderer, span: Span, png: bool, jobs: u32, capacity: u64) -> Frames {
+    transfer(mut r)
+    let metadata = (r.graph.slots.len()+r.graph.schedule.data.len())*8
+    metadata += r.graph.scenes.len()*std.mem.size_of<Scene>()
+    let n = concurrency(r.graph.size,r.graph.options,r.graph.alloc,png,
+                        std.num.min(jobs.to_u64(),capacity),span.count,metadata)
+    let slots = Vec.with_capacity<Slot>(n)
+    for _i in 1u64..n {
+        let surface = new_surface(r.graph)
+        surface.pointer_x = r.pointer_x
+        surface.pointer_y = r.pointer_y
+        surface.press = r.press
+        surface.live_pointer = r.live_pointer
+        slots.push(Slot { surface:move surface })
+    }
+    slots.push(Slot { surface:move r.surface })
+    Frames { graph:move r.graph,span,slots:move slots,png }
+}
+
+/// Export the half-open interval [start,end) in batches. The renderer's
+/// pointer inputs are frozen at construction. Jobs is a ceiling from 1 to
+/// 64. Use png=false to access RGB24 or straight RGBA8 bytes directly.
+pub fn frames(move r: Renderer, start: f64, end: f64, fps: u32, png: bool, jobs: u32) -> Frames
+              needs { std.tasks.Tasks } fails { Invalid } {
+    check_jobs(jobs)?
+    let span = timeline(start,end,r.duration(),fps)?
+    create_frames(move r,span,png,jobs,std.tasks.Tasks.width())
+}
+
+/// Maximum simultaneous frames after CPU, duration and memory limits.
+pub fn Frames.jobs(f: Frames) -> u64 { f.slots.len() }
+
+pub fn Frames.width(f: Frames) -> u32 { f.graph.size.width }
+pub fn Frames.height(f: Frames) -> u32 { f.graph.size.height }
+pub fn Frames.channels(f: Frames) -> u32 { f.graph.alloc.channels }
+
+/// Number of frames in the full range.
+pub fn Frames.count(f: Frames) -> u64 { f.span.count }
+
+priv fn draw_slot(graph: Graph, span: Span, index: u64, png: bool, mut slot: Slot) {
+    if span.aligned {
+        slot.ready = at_index(graph,mut slot.surface,span.first.to_u64()+index,span.fps.to_u32())
+    } else {
+        slot.ready = at_time(graph,mut slot.surface,frame_time(span,index))
+    }
+    if slot.ready && png {
+        encode(mut slot.encoder,graph.size.width,graph.size.height,graph.alloc.channels,frame_pixels(slot.surface))
+    }
+}
+
+// Split by output address. No worker borrows another worker's slot, writes
+// to the consumer, or tries to start the next batch before the join.
+priv fn parallel_batch(graph: Graph, span: Span, base: u64, png: bool, mut slots: [Slot])
+                       needs { std.tasks.Tasks } {
+    std.tasks.par_for_chunks_mut(mut slots,1) { i,mut chunk =>
+        draw_slot(graph,span,base+i,png,mut chunk[0])
+    }
+}
+
+priv fn advance(mut f: Frames, many: (Graph,Span,u64,bool,mut [Slot]) -> ()) -> u64 fails { Invalid } {
+    let n = std.num.min(f.slots.len(),f.span.count-f.done)
+    f.available = 0
+    if n == 0 { return 0 }
+    if n == 1 {
+        draw_slot(f.graph,f.span,f.done,f.png,mut f.slots[0])
+    } else {
+        many(f.graph,f.span,f.done,f.png,mut f.slots.slice_mut(0,n))
+    }
+    for i in 0..n {
+        if !f.slots[i].ready {
+            let at = f.done+i
+            if !f.span.aligned { fail Invalid {message:"unable to sample at ${frame_time(f.span,at)} seconds"} }
+            fail Invalid {message:"unable to sample frame ${f.span.first.to_u64()+at}"}
+        }
+    }
+    f.available = n
+    f.done += n
+    n
+}
+
+/// Compute and join the next ordered batch. A zero return signals EOF.
+pub fn Frames.next(mut f: Frames) -> u64 needs { std.tasks.Tasks } fails { Invalid } {
+    advance(mut f) { graph,span,base,png,mut slots =>
+        parallel_batch(graph,span,base,png,mut slots)
+    }?
+}
+
+/// Index within the last batch, from zero. A missing index yields an
+/// empty slice. The borrow lasts until the next mutable operation.
+pub fn Frames.bytes(f: Frames, index: u64) -> [u8] {
+    if index >= f.available { return f.slots[0].encoder.bytes.view_of()[0..0] }
+    if f.png { return f.slots[index].encoder.bytes.view_of() }
+    frame_pixels(f.slots[index].surface)
+}

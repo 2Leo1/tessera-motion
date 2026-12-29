@@ -24,8 +24,8 @@ test "hidden brush follows a carrier, flashes the correct copy and leaves the in
     sample_brush(mut r,0.75)
     let k: u64 = 4*(24*64+40)
     assert pixels(r)[k+3] == 255
-    assert r.batch.input_time == 0.75
-    assert r.batch.signals[4] == 0.75
+    assert r.surface.batch.input_time == 0.75
+    assert r.surface.batch.signals[4] == 0.75
     sample_brush(mut r,0.0)
     assert pixels(r)[k+3] == 0
     sample_brush(mut r,0.75)
@@ -43,8 +43,8 @@ test "a high pin selects one particle of a hidden sibling without allocating a d
         ],
     }, Options {})?
     sample_brush(mut r,0.0)
-    assert r.batch.instances.len() == 16
-    assert r.batch.instances[3] > 21.0
+    assert r.surface.batch.instances.len() == 16
+    assert r.surface.batch.instances[3] > 21.0
 }
 
 test "contact references cannot cross camera space or refer to the same layer" {

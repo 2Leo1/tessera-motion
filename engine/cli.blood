@@ -149,8 +149,11 @@ priv fn still(input: str, output: str, options: Options, time: f64, force: bool)
 }
 
 priv fn sequence(input: str, output: str, options: Options, start: f64, end: Option<f64>,
-                 fps: Option<u32>, rgba: bool, force: bool) needs { std.sys.Fs, std.sys.Stdio }
+                 fps: Option<u32>, rgba: bool, force: bool, jobs: u32,
+                 capacity: u64, many: (Graph,Span,u64,bool,mut [Slot]) -> ())
+                 needs { std.sys.Fs, std.sys.Stdio }
                  fails { Invalid, std.sys.IoError } {
+    check_jobs(jobs)?
     if rgba && output != "-" { fail Invalid { message:"--rgba is for raw stdout only. PNG files preserve alpha automatically" } }
     let r = scene_renderer(input, options)?
     if output == "-" && r.channels() == 4 && !rgba {
@@ -169,25 +172,32 @@ priv fn sequence(input: str, output: str, options: Options, start: f64, end: Opt
             check_destination(input, frame_name(output, i), force)?
         }
     }
-    let enc = Encoder {}
     let expand = rgba && r.channels() == 3
+    let width = r.width()
+    let height = r.height()
     let chunk = if expand { Vec.filled<u8>(262144,255) } else { [] }
-    for i in 0..span.count {
-        sample_index(mut r,span,i)?
-        if expand {
-            stream_opaque(pixels(r),mut chunk)?
-        } else if raw {
-            std.sys.Stdio.write_out_no_sigpipe(pixels(r))?
-        } else {
-            encode(mut enc, r.width(), r.height(), r.channels(), pixels(r))
-            save(frame_name(output, i), enc.bytes, force)?
-            if (i + 1) % rate.to_u64() == 0 && i + 1 < span.count {
-                std.sys.Stdio.eprintln("Frame ${i+1} / ${span.count}")
+    let frames = create_frames(move r,span,!raw,jobs,capacity)
+    // The consumer borrows each slot until the next batch. Keep I/O
+    // ordered and stop on the very first write failure.
+    let i = 0u64
+    while i < span.count {
+        let n = advance(mut frames,many)?
+        for j in 0..n {
+            if expand {
+                stream_opaque(frames.bytes(j),mut chunk)?
+            } else if raw {
+                std.sys.Stdio.write_out_no_sigpipe(frames.bytes(j))?
+            } else {
+                save(frame_name(output,i),frames.bytes(j),force)?
+                if (i + 1) % rate.to_u64() == 0 && i + 1 < span.count {
+                    std.sys.Stdio.eprintln("Frame ${i+1} / ${span.count}")
+                }
             }
+            i += 1
         }
     }
     if !raw {
-        std.sys.Stdio.write_out("Saved ${span.count} frames at $rate fps, ${r.width()} x ${r.height()} to $output\n")?
+        std.sys.Stdio.write_out("Saved ${span.count} frames at $rate fps, $width x $height to $output\n")?
     }
 }
 
@@ -198,7 +208,7 @@ priv fn measure(input: Option<str>, frames: u32, options: Options)
         else { init(parse(example())?, options)? }
     let span = timeline(0.0, r.duration(), r.duration(), r.fps())?
     sample_frame(mut r, 0.0)?
-    r.shown = Exposure {} // count frame zero even after the warm-up
+    r.surface.shown = Exposure {} // count frame zero even after the warm-up
     let begin = std.sys.Clock.now()
     for i in 0..frames.to_u64() {
         sample_index(mut r,span,i % span.count)?
@@ -212,7 +222,8 @@ priv fn measure(input: Option<str>, frames: u32, options: Options)
     std.sys.Stdio.write_out("CPU   ${r.width()} x ${r.height()}   $frames frames   $per_frame ms/frame   $speed fps   $format CRC32 $checksum\n")?
 }
 
-priv fn dispatch(job: Job) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+priv fn dispatch(job: Job, capacity: u64, many: (Graph,Span,u64,bool,mut [Slot]) -> ())
+                 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
                  fails { Invalid, std.sys.IoError } {
     match job {
         .Example { output, force } => {
@@ -228,17 +239,17 @@ priv fn dispatch(job: Job) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
         .Validate(input) => inspect_file(input)?,
         .Frame { input, output, time, quality, scale, samples, force } =>
             still(input, output, settings(quality, scale, samples), time, force)?,
-        .Render { input, output, start, end, fps, quality, scale, samples, rgba, force } =>
-            sequence(input, output, settings(quality, scale, samples), start, end, fps, rgba, force)?,
+        .Render { input, output, start, end, fps, quality, scale, samples, rgba, force, jobs } =>
+            sequence(input, output, settings(quality, scale, samples), start, end, fps, rgba, force, jobs, capacity, many)?,
         .Bench { input, frames, quality, scale, samples } =>
             measure(input, frames, settings(quality, scale, samples))?,
     }
 }
 
-/// Exit codes: 1 for I/O, 2 for invalid arguments or project, 3 for Studio-only output.
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+priv fn run_with(args: Vec<str>, capacity: u64, many: (Graph,Span,u64,bool,mut [Slot]) -> ())
+                 -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     let job = arguments(args) catch { u => { return cli.report(move u) } }
-    dispatch(job) catch {
+    dispatch(job,capacity,many) catch {
         Invalid { message, unsupported } => {
             std.sys.Stdio.eprintln("tessera: $message")
             if unsupported { return 3 }
@@ -260,4 +271,22 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Cloc
         },
     }
     0
+}
+
+/// Run the CLI with one available worker. Embedders need only the original
+/// host services. Exit statuses are 1 for I/O, 2 for invalid input and
+/// 3 for scenes requiring Studio.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    run_with(args,1) { graph,span,base,png,mut slots =>
+        for i in 0..slots.len() { draw_slot(graph,span,base+i,png,mut slots[i]) }
+    }
+}
+
+/// The executable supplies PoolTasks. One worker remains the default.
+pub fn run_pool(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    let capacity = std.tasks.Tasks.width()
+    if capacity <= 1 { return run(args) }
+    run_with(args,capacity) { graph,span,base,png,mut slots =>
+        parallel_batch(graph,span,base,png,mut slots)
+    }
 }

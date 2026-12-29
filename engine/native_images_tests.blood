@@ -11,8 +11,8 @@ test "one decoded PNG supplies an aspect-correct sprite and a textured solid" {
         ]
     }
     let r = init(move source,Options {})?
-    assert r.scenes[0].textures.len() == 1
-    assert r.scenes[0].plans[0].texture == r.scenes[0].plans[1].texture
+    assert r.graph.scenes[0].textures.len() == 1
+    assert r.graph.scenes[0].plans[0].texture == r.graph.scenes[0].plans[1].texture
     assert draw(mut r,0.0)
     seek(mut r,2.0)
     let top: u64 = 64*17
@@ -36,7 +36,7 @@ test "JPEG is reported as a Studio feature, unused assets do not block rendering
     p.layers[0] = tessera.Layer {shape:"image",asset:"a",enabled:false}
     let copy = p.clone()
     let r = init(move copy,Options {})?
-    assert r.scenes[0].textures[0].pixels.is_empty()
+    assert r.graph.scenes[0].textures[0].pixels.is_empty()
     p.layers[0].enabled = true
     let e = try init(move p,Options {})
     assert e.is_err()

@@ -41,21 +41,28 @@ priv fn fit(logical: Size, target: Size, project: tessera.Project) -> Size {
 
 priv fn allocate(options: Options, size: Size, a: Allocation, move schedule: tessera.edit.Schedule,
                  move scenes: Vec<Scene>, move slots: Vec<u64>) -> Renderer {
-    let w = size.width
-    let h = size.height
+    let graph = Graph { options, size, alloc:a, scenes:move scenes, slots:move slots, schedule:move schedule }
+    let surface = new_surface(graph)
+    Renderer { graph:move graph, surface:move surface }
+}
+
+priv fn new_surface(graph: Graph) -> Surface {
+    let a = graph.alloc
+    let options = graph.options
+    let w = graph.size.width
+    let h = graph.size.height
     let bytes = a.channels.to_u64()*w.to_u64()*h.to_u64()
     let resolved = if options.samples == 1 { [] } else { Vec.filled<u8>(bytes,0) }
     let previous = if a.overlap { Vec.filled<u8>(bytes,0) } else { [] }
-    let sampled = if schedule.frames > 0 { Vec.filled<f64>(8,0.0) } else { [] }
+    let sampled = if graph.schedule.frames > 0 { Vec.filled<f64>(8,0.0) } else { [] }
     let surface = if a.channels == 4 {
         tessera.raster.init_alpha(w*options.samples,h*options.samples,false)
     } else {
         tessera.raster.init(w*options.samples,h*options.samples,0,false)
     }
-    Renderer {
+    Surface {
         options, width:w, height:h, output_channels:a.channels,
         scratch:Vec.filled<u8>(a.workspace,0),
-        scenes:move scenes, slots:move slots, schedule:move schedule,
         image:move surface, resolved:move resolved, previous:move previous,
         sampled:move sampled,
         batch:Batch {
@@ -164,9 +171,9 @@ priv fn letterbox(mut rgb: Vec<u8>, size: Size, w: u32, h: u32) {
     black(mut rgb.slice_mut(bottom*pitch,length))
 }
 
-priv fn draw_source(mut r: Renderer, index: u64, time: f64) -> bool {
-    if index >= r.scenes.len() { return false }
-    let s = r.scenes[index]
+priv fn draw_source(graph: Graph, mut r: Surface, index: u64, time: f64) -> bool {
+    if index >= graph.scenes.len() { return false }
+    let s = graph.scenes[index]
     if !time.is_finite() || time < 0.0 || time >= s.duration { return false }
     let w = s.size.width
     let h = s.size.height
@@ -210,33 +217,33 @@ priv struct Exposure {
     live: bool = false
 }
 
-priv fn exposure(r: Renderer, i: u64) -> Exposure {
+priv fn exposure(graph: Graph, r: Surface, i: u64) -> Exposure {
     Exposure {
-        slot:r.slots[r.sampled[i].to_u64()], clock:r.sampled[i+1].to_bits(),
+        slot:graph.slots[r.sampled[i].to_u64()], clock:r.sampled[i+1].to_bits(),
         x:r.pointer_x.to_bits(), y:r.pointer_y.to_bits(), pressure:r.press.to_bits(),
         live:r.live_pointer,
     }
 }
 
-priv fn show(mut r: Renderer, image: Exposure) -> bool {
+priv fn show(graph: Graph, mut r: Surface, image: Exposure) -> bool {
     if r.shown == image { return true }
     r.shown = Exposure {}
-    if !draw_source(mut r,image.slot,std.f64.from_bits(image.clock)) { return false }
+    if !draw_source(graph,mut r,image.slot,std.f64.from_bits(image.clock)) { return false }
     r.shown = image
     true
 }
 
-priv fn draw_sample(mut r: Renderer, n: u32) -> bool {
+priv fn draw_sample(graph: Graph, mut r: Surface, n: u32) -> bool {
     if n == 0 { return false }
-    let a = exposure(r,1)
+    let a = exposure(graph,r,1)
     let weight = r.sampled[7].to_f32()
-    if n == 1 || weight == 0.0 { return show(mut r,a) }
-    let b = exposure(r,4)
-    if weight == 1.0 { return show(mut r,b) }
+    if n == 1 || weight == 0.0 { return show(graph,mut r,a) }
+    let b = exposure(graph,r,4)
+    if weight == 1.0 { return show(graph,mut r,b) }
     // A held outgoing image survives each mix in the read-only buffer.
     // The incoming buffer is overwritten by the blend, so never reuse it.
     if r.outgoing != a {
-        if !show(mut r,a) { return false }
+        if !show(graph,mut r,a) { return false }
         if r.options.samples == 1 {
             std.mem.swap(mut r.image.pixels,mut r.previous)
         } else {
@@ -246,7 +253,7 @@ priv fn draw_sample(mut r: Renderer, n: u32) -> bool {
         r.outgoing = a
     }
     r.shown = Exposure {}
-    if !draw_source(mut r,b.slot,std.f64.from_bits(b.clock)) { return false }
+    if !draw_source(graph,mut r,b.slot,std.f64.from_bits(b.clock)) { return false }
     let kind = r.sampled[6].to_u32()
     if r.options.samples == 1 {
         return join(kind,r.width,r.height,r.output_channels,weight,r.previous,mut r.image.pixels,mut r.scratch)
@@ -254,19 +261,36 @@ priv fn draw_sample(mut r: Renderer, n: u32) -> bool {
     join(kind,r.width,r.height,r.output_channels,weight,r.previous,mut r.resolved,mut r.scratch)
 }
 
+priv fn at_time(graph: Graph, mut r: Surface, time: f64) -> bool {
+    if graph.schedule.frames == 0 { return draw_source(graph,mut r,0,time) }
+    let n = tessera.edit.at(graph.schedule,time,mut r.sampled)
+    draw_sample(graph,mut r,n)
+}
+
+priv fn at_index(graph: Graph, mut r: Surface, index: u64, rate: u32) -> bool {
+    if rate == 0 || rate > 240 { return false }
+    if graph.schedule.frames == 0 { return draw_source(graph,mut r,0,index.to_f64()/rate.to_f64()) }
+    let n = tessera.edit.frame(graph.schedule,index,rate,mut r.sampled)
+    draw_sample(graph,mut r,n)
+}
+
+priv fn transfer(mut r: Renderer) {
+    r.surface.pointer_x = r.pointer_x
+    r.surface.pointer_y = r.pointer_y
+    r.surface.press = r.press
+    r.surface.live_pointer = r.live_pointer
+}
+
 /// Draw at an absolute time in [0, duration). Invalid times leave the last frame intact.
 pub fn draw(mut r: Renderer, time: f64) -> bool {
-    if r.schedule.frames == 0 { return draw_source(mut r,0,time) }
-    let n = tessera.edit.at(r.schedule,time,mut r.sampled)
-    draw_sample(mut r,n)
+    transfer(mut r)
+    at_time(r.graph,mut r.surface,time)
 }
 
 /// Draw a zero-based frame on the supplied 1..240 fps output grid. Use this
 /// when splitting a render into jobs. Each absolute address resolves exactly
 /// even if the timeline, source and export rates differ.
 pub fn draw_frame(mut r: Renderer, index: u64, rate: u32) -> bool {
-    if rate == 0 || rate > 240 { return false }
-    if r.schedule.frames == 0 { return draw_source(mut r,0,index.to_f64()/rate.to_f64()) }
-    let n = tessera.edit.frame(r.schedule,index,rate,mut r.sampled)
-    draw_sample(mut r,n)
+    transfer(mut r)
+    at_index(r.graph,mut r.surface,index,rate)
 }

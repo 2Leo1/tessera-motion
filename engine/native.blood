@@ -88,13 +88,32 @@ pub struct Renderer {
     pub pointer_y: f32 = 0.0
     pub press: f32 = 0.0
     pub live_pointer: bool = false
+    graph: Graph
+    surface: Surface
+}
+
+// Thread-safe by construction. Geometry and edit clocks are borrowed by
+// every frame in a batch and never copied into per-worker state.
+priv struct Graph {
+    scenes: Vec<Scene>
+    slots: Vec<u64>
+    schedule: tessera.edit.Schedule
+    alloc: Allocation
+    options: Options
+    size: Size
+}
+
+// One owner per in-flight frame. This includes the two exposure caches,
+// the depth and color planes, and all mutable simulation scratch space.
+priv struct Surface {
+    pointer_x: f32 = 0.0
+    pointer_y: f32 = 0.0
+    press: f32 = 0.0
+    live_pointer: bool = false
     options: Options
     output_channels: u32
     width: u32
     height: u32
-    scenes: Vec<Scene>
-    slots: Vec<u64>
-    schedule: tessera.edit.Schedule
     sampled: Vec<f64>
     shown: Exposure = Exposure {}
     outgoing: Exposure = Exposure {}
@@ -105,15 +124,15 @@ pub struct Renderer {
     scratch: Vec<u8>
 }
 
-pub fn Renderer.width(r: Renderer) -> u32 { r.width }
-pub fn Renderer.height(r: Renderer) -> u32 { r.height }
+pub fn Renderer.width(r: Renderer) -> u32 { r.surface.width }
+pub fn Renderer.height(r: Renderer) -> u32 { r.surface.height }
 /// Three for RGB24, four for straight RGBA8. Fixed for the entire edit.
-pub fn Renderer.channels(r: Renderer) -> u32 { r.output_channels }
+pub fn Renderer.channels(r: Renderer) -> u32 { r.surface.output_channels }
 pub fn Renderer.duration(r: Renderer) -> f64 {
-    if r.schedule.frames == 0 { return r.scenes[0].duration }
-    r.schedule.frames.to_f64()/r.schedule.fps.to_f64()
+    if r.graph.schedule.frames == 0 { return r.graph.scenes[0].duration }
+    r.graph.schedule.frames.to_f64()/r.graph.schedule.fps.to_f64()
 }
-pub fn Renderer.fps(r: Renderer) -> u32 { r.schedule.fps }
+pub fn Renderer.fps(r: Renderer) -> u32 { r.graph.schedule.fps }
 
 @derive(Copy)
 priv struct Event {
@@ -520,16 +539,18 @@ priv fn composite(scene: Scene, plan: Plan, time: f64, detail: u32,
     paint_layer(scene, plan, time, 1.0, detail, mut b, mut image, mut mask, luma)
 }
 
-/// The most recent frame as top-down packed RGB24 or straight RGBA8.
-/// Use r.channels() for the stride. Valid until the next draw.
-pub fn pixels(r: Renderer) -> [u8] {
+priv fn frame_pixels(r: Surface) -> [u8] {
     if r.options.samples == 1 { return r.image.pixels.view_of() }
     r.resolved.view_of()
 }
 
+/// The most recent frame as top-down packed RGB24 or straight RGBA8.
+/// Use r.channels() for the stride. Valid until the next draw.
+pub fn pixels(r: Renderer) -> [u8] { frame_pixels(r.surface) }
+
 /// Encode the latest frame as PNG. For many frames, reuse the renderer.
 pub fn png(r: Renderer) -> Vec<u8> {
     let enc = Encoder {}
-    encode(mut enc, r.width, r.height, r.channels(), pixels(r))
+    encode(mut enc, r.surface.width, r.surface.height, r.channels(), pixels(r))
     enc.bytes
 }

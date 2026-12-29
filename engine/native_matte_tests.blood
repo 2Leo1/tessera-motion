@@ -1,6 +1,6 @@
 namespace tessera.native
 
-priv fn red(r: Renderer, x: u64, y: u64) -> u8 { pixels(r)[3*(y*r.width.to_u64()+x)] }
+priv fn red(r: Renderer, x: u64, y: u64) -> u8 { pixels(r)[3*(y*r.surface.width.to_u64()+x)] }
 
 test "hidden alpha opens a disc while inverted alpha opens its complement" {
     let source = tessera.Project {
@@ -12,7 +12,7 @@ test "hidden alpha opens a disc while inverted alpha opens its complement" {
         ]
     }
     let r = init(move source,Options {})?
-    assert r.scratch.len() == 4*64*64
+    assert r.surface.scratch.len() == 4*64*64
     seek(mut r,0.5)
     assert red(r,32,32) == 255 && red(r,0,0) == 0
     assert pixels(r)[1] == 255 && pixels(r)[2] == 255
@@ -105,7 +105,7 @@ test "a hidden PNG supplies luma and keeps its aspect ratio" {
         ]
     }
     let r = init(move source,Options {})?
-    assert r.scenes[0].textures[0].pixels.len() == 8
+    assert r.graph.scenes[0].textures[0].pixels.len() == 8
     seek(mut r,1.0)
     assert red(r,13,32) == 0 && red(r,48,32) == 0
     assert red(r,18,32) == 2 && red(r,45,32) > 54
@@ -125,8 +125,8 @@ test "hidden animated meshes and link batches reserve their maximum capacity" {
         ]
     }
     let r = init(move source,Options {})?
-    assert r.batch.links.len() >= 15*16 && r.batch.instances.len() >= 16*16
-    assert !r.batch.animated.is_empty()
+    assert r.surface.batch.links.len() >= 15*16 && r.surface.batch.instances.len() >= 16*16
+    assert !r.surface.batch.animated.is_empty()
     seek(mut r,0.0)
     assert red(r,64,52) == 255 && red(r,64,32) == 0
     let wires = 0u64
@@ -148,13 +148,13 @@ test "supersampled matte reuses the post workspace and is independent of seek or
         ]
     }
     let r = init(move source,Options { samples:2 })?
-    assert r.scratch.len() == 4*71*55*4
+    assert r.surface.scratch.len() == 4*71*55*4
     assert draw(mut r,0.75)
-    let first = r.resolved.clone()
+    let first = r.surface.resolved.clone()
     seek(mut r,0.15)
-    assert r.resolved != first
+    assert r.surface.resolved != first
     seek(mut r,0.75)
-    assert r.resolved == first
+    assert r.surface.resolved == first
 }
 
 test "a constant bypass does not load an unsupported hidden source" {
@@ -166,7 +166,7 @@ test "a constant bypass does not load an unsupported hidden source" {
     }
     let copy = source.clone()
     let r = init(move copy,Options {})?
-    assert r.scratch.is_empty()
+    assert r.surface.scratch.is_empty()
     seek(mut r,0.0)
     assert red(r,16,16) == 255
     source.layers[1].mask_mix = 0.1

@@ -106,14 +106,14 @@ test "software and native transparent layers share the same straight output" {
         width:24,height:16,background:"#ffffff",transparent:true,layers:[move l],
     }
     let r = init(move scene,Options {})?
-    assert r.channels() == 4 && r.image.pixels.len() == 24*16*4
+    assert r.channels() == 4 && r.surface.image.pixels.len() == 24*16*4
     seek_grid(mut r,0,60)
     let inst = Vec.filled<f32>(16,0.0)
     assert tessera.sample(p,[],mut inst) == 1
     let depth = Vec.filled<f32>(24*16,0.0)
     let out = Vec.filled<u8>(24*16*4,0)
     assert tessera.raster.surface_api(24,16,24,16,0,p,inst,[],1.0,[],mut out,mut depth,[],0,0,3) == 1
-    assert r.image.pixels == out
+    assert r.surface.image.pixels == out
     let i = (8*24+12)*4
     assert out[i] == 207 && out[i+1] == 49 && out[i+2] == 148 && out[i+3] == 153
     let encoded = png(r)
@@ -136,8 +136,8 @@ test "mixed film alternates fitted RGB and transparent frames without copying bu
     }
     for samples in 1..=4u32 {
         let r = init_sequence(movie.clone(),Options { samples })?
-        assert r.channels() == 4 && r.previous.len() == 64*64*4
-        assert r.scratch.len() == 5*32*64*samples.to_u64()*samples.to_u64()
+        assert r.channels() == 4 && r.surface.previous.len() == 64*64*4
+        assert r.surface.scratch.len() == 5*32*64*samples.to_u64()*samples.to_u64()
         let at = 4*(32*64+32)
         seek_grid(mut r,0,60)
         assert pixels(r)[0] == 0 && pixels(r)[3] == 255

@@ -25,29 +25,29 @@ test "repeated clips keep one scene and sample exact press edges after a long in
         ]
     }
     let r = init_sequence(move movie,Options {})?
-    assert r.scenes.len() == 1
-    assert r.previous.is_empty()
-    assert r.batch.instances.len() == 6*16
+    assert r.graph.scenes.len() == 1
+    assert r.surface.previous.is_empty()
+    assert r.surface.batch.instances.len() == 6*16
     assert r.duration() == 1354.0/60.0
     assert r.fps() == 60
     assert draw_frame(mut r,1245,60)
-    assert r.batch.values[tessera.P_X] == 0.0
+    assert r.surface.batch.values[tessera.P_X] == 0.0
     seek_grid(mut r,1246,60)
-    assert r.batch.values[tessera.P_X] == 9.0
-    let at = r.image.pixels.clone()
+    assert r.surface.batch.values[tessera.P_X] == 9.0
+    let at = r.surface.image.pixels.clone()
     seek_grid(mut r,2492,120)
-    assert r.image.pixels == at
+    assert r.surface.image.pixels == at
     seek(mut r,1246.0/60.0)
-    assert r.image.pixels == at
+    assert r.surface.image.pixels == at
     seek_grid(mut r,1353-12,60)
-    assert r.image.pixels == at
+    assert r.surface.image.pixels == at
     assert !draw_frame(mut r,1354,60)
     assert !draw_frame(mut r,std.u64.MAX,60)
     assert !draw_frame(mut r,0,0)
     assert !draw_frame(mut r,0,241)
     assert !draw(mut r,-1.0)
     assert !draw(mut r,1354.0/60.0)
-    assert r.image.pixels == at
+    assert r.surface.image.pixels == at
 }
 
 test "a two-frame dissolve still has intermediate exposures at twice the movie rate" {
@@ -62,8 +62,8 @@ test "a two-frame dissolve still has intermediate exposures at twice the movie r
     for n in 1..=4u32 {
         let copy = movie.clone()
         let r = init_sequence(move copy,Options { samples:n })?
-        assert r.previous.len() == 3*32*20
-        assert r.scratch.is_empty()
+        assert r.surface.previous.len() == 3*32*20
+        assert r.surface.scratch.is_empty()
         seek_grid(mut r,2,4)
         assert red(r,0,0) == 0
         seek_grid(mut r,5,8)
@@ -165,9 +165,9 @@ test "only referenced sources require CPU rendering, all scene schemas remain ch
         ]
     }
     let r = init_sequence(movie.clone(),Options {})?
-    assert r.scenes.len() == 1
-    assert r.slots[1] == 0
-    assert r.previous.is_empty()
+    assert r.graph.scenes.len() == 1
+    assert r.graph.slots[1] == 0
+    assert r.surface.previous.is_empty()
     assert draw_frame(mut r,2,60) && red(r,1,1) == 244
     movie.sources[0].project.layers[0].id = "test"
     movie.sources[0].project.layers[0].parent = "test"
@@ -250,13 +250,13 @@ test "held frames track live input and never reuse a blend as a source" {
         let r = init_sequence(movie.clone(),Options { samples })?
         seek_grid(mut r,0,60)
         let recorded = pixels(r).to_vec()
-        let first = r.shown
+        let first = r.surface.shown
         assert first.slot == 0 && red(r,24,28) == 255
         seek_grid(mut r,1,60)
-        assert r.shown == first && red(r,24,28) == 255
+        assert r.surface.shown == first && red(r,24,28) == 255
         r.live_pointer = true
         seek_grid(mut r,2,60)
-        assert r.shown != first && red(r,24,28) == 16 && red(r,32,32) > 16
+        assert r.surface.shown != first && red(r,24,28) == 16 && red(r,32,32) > 16
         r.pointer_x = 0.5
         seek_grid(mut r,2,60)
         assert red(r,32,32) == 16 && red(r,40,32) > 16
@@ -268,15 +268,15 @@ test "held frames track live input and never reuse a blend as a source" {
         assert red(r,40,36) == 255
         seek_grid(mut r,5,60)
         let mix_a = red(r,40,36)
-        assert r.shown.slot == std.u64.MAX && mix_a > 51 && mix_a < 255
-        let old = r.outgoing
+        assert r.surface.shown.slot == std.u64.MAX && mix_a > 51 && mix_a < 255
+        let old = r.surface.outgoing
         seek_grid(mut r,6,60)
-        assert r.outgoing == old && red(r,40,36) < mix_a && red(r,40,36) > 51
+        assert r.surface.outgoing == old && red(r,40,36) < mix_a && red(r,40,36) > 51
         r.live_pointer = false
         seek_grid(mut r,6,60)
-        assert r.outgoing != old && red(r,40,36) < 51 && red(r,24,28) > 51
+        assert r.surface.outgoing != old && red(r,40,36) < 51 && red(r,24,28) > 51
         seek_grid(mut r,7,60)
-        assert r.shown.slot == 1 && red(r,24,28) == 51 && red(r,0,28) == 0
+        assert r.surface.shown.slot == 1 && red(r,24,28) == 51 && red(r,0,28) == 0
         seek_grid(mut r,12,60)
         assert pixels(r) == recorded
         seek_grid(mut r,5,60)

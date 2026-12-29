@@ -60,6 +60,8 @@ priv enum Job {
         @cli.Command(positional) output: str
         /// Stream straight RGBA8 instead of RGB24. Required for transparent stdout.
         rgba: bool
+        /// Concurrent frames, 1 to 64. Limited by CPU count and working memory.
+        @cli.Command(default: "1", short: "j") jobs: u32
         /// First time in seconds, inclusive.
         @cli.Command(default: "0") start: f64
         /// Stop time in seconds, exclusive. Defaults to project duration.

@@ -55,14 +55,14 @@ test "stable keys, pin traversal and bindings sample without warm allocations" {
     r.pointer_x = 0.5
     assert draw(mut r, 1.0)
     seek(mut r, time)
-    assert r.batch.values[tessera.P_X] == 59.0
-    assert r.batch.values[tessera.P_Y] == 100.0
-    assert r.batch.links[0] == 59.0
-    assert r.batch.links[1] == 100.0
+    assert r.surface.batch.values[tessera.P_X] == 59.0
+    assert r.surface.batch.values[tessera.P_Y] == 100.0
+    assert r.surface.batch.links[0] == 59.0
+    assert r.surface.batch.links[1] == 100.0
     seek(mut r, 0.0)
-    assert r.batch.values[tessera.P_X] == 45.0
+    assert r.surface.batch.values[tessera.P_X] == 45.0
     seek(mut r, time)
-    assert r.batch.values[tessera.P_X] == 59.0
+    assert r.surface.batch.values[tessera.P_X] == 59.0
 }
 
 test "native renderer reports unsupported scenes and excessive buffers" {
@@ -90,10 +90,10 @@ test "morph between two paths also carries a child along its parent" {
     let scene = tessera.Project { width: 96, height: 64, layers: [move path_layer, move dot] }
     let r = init(move scene, Options {})?
     assert draw(mut r, 1.0)
-    assert r.batch.instances[3] == 18.0
-    assert r.batch.instances[7] == 16.0
-    assert r.batch.instances[19] == 12.0
-    assert r.batch.instances[23] == 16.0
+    assert r.surface.batch.instances[3] == 18.0
+    assert r.surface.batch.instances[7] == 16.0
+    assert r.surface.batch.instances[19] == 12.0
+    assert r.surface.batch.instances[23] == 16.0
 }
 
 test "OBJ is parsed once even if two layers share the same model" {
@@ -106,7 +106,7 @@ test "OBJ is parsed once even if two layers share the same model" {
         ]
     }
     let r = init(move project, Options {})?
-    assert r.scenes[0].models.len() == 1
+    assert r.graph.scenes[0].models.len() == 1
     seek(mut r, 1.0)
     assert pixels(r)[(32*96+30)*3] == 255
     assert pixels(r)[(32*96+66)*3+2] == 255
@@ -125,13 +125,13 @@ test "camera cuts, follow pins and screen overlays keep exact timing" {
     }
     let r = init(move film, Options {})?
     seek(mut r, 0.5)
-    assert r.batch.values[tessera.P_X] == 16.0
+    assert r.surface.batch.values[tessera.P_X] == 16.0
     seek(mut r, 1.5)
-    assert r.batch.values[tessera.P_X] == 14.0
+    assert r.surface.batch.values[tessera.P_X] == 14.0
     seek(mut r, 3.0)
-    assert r.batch.values[tessera.P_X] == 1.0
+    assert r.surface.batch.values[tessera.P_X] == 1.0
     seek(mut r, 0.2)
-    assert r.batch.values[tessera.P_X] == 14.0
+    assert r.surface.batch.values[tessera.P_X] == 14.0
 }
 test "one compiled title can fly apart and regroup on exact seeks without allocating" {
     let film = tessera.Project {
@@ -146,7 +146,7 @@ test "one compiled title can fly apart and regroup on exact seeks without alloca
         ]
     }
     let r = init(move film, Options {})?
-    assert r.scenes[0].plans[0].ranges.len() == 7 * 5
+    assert r.graph.scenes[0].plans[0].ranges.len() == 7 * 5
     seek(mut r,0.0)
     for x in pixels(r) { assert x == 0 }
     seek(mut r,0.67)
@@ -172,14 +172,14 @@ test "matching physics layers reuse one run and attachment sampling agrees acros
         ]
     }
     let r = init(move source,Options {})?
-    assert r.scenes[0].runs.len() == 2
+    assert r.graph.scenes[0].runs.len() == 2
     seek(mut r,2.77)
-    let a = r.batch.instances[3]
-    let b = r.batch.instances[7]
+    let a = r.surface.batch.instances[3]
+    let b = r.surface.batch.instances[7]
     seek(mut r,0.09)
-    assert a != r.batch.instances[3] || b != r.batch.instances[7]
+    assert a != r.surface.batch.instances[3] || b != r.surface.batch.instances[7]
     seek(mut r,2.77)
-    assert a == r.batch.instances[3] && b == r.batch.instances[7]
+    assert a == r.surface.batch.instances[3] && b == r.surface.batch.instances[7]
 }
 
 test "recorded pointer supplies every binding and a live override takes effect on the same frame" {
@@ -202,19 +202,19 @@ test "recorded pointer supplies every binding and a live override takes effect o
     r.pointer_y = -1.0
     r.press = 0.5
     seek(mut r,0.0)
-    assert r.batch.instances[3] == 0.0 && r.batch.instances[7] == 0.0
+    assert r.surface.batch.instances[3] == 0.0 && r.surface.batch.instances[7] == 0.0
     seek(mut r,0.5)
-    assert r.batch.instances[3] == -16.0 && r.batch.instances[7] == 9.0
+    assert r.surface.batch.instances[3] == -16.0 && r.surface.batch.instances[7] == 9.0
     seek(mut r,1.5)
-    assert r.batch.instances[3] == 16.0 && r.batch.instances[7] == -9.0 && r.batch.instances[11] == 9.0
+    assert r.surface.batch.instances[3] == 16.0 && r.surface.batch.instances[7] == -9.0 && r.surface.batch.instances[11] == 9.0
     r.live_pointer = true
     seek(mut r,1.5)
-    assert r.batch.instances[3] == 4.0 && r.batch.instances[7] == -18.0 && r.batch.instances[11] == 6.0
+    assert r.surface.batch.instances[3] == 4.0 && r.surface.batch.instances[7] == -18.0 && r.surface.batch.instances[11] == 6.0
     r.live_pointer = false
     seek(mut r,1.5)
-    assert r.batch.instances[3] == 16.0 && r.batch.instances[7] == -9.0 && r.batch.instances[11] == 9.0
+    assert r.surface.batch.instances[3] == 16.0 && r.surface.batch.instances[7] == -9.0 && r.surface.batch.instances[11] == 9.0
     seek(mut r,0.75)
-    assert r.batch.instances[3] == -8.0 && r.batch.instances[7] == 4.5 && r.batch.instances[11] == 0.0
+    assert r.surface.batch.instances[3] == -8.0 && r.surface.batch.instances[7] == 4.5 && r.surface.batch.instances[11] == 0.0
 }
 
 test "recorded exposure times drive matte echoes and parents with a single camera pose" {
@@ -237,14 +237,14 @@ test "recorded exposure times drive matte echoes and parents with a single camer
     }
     let r = init(move source,Options {})?
     seek(mut r,1.0)
-    let first = r.image.pixels.clone()
+    let first = r.surface.image.pixels.clone()
     assert first[3*(128*32+36)] == 64
     assert first[3*(128*42+76)] == 255
     assert first[3*(128*32+52)] == 0
     seek(mut r,0.5)
     assert pixels(r)[3*(128*32+52)] == 255
     seek(mut r,1.0)
-    assert r.image.pixels == first
+    assert r.surface.image.pixels == first
 }
 
 test "an empty performance always uses current live input" {
@@ -256,8 +256,8 @@ test "an empty performance always uses current live input" {
     let r = init(move source,Options {})?
     r.press = 0.25
     seek(mut r,0.0)
-    assert r.batch.instances[3] == 2.5
+    assert r.surface.batch.instances[3] == 2.5
     r.press = 0.75
     seek(mut r,0.0)
-    assert r.batch.instances[3] == 7.5
+    assert r.surface.batch.instances[3] == 7.5
 }
