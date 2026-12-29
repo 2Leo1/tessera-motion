@@ -59,7 +59,8 @@ void main(){
         float t=clamp((p-delay)/.345,0.,1.);
         if(t<=0.){result=a;return;}
         if(t>=1.){result=b;return;}
-        float k=abs(cos(3.14159265359*t));
+        float d=abs(2.*t-1.);
+        float k=d*(1.5-.5*d*d);
         if(abs(x-center)>=.5*float(right-left)*k||k<.0001){
             vec4 base=mix(a,b,t);
             result=vec4(.34*base.rgb,base.a);

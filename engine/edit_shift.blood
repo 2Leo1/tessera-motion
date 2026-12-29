@@ -48,7 +48,6 @@ priv fn disperse(image: [u8], mut row: [u8], k: u64, base: u64, w: u64, c: u64,
 priv fn prism(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: f32) {
     let width=w.to_f32()
     let band=(width*0.14).max(1.0)
-    let inv=1.0/band
     for y in 0..h {
         let offset=y*w*c
         let v=(y.to_f32()+0.5)/h.to_f32()
@@ -58,7 +57,7 @@ priv fn prism(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: f3
         for x in start..end {
             let centre=x.to_f32()+0.5
             let d=centre-seam
-            let m=(1.0-d.abs()*inv).max(0.0)
+            let m=(1.0-d.abs()/band).max(0.0)
             let shift=band*m*m
             if d < 0.0 {
                 disperse(b,mut row,x*c,offset,w,c,centre+0.50*shift,0.12*shift)
@@ -71,27 +70,54 @@ priv fn prism(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: f3
     }
 }
 
+// A compressed column reads outward from its destination. Visit the inner
+// columns first so a card can safely resample its own face in place.
 @inline(always)
 @overflow(wrap)
-priv fn card(image: [u8], mut row: [u8], k: u64, j: u64, c: u64, light: u32) {
-    row[k]=cross(0,image[j],light)
-    row[k+1]=cross(0,image[j+1],light)
-    row[k+2]=cross(0,image[j+2],light)
-    if c == 4 { row[k+3]=image[j+3] }
+priv fn card(a: [u8], mut b: [u8], lut: [u8], line: u64,
+             x: u64, c: u64, light: u32, back: bool) {
+    let k=line+x*c
+    let j=line+lut[2*x].to_u64()+(lut[2*x+1].to_u64()<<8)
+    if back {
+        b[k]=cross(0,b[j],light)
+        b[k+1]=cross(0,b[j+1],light)
+        b[k+2]=cross(0,b[j+2],light)
+        if c==4 { b[k+3]=b[j+3] }
+    } else {
+        b[k]=cross(0,a[j],light)
+        b[k+1]=cross(0,a[j+1],light)
+        b[k+2]=cross(0,a[j+2],light)
+        if c==4 { b[k+3]=a[j+3] }
+    }
 }
 
 @inline(always)
 @overflow(wrap)
-priv fn shade(a: [u8], b: [u8], mut row: [u8], k: u64, j: u64, c: u64, q: u32) {
-    let light=amount(0.34)
-    row[k]=cross(0,cross(a[j],b[j],q),light)
-    row[k+1]=cross(0,cross(a[j+1],b[j+1],q),light)
-    row[k+2]=cross(0,cross(a[j+2],b[j+2],q),light)
-    if c == 4 { row[k+3]=cross(a[j+3],b[j+3],q) }
+priv fn tint(a: u8, b: u8, u: u32, v: u32) -> u8 {
+    ((a.to_u32()*u+b.to_u32()*v+32768)>>16).to_u8()
 }
 
-// Each card folds independently with an orthographic half turn. The old
-// face hands off to the new one edge-on, hiding any mirrored lettering.
+// Horizontal spans give the compiler a contiguous blend to vectorize.
+@inline(always)
+@overflow(wrap)
+priv fn shade(a: [u8], mut b: [u8], start: u64, end: u64, c: u64,
+              q: u32, u: u32, v: u32) {
+    if c == 3 {
+        for j in start*3..end*3 { b[j]=tint(a[j],b[j],u,v) }
+        return
+    }
+    for i in start..end {
+        let j=i*4
+        b[j]=tint(a[j],b[j],u,v)
+        b[j+1]=tint(a[j+1],b[j+1],u,v)
+        b[j+2]=tint(a[j+2],b[j+2],u,v)
+        b[j+3]=cross(a[j+3],b[j+3],q)
+    }
+}
+
+// Each card folds independently. A cubic approximation of a half turn
+// avoids platform-dependent cosine error near pixel boundaries. The faces
+// switch edge-on so lettering always reads in the correct direction.
 @overflow(wrap)
 priv fn lattice(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: f32) {
     let nx=std.num.min(w,12)
@@ -99,11 +125,11 @@ priv fn lattice(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: 
     for iy in 0..ny {
         let top=iy*h/ny
         let bottom=(iy+1)*h/ny
-        let dy=0.36*iy.to_f32()/std.num.max(ny-1,1).to_f32()
+        let dy=0.36*(iy.to_f32()/std.num.max(ny-1,1).to_f32())
         for ix in 0..nx {
             let left=ix*w/nx
             let right=(ix+1)*w/nx
-            let dx=0.64*ix.to_f32()/std.num.max(nx-1,1).to_f32()
+            let dx=0.64*(ix.to_f32()/std.num.max(nx-1,1).to_f32())
             let delay=0.62*(dx+dy)+0.035*((ix+iy)%2).to_f32()
             let t=(p-delay)/0.345
             if t >= 1.0 { continue }
@@ -115,28 +141,42 @@ priv fn lattice(a: [u8], mut b: [u8], mut row: [u8], w: u64, h: u64, c: u64, p: 
                 continue
             }
             let q=amount(t)
-            let width=(std.f32.PI*t).cos().abs()
+            let phase=(2.0*t-1.0).abs()
+            let width=phase*(1.5-0.5*phase*phase)
             let centre=0.5*(left+right).to_f32()
             let edge=0.5*(right-left).to_f32()*width
             let light=amount(0.50+0.50*width)
-            let inv=1.0/width.max(0.0001)
-            for y in top..bottom {
-                let line=y*w*c
-                for x in left..right {
-                    let k=x*c
-                    let d=x.to_f32()+0.5-centre
-                    if d.abs() >= edge || width < 0.0001 {
-                        shade(a,b,mut row,k,line+k,c,q)
-                        continue
-                    }
-                    let src=std.num.min(std.num.max((centre+d*inv).to_u32_sat().to_u64(),left),right-1)
-                    if t < 0.5 {
-                        card(a,mut row,k,line+src*c,c,light)
-                    } else {
-                        card(b,mut row,k,line+src*c,c,light)
-                    }
+            let shade_a=amount(0.34*(1.0-t))
+            let shade_b=amount(0.34*t)
+            let hidden=std.num.min((0.5*(right-left).to_f32()-edge+0.5).to_u32_sat().to_u64(),(right-left)/2)
+            let from=left+hidden
+            let to=right-hidden
+            let mid=(left+right)/2
+            if width<0.0001 || from==to {
+                for y in top..bottom {
+                    shade(a,mut b,y*w+left,y*w+right,c,q,shade_a,shade_b)
                 }
-                for k in left*c..right*c { b[line+k]=row[k] }
+                continue
+            }
+            // One source byte offset per active column, shared by every
+            // scanline of this tile. Width <= 8192 keeps each offset < 2^15.
+            for x in from..to {
+                let col=centre+(x.to_f32()+0.5-centre)/width
+                let src=std.num.min(std.num.max(col.to_u32_sat().to_u64(),left),right-1)*c
+                row[2*x]=(src&255).to_u8()
+                row[2*x+1]=(src>>8).to_u8()
+            }
+            for y in top..bottom {
+                let base=y*w
+                let line=base*c
+                for d in 0..mid-from {
+                    card(a,mut b,row,line,mid-1-d,c,light,t>=0.5)
+                }
+                for x in mid..to {
+                    card(a,mut b,row,line,x,c,light,t>=0.5)
+                }
+                shade(a,mut b,base+left,base+from,c,q,shade_a,shade_b)
+                shade(a,mut b,base+to,base+right,c,q,shade_a,shade_b)
             }
         }
     }

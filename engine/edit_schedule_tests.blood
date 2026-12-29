@@ -1,0 +1,272 @@
+namespace tessera.edit
+
+priv fn example() -> Sequence {
+    Sequence {
+        sources:[
+            Source {id:"z",project:tessera.Project {duration:3.0}},
+            Source {id:"b",project:tessera.Project {duration:5.0,fps:24}},
+            Source {id:"a",project:tessera.Project {duration:6.0,fps:30}},
+        ],
+        clips:[
+            Clip {id:"intro",source:"z",frames:180},
+            Clip {id:"lift",source:"b",frames:240,in_frame:48,den:2,overlap:24},
+            Clip {id:"back",source:"a",frames:120,in_frame:50,reverse:true,overlap:12,transition:"iris"},
+        ]
+    }
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn read_edit(plan: Schedule, i: u64, rate: u32, mut out: [f64]) -> u32 {
+    frame(plan,i,rate,mut out)
+}
+
+test "three shots with distinct clocks, incoming overlaps and reverse" {
+    let plan=compile(example())?
+    assert plan.frames == 504 && plan.fps == 60
+    assert source(plan,0)==0 && source(plan,1)==1 && source(plan,2)==2
+    assert source(plan,3)==std.u64.MAX && source(plan,std.u64.MAX)==std.u64.MAX
+    let out=Vec.filled<f64>(9,-1.0)
+    assert read_edit(plan,155,60,mut out)==1
+    assert out[0]==0.0 && out[1]==0.0 && out[2]==155.0/60.0
+    assert read_edit(plan,156,60,mut out)==2
+    assert out[3]==1.0 && out[4]==1.0 && out[5]==2.0 && out[6]==0.0 && out[7]==0.0
+    assert read_edit(plan,179,60,mut out)==2 && out[7]==1.0
+    assert read_edit(plan,180,60,mut out)==1 && out[2]==2.2
+    for i in 3..8u64 { assert out[i]==0.0 }
+    assert read_edit(plan,384,60,mut out)==2
+    assert out[3]==2.0 && out[4]==2.0 && out[5]==3.65 && out[6]==1.0 && out[7]==0.0
+    assert read_edit(plan,503,60,mut out)==1 && out[2]==50.0/30.0
+    assert read_edit(plan,504,60,mut out)==0
+    assert out[8]==-1.0
+}
+
+test "the same source can overlap itself with independent local clocks" {
+    let movie=Sequence {
+        sources:[Source {id:"s",project:tessera.Project {duration:1.0}}],
+        clips:[
+            Clip {id:"a",source:"s",frames:60},
+            Clip {id:"b",source:"s",frames:20,num:0,in_frame:12,overlap:2,transition:"push"},
+        ],
+    }
+    let plan=compile(movie)?
+    let out=Vec.filled<f64>(8,-1.0)
+    assert frame(plan,58,60,mut out)==2
+    assert out[1]==0.0 && out[4]==0.0 && out[2]==58.0/60.0 && out[5]==0.2
+    assert out[6]==3.0 && out[7]==0.0
+    assert frame(plan,117,120,mut out)==2 && out[7]==0.5
+    assert frame(plan,59,60,mut out)==2 && out[7]==1.0
+    assert frame(plan,77,60,mut out)==1 && out[2]==0.2
+}
+
+test "sampled seconds recover the exact event time across a late cut" {
+    let plan=compile(Sequence {
+        sources:[Source {id:"s",project:tessera.Project {duration:30.0}}],
+        clips:[
+            Clip {id:"pre",source:"s",frames:1234},
+            Clip {id:"post",source:"s",frames:200},
+        ]
+    })?
+    let out=Vec.filled<f64>(8,-1.0)
+    assert frame(plan,1246,60,mut out)==1 && out[2]==0.2
+    assert at(plan,1246.0/60.0,mut out)==1 && out[2]==0.2
+    assert at(plan,1234.0/60.0-0.0000000001,mut out)==1 && out[0]==0.0
+    assert at(plan,1234.0/60.0-0.000000000000004,mut out)==1
+    assert out[0]==1.0 && out[2]==0.0
+    assert at(plan,1246.0/60.0-0.0000000001,mut out)==1 && out[2]<0.2
+}
+
+test "all supported output cadences share the same frame and seconds addresses" {
+    let plan=compile(example())?
+    let a=Vec.filled<f64>(OUTPUT,-1.0)
+    let b=Vec.filled<f64>(OUTPUT,-1.0)
+    for r in 1..241u32 {
+        let j=13*r.to_u64()/2+1
+        let n=frame(plan,j,r,mut a)
+        assert n>0 && n==at(plan,j.to_f64()/r.to_f64(),mut b)
+        for k in 0..OUTPUT { assert a[k]==b[k] }
+    }
+}
+
+test "phase preserves a split between mixed-rate source exposures in both directions" {
+    let movie=Sequence {
+        fps:24,
+        sources:[Source {id:"s",project:tessera.Project {fps:59,duration:6.0}}],
+        clips:[Clip {id:"a",source:"s",frames:15,in_frame:11,num:3,den:7,phase:2}],
+    }
+    let a=Vec.filled<f64>(OUTPUT,0.0)
+    let b=Vec.filled<f64>(OUTPUT,0.0)
+    for reverse in [false,true] {
+        movie.clips[0].frames=15
+        movie.clips[0].phase=2
+        movie.clips[0].reverse=reverse
+        let full=compile(movie)?
+        movie.clips[0].frames=5
+        movie.clips[0].phase=if reverse { 12 } else { 2 }
+        movie.clips.push(Clip {
+            id:"b",source:"s",frames:10,in_frame:11,num:3,den:7,
+            reverse,phase:if reverse { 2 } else { 7 },
+        })
+        let split=compile(movie)?
+        for j in 0..45u64 {
+            assert frame(full,j,72,mut a)==1 && frame(split,j,72,mut b)==1
+            assert a[2]==b[2]
+        }
+        let _dropped=movie.clips.pop()?
+    }
+}
+
+test "the last fractional exposure stays in the source even on reverse playback" {
+    let movie=Sequence {
+        fps:24,
+        sources:[Source {id:"s",project:tessera.Project {duration:0.01}}],
+        clips:[Clip {id:"a",source:"s",frames:1}],
+    }
+    let out=Vec.filled<f64>(OUTPUT,-1.0)
+    for reverse in [false,true] {
+        movie.clips[0].reverse=reverse
+        let plan=compile(movie)?
+        for j in 0..10u64 {
+            assert frame(plan,j,240,mut out)==1
+            assert out[2]>=0.0 && out[2]<0.01
+        }
+        assert frame(plan,9,240,mut out)==1 && out[2]==0.0
+        assert frame(plan,10,240,mut out)==0
+    }
+}
+
+test "sequence validation is independent of renderer and source validation" {
+    let movie=example()
+    movie.sources[1].project.background="invalid"
+    movie.sources[1].project.width=1080
+    assert tessera.validate(movie.sources[1].project)!=""
+    let _plan=compile(movie)?
+    movie.sources[1].project.fps=0
+    assert (try compile(movie)).is_err()
+    movie.sources[1].project.fps=24
+    movie.sources[1].project.duration=std.f64.NAN
+    assert (try compile(movie)).is_err()
+    movie.sources[1].project.duration=5.0
+    movie.fps=241
+    assert (try compile(movie)).is_err()
+    movie.fps=60
+    movie.width=8192
+    movie.height=8192
+    assert (try compile(movie)).is_err()
+}
+
+test "ids are required, unique within a category, and resolve exactly" {
+    let movie=example()
+    movie.clips[1].id=""
+    assert (try compile(movie)).is_err()
+    movie.clips[1].id="intro"
+    assert (try compile(movie)).is_err()
+    movie.clips[1].id="a"
+    movie.clips[1].source="unknown"
+    assert (try compile(movie)).is_err()
+    movie.clips[1].source="b"
+    movie.sources[0].id="a"
+    assert (try compile(movie)).is_err()
+    movie.sources[0].id="z"
+    movie.clips[2].id="🎞"
+    for _i in 1..256u64 { movie.clips[2].id.push("🎞") }
+    let _plan=compile(movie)?
+    movie.clips[2].id.push("a")
+    assert (try compile(movie)).is_err()
+}
+
+test "reject short, excessive and triple overlaps, allow two transitions to meet" {
+    let movie=example()
+    movie.clips[0].overlap=2
+    assert (try compile(movie)).is_err()
+    movie.clips[0].overlap=0
+    movie.clips[1].overlap=1
+    assert (try compile(movie)).is_err()
+    movie.clips[1].overlap=180
+    assert (try compile(movie)).is_err()
+    movie.clips[1].overlap=179
+    movie.clips[2].overlap=62
+    assert (try compile(movie)).is_err()
+    movie.clips[2].overlap=61
+    let plan=compile(movie)?
+    let out=Vec.filled<f64>(OUTPUT,-1.0)
+    assert frame(plan,179,60,mut out)==2 && out[0]==0.0 && out[7]==1.0
+    assert frame(plan,180,60,mut out)==2 && out[0]==1.0 && out[7]==0.0
+}
+
+test "a full hour at maximum rate remains exact and rejects the extra shot" {
+    let movie=Sequence {
+        fps:240,
+        sources:[Source {id:"s",project:tessera.Project {fps:240,duration:3600.0}}],
+        clips:[Clip {id:"a",source:"s",frames:864000,num:1000,den:1000,reverse:true}],
+    }
+    let plan=compile(movie)?
+    let out=Vec.filled<f64>(OUTPUT,-1.0)
+    assert frame(plan,0,240,mut out)==1 && out[2]==863999.0/240.0
+    assert frame(plan,863999,240,mut out)==1 && out[2]==0.0
+    assert at(plan,3600.0,mut out)==0
+    assert frame(plan,std.u64.MAX,240,mut out)==0
+    movie.clips.push(Clip {id:"b",source:"s",frames:1})
+    assert (try compile(movie)).is_err()
+}
+
+test "schedule ABI rejects partial rows and invalid numbers before touching destination" {
+    let rows: Vec<f64>=[0.0,60.0,1.0,60.0,0.0,1.0,1.0,0.0,0.0,0.0,0.0,1.0, 0.0,60.0,1.0,60.0,0.0,1.0,1.0,0.0,0.0,0.0,1.0,0.0]
+    let out=Vec.filled<f64>(2*STRIDE+1,19.0)
+    for j in 0..INPUT {
+        let x=rows[INPUT+j]
+        rows[INPUT+j]=std.f64.NAN
+        assert compile_api(60,rows,mut out)==0
+        rows[INPUT+j]=x
+    }
+    assert compile_api(60,rows[0..23],mut out)==0
+    assert compile_api(60,rows,mut out[0..27])==0
+    for v in out { assert v==19.0 }
+    assert compile_api(60,rows,mut out)==120
+    assert out[0]==0.0 && out[1]==60.0 && out[14]==60.0 && out[15]==120.0 && out[28]==19.0
+    rows[23]=17.0
+    assert compile_api(60,rows,mut out)==0
+    rows[23]=16.0
+    rows[22]=6.0
+    assert compile_api(60,rows,mut out)==0
+    rows[22]=0.0
+    rows[16]=1.0
+    assert compile_api(60,rows,mut out)==0
+}
+
+test "invalid seek requests do not overwrite the previous frame" {
+    let plan=compile(example())?
+    let out=Vec.filled<f64>(OUTPUT,33.0)
+    assert frame(plan,0,0,mut out)==0 && frame(plan,0,241,mut out)==0
+    assert at(plan,-0.5,mut out)==0 && at(plan,std.f64.NAN,mut out)==0
+    assert at(plan,std.f64.INFINITY,mut out)==0
+    assert frame(plan,0,60,mut out[0..7])==0
+    assert at_api(60,[],0.0,mut out)==0
+    assert frame_api(60,plan.data[0..13],0,60,mut out)==0
+    for v in out { assert v==33.0 }
+}
+
+test "easing catalog is bounded and keeps exact transition endpoints" {
+    for id in 0..17i32 {
+        assert weight(id,0.0)==0.0 && weight(id,1.0)==1.0
+        for k in 1..10u32 {
+            let w=weight(id,k.to_f64()*0.1)
+            assert w>=0.0 && w<=1.0
+        }
+    }
+    assert weight(2,0.999999999999)==0.0
+    assert weight(16,0.5)>0.8
+}
+
+test "the ABI rejects a corrupted active clip before returning indices to the host" {
+    let plan=compile(example())?
+    let out=Vec.filled<f64>(OUTPUT,97.0)
+    for k in 0..STRIDE {
+        let before=plan.data[k]
+        plan.data[k]=std.f64.NAN
+        assert frame_api(60,plan.data,0,60,mut out)==0
+        plan.data[k]=before
+    }
+    plan.data[8]=0.0
+    assert at_api(60,plan.data,0.0,mut out)==0
+    for v in out { assert v==97.0 }
+}

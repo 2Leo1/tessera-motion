@@ -1,7 +1,10 @@
 namespace tessera.edit
 
+/// Width of one numeric input row, in f64 values.
 pub const INPUT: u64 = 12
+/// Width of one compiled row including its start and end frames.
 pub const STRIDE: u64 = 14
+/// Number of f64 values needed to receive a sample.
 pub const OUTPUT: u64 = 8
 
 @derive(Copy)
@@ -25,7 +28,7 @@ priv fn source_clock(row: [f64], k: u64, fps: f64, rate: f64, units: f64) -> f64
     (row[k+4]*scale + row[k+1]*row[k+5]*units)/(row[k+1]*scale)
 }
 
-priv fn append(mut state: Clock, fps: f64, row: [f64], k: u64) -> str {
+priv fn row_issue(fps: f64, row: [f64], k: u64) -> str {
     let frames=row[k+3]
     let phase=row[k+8]
     let overlap=row[k+9]
@@ -41,9 +44,19 @@ priv fn append(mut state: Clock, fps: f64, row: [f64], k: u64) -> str {
     if !whole(overlap,864000.0) || overlap == 1.0 { return "overlap must be zero or at least two frames" }
     if !whole(row[k+10],5.0) { return "transition is unknown" }
     if !whole(row[k+11],16.0) { return "ease is unknown" }
+    if overlap >= frames { return "overlap must be shorter than each clip" }
+    ""
+}
+
+priv fn append(mut state: Clock, fps: f64, row: [f64], k: u64) -> str {
+    let issue=row_issue(fps,row,k)
+    if issue != "" { return move issue }
+    let frames=row[k+3]
+    let phase=row[k+8]
+    let overlap=row[k+9]
     if overlap > 0.0 {
         if state.end == 0.0 { return "overlap must be zero on the first clip" }
-        if overlap >= state.previous || overlap >= frames { return "overlap must be shorter than each clip" }
+        if overlap >= state.previous { return "overlap must be shorter than each clip" }
         if overlap + state.overlap > state.previous { return "overlap creates a three-way transition" }
     }
     if source_clock(row,k,fps,1.0,phase) >= row[k+2] {
@@ -101,8 +114,16 @@ priv fn local(data: [f64], i: u64, fps: f64, t: f64, rate: f64) -> f64 {
     let frames=data[i+5]
     let offset=t-start*rate
     if !(offset >= 0.0 && t < end*rate && start + frames == end &&
-         whole(start,864000.0) && whole(end,fps*3600.0) && whole(data[i+2],511.0) &&
-         duration >= 0.01 && duration <= 3600.0 && whole(data[i+9],1.0)) { return -1.0 }
+         whole(start,864000.0) && whole(end,fps*3600.0)) { return -1.0 }
+    if row_issue(fps,data,i+2) != "" { return -1.0 }
+    let overlap=data[i+11]
+    if i == 0 {
+        if start != 0.0 || overlap != 0.0 { return -1.0 }
+    } else {
+        let prev=i-STRIDE
+        if start+overlap != data[prev+1] || overlap >= data[prev+5] ||
+           overlap+data[prev+11] > data[prev+5] { return -1.0 }
+    }
     let units=data[i+10]*rate
     if data[i+9] == 1.0 {
         units = (units + (frames-1.0)*rate - offset).max(0.0)
@@ -147,8 +168,7 @@ priv fn seek(fps: f64, data: [f64], t: f64, rate: f64, mut out: [f64]) -> u32 {
     let overlap=data[i+11]
     let position=t-data[i]*rate
     if position < overlap*rate {
-        if i == 0 || !whole(overlap,864000.0) || overlap < 2.0 ||
-           !whole(data[i+12],5.0) || !whole(data[i+13],16.0) { return 0 }
+        if i == 0 { return 0 }
         let other=local(data,i-STRIDE,fps,t,rate)
         if other < 0.0 { return 0 }
         out[0]=(lo-1).to_f64()

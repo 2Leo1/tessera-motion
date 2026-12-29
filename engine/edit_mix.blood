@@ -68,7 +68,12 @@ priv fn iris(a: [u8], mut dst: [u8], w: u64, h: u64, c: u64, p: f32) {
         }
         let edge=(cx-(inner*inner-dy*dy).max(0.0).sqrt()+0.5).to_u32_sat().to_u64()
         let n=std.num.min(edge,(w+1)/2)
-        for x in 0..n {
+        let full=std.num.min((cx-r2.sqrt()).to_u32_sat().to_u64(),w/2)
+        for k in 0..full*c {
+            dst[row+k]=a[row+k]
+            dst[row+(w-full)*c+k]=a[row+(w-full)*c+k]
+        }
+        for x in full..n {
             let dx=x.to_f32()+0.5-cx
             let d=r2-dx*dx
             let left=row+x*c
@@ -115,6 +120,12 @@ priv fn curtain(a: [u8], mut dst: [u8], w: u64, h: u64, c: u64, p: f32) {
     }
 }
 
+@overflow(wrap)
+priv fn dissolve(a: [u8], mut b: [u8], count: u64, p: f32) {
+    let q=amount(p)
+    for k in 0..count { b[k]=cross(a[k],b[k],q) }
+}
+
 /// Composite two completed frames into second. Pass disjoint, tightly packed,
 /// top-down RGB24 or premultiplied RGBA8 surfaces. Progress is the already
 /// eased incoming weight. Invalid arguments leave the image untouched.
@@ -134,10 +145,7 @@ pub fn mix(kind: u32, w: u32, h: u32, channels: u32, progress: f32,
     }
     if kind >= 3 && work.len() < width*c { return false }
     match kind {
-        0 => {
-            let q=amount(progress)
-            for k in 0..count { second[k]=cross(first[k],second[k],q) }
-        },
+        0 => dissolve(first,mut second,count,progress),
         1 => iris(first,mut second,width,height,c,progress),
         2 => curtain(first,mut second,width,height,c,progress),
         3 => push(first,mut second,mut work,width,height,c,progress),
