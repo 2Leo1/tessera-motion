@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stream a local Tessera project to FFmpeg on macOS, Linux or Windows."""
+"""Stream a local Tessera scene or sequence to FFmpeg on macOS, Linux or Windows."""
 
 import argparse
 import contextlib
@@ -29,7 +29,7 @@ def arguments():
                 "Examples and codec requirements are in docs/film.md."),
         allow_abbrev=False,
     )
-    parser.add_argument("scene", type=Path, help="Local .tessera project")
+    parser.add_argument("scene", type=Path, help="Local .tessera scene or sequence")
     parser.add_argument("output", type=Path, help="Movie to write")
     parser.add_argument("--backend", choices=["studio", "native"], default="studio",
                         help="Studio WebGL (default) or the display-free Blood renderer")
@@ -95,6 +95,67 @@ def file(path):
     return path.resolve()
 
 
+def movie_info(project):
+    """Measure the edit clock without rounding each clip to output frames.
+
+    Only the envelope needed to set up FFmpeg belongs here. Blood owns
+    source timing, retiming, interpolation, transitions and playback.
+    """
+    if not isinstance(project, dict):
+        raise ValueError("Expected a Tessera scene or sequence.")
+    rate = project.get("fps", 60)
+    if type(rate) is not int or not 1 <= rate <= 240:
+        raise ValueError("Project frame rate must be an integer from 1 to 240.")
+    version = project.get("version", 1)
+    if version == 1 and project.get("kind") != "sequence":
+        if not isinstance(project.get("layers"), list):
+            raise ValueError("Expected a Tessera project with a layers array.")
+        duration = project.get("duration", 6)
+        if type(duration) not in (int, float) or not 0.01 <= duration <= 3600:
+            raise ValueError("Project duration must be from 0.01 to 3600 seconds.")
+        return duration, rate, bool(project.get("transparent"))
+    if version != 2 or project.get("kind") != "sequence":
+        raise ValueError("Expected a v1 scene or a v2 sequence.")
+
+    clips, sources = project.get("clips"), project.get("sources")
+    if not isinstance(sources, list) or not 1 <= len(sources) <= 512:
+        raise ValueError("A sequence needs 1 to 512 source scenes.")
+    if not isinstance(clips, list) or not 1 <= len(clips) <= 32768:
+        raise ValueError("A sequence needs 1 to 32768 clips.")
+    alpha = {}
+    for i, source in enumerate(sources):
+        if not isinstance(source, dict) or not isinstance(source.get("project"), dict):
+            raise ValueError(f"Expected a scene inside sources[{i}].")
+        key, nested = source.get("id"), source["project"]
+        if not isinstance(key, str) or not key or key in alpha:
+            raise ValueError(f"Missing or duplicate id in sources[{i}].")
+        if nested.get("version", 1) != 1 or not isinstance(nested.get("layers"), list):
+            raise ValueError(f"Expected a v1 scene inside sources[{i}].")
+        alpha[key] = bool(nested.get("transparent"))
+    total = previous = available = 0
+    transparent = False
+    for i, clip in enumerate(clips):
+        if not isinstance(clip, dict):
+            raise ValueError(f"Expected a clip in clips[{i}].")
+        ref = clip.get("source")
+        if not isinstance(ref, str) or ref not in alpha:
+            raise ValueError(f"Unknown scene in clips[{i}].")
+        size = clip.get("frames")
+        overlap = clip.get("overlap", 0)
+        if type(size) is not int or size < 1:
+            raise ValueError(f"Expected positive integer frames in clips[{i}].")
+        if type(overlap) is not int or overlap < 0 or overlap == 1 or (
+                overlap and (overlap >= min(previous, size) or overlap > available)):
+            raise ValueError(f"Invalid incoming overlap in clips[{i}].")
+        available = size - overlap
+        total += available
+        previous = size
+        transparent |= alpha[ref]
+    if total > 3600 * rate:
+        raise ValueError("Sequence exceeds one hour.")
+    return total / rate, rate, transparent
+
+
 def plan(args):
     """Validate movie-specific constraints. The chosen backend validates the scene itself."""
     args.scene = file(args.scene)
@@ -122,12 +183,8 @@ def plan(args):
     if not 0.1 <= args.scale <= 4:
         raise ValueError("Expected 0.1 <= scale <= 4.")
     project = json.loads(args.scene.read_text(encoding="utf-8"))
-    if not isinstance(project, dict) or not isinstance(project.get("layers"), list):
-        raise ValueError("Expected a Tessera project with a layers array.")
-    seconds = project.get("duration", 6)
-    if type(seconds) not in (int, float) or not 0.01 <= seconds <= 3600:
-        raise ValueError("Project duration must be from 0.01 to 3600 seconds.")
-    fps = project.get("fps", 60) if args.fps is None else args.fps
+    seconds, project_rate, transparent = movie_info(project)
+    fps = project_rate if args.fps is None else args.fps
     if type(fps) is not int or not 1 <= fps <= 240:
         raise ValueError("Frame rate must be an integer from 1 to 240.")
     start = position(args.start, fps)
@@ -144,7 +201,7 @@ def plan(args):
         raise ValueError("Reduce --scale or --samples to stay within the native raster limit.")
     if fmt == "mp4" and (width % 2 or height % 2):
         raise ValueError(f"MP4 needs even dimensions. Got {width}×{height}. Adjust --scale or use MKV.")
-    if project.get("transparent") and fmt in ("mp4", "webm"):
+    if transparent and fmt in ("mp4", "webm"):
         raise ValueError("For a transparent scene use .mov or .mkv in Studio, or choose an opaque background.")
     first, count = frames(start, end, fps)
     return dict(width=width, height=height, fps=fps, start=start, end=end,

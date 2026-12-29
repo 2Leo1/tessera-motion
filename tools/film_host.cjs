@@ -26,17 +26,41 @@ async function start(page, config) {
   }
   await page.evaluate(async ({text, width, height, trusted}) => {
     const canvas = document.querySelector('canvas');
-    const engine = new Tessera.Engine(canvas, text);
+    // Older Studio bundles can still open a v1 scene. A v2 document
+    // must never fall back to rendering a single source.
+    let engine;
+    if (Tessera.viewer) engine = Tessera.viewer(canvas, text);
+    else {
+      const scene = JSON.parse(text);
+      if (scene.kind === 'sequence' || scene.version === 2) {
+        throw new Error('This Studio bundle cannot play sequences. Update TESSERA_JS or rebuild Tessera.');
+      }
+      engine = new Tessera.Engine(canvas, scene);
+    }
     await engine.ready;
     engine.resize(width, height);
     if (engine.kind !== 'webgl2') {
       throw new Error('WebGL 2 unavailable. Try another --browser or --backend native.');
     }
-    const shaders = engine.scene.layers.filter(l => l.enabled && l.shape === 'shader' && l.source);
-    if (shaders.length && !trusted) {
-      throw new Error('Review the embedded GLSL and pass --trust-shaders to enable it.');
+    // The viewer validates every source. Authorize only programs reachable
+    // from the edit. A hidden layer can still be sampled as a track matte.
+    const projects = Tessera.outputProjects ? Tessera.outputProjects(engine.scene) : [engine.scene];
+    const shaders = new Set();
+    for (const project of projects) {
+      let visible;
+      if (Tessera.visibleLayers) visible = Tessera.visibleLayers(project);
+      else {
+        const masks = new Set(project.layers.filter(l => l.enabled && l.matte).map(l => l.matte));
+        visible = project.layers.filter(l => l.enabled || masks.has(l.id));
+      }
+      for (const l of visible) {
+        if (l.shape === 'shader' && l.source) shaders.add(l.source);
+      }
     }
-    for (const layer of shaders) engine.useShader(layer.source);
+    if (shaders.size && !trusted) {
+      throw new Error('Review the embedded GLSL in all scenes and pass --trust-shaders to enable it.');
+    }
+    for (const source of shaders) engine.useShader(source);
     globalThis.filmEngine = engine;
   }, {text, width: config.width, height: config.height, trusted: config.trusted});
 }
@@ -55,15 +79,20 @@ async function main(config) {
     await page.route('**/*', route => route.abort());
     await start(page, config);
     for (let i=0; i<count; i++) {
-      const t = first === null ? offset + i / fps : (first + i) / fps;
-      const data = await page.evaluate(({t, aa, quality}) => {
+      const frame = first === null ? null : first + i;
+      const t = frame === null ? offset + i / fps : frame / fps;
+      const data = await page.evaluate(async ({t, frame, fps, aa, quality}) => {
         const engine = globalThis.filmEngine;
-        const {warnings} = engine.render(t, {aa, quality});
+        // Keep the frame number absolute when splitting a long render.
+        // Blood computes source time from integer rates in one division.
+        const {warnings} = engine.scene.kind === 'sequence' && frame !== null
+          ? await engine.frame(frame, fps, {aa, quality})
+          : await engine.render(t, {aa, quality});
         if (warnings.length) throw new Error(warnings.join(', '));
         const error = engine.backend.gl.getError();
         if (error) throw new Error('WebGL error ' + error + ' at ' + t + ' s');
         return engine.canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
-      }, {t, aa, quality});
+      }, {t, frame, fps, aa, quality});
       const packet = Buffer.from(data, 'base64');
       if (packet.length < 24 || packet.readUInt32BE(0) !== 0x89504e47 ||
           packet.readUInt32BE(16) !== config.width || packet.readUInt32BE(20) !== config.height) {

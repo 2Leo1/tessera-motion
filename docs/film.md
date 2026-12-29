@@ -20,6 +20,22 @@ python3 tools/film.py examples/01-solar-silk.tessera native.mp4 --backend native
 
 The native CLI reports which layers require Studio. It applies bloom from frame brightness, grain, vignette, RGB split and mirrors on the CPU. Per-layer glow needs WebGL 2. It outputs opaque RGB.
 
+## Render a sequence
+
+Save a sequence from Studio and pass the resulting `.tessera` file to the same command. A v2 sequence keeps its source scenes inside the document. The edit rate sets the length of a clip in frames. The source rate sets the unit of `in_frame`. An incoming transition overlaps the previous clip, so two 180-frame clips with a 24-frame transition produce 336 frames. At 60 fps the film lasts 5.6 seconds.
+
+```sh
+python3 tools/film.py "My edit.tessera" "Master.mkv"
+python3 tools/film.py "My edit.tessera" "Transition.mov" --start 156f --end 180f
+python3 tools/film.py "My edit.tessera" "Review.mp4" --fps 30 --scale .5
+```
+
+In this example the MOV contains the entire overlap. The MP4 samples the same 5.6 seconds at half the original frame rate. A frame suffix such as `156f` always uses the selected output rate. For independent rendering jobs, share an end and start frame between consecutive jobs. Both use the absolute frame index when sampling holds, recorded clicks, reverse playback and transitions.
+
+The `--audio` file starts at the beginning of the sequence and continues through cuts. To reproduce a finished soundtrack, supply a local mix aligned to the edit. The source scenes keep their own animation signals and recorded gestures.
+
+Review custom GLSL throughout the edit before choosing `--trust-shaders`. The Studio renderer checks even clips outside a selected time range and hidden layers used as masks. Inactive layers that do not contribute to any scene stay inactive. Use MOV or MKV for edits with transparent sources.
+
 ## Setup
 
 Both backends use Python 3 and a local FFmpeg 6+ installation with the encoders shown below. The Python script uses only the standard library. Run `ffmpeg -encoders` to check your build.
@@ -75,4 +91,7 @@ The integration tests require `ffprobe`, the native binary and all four encoders
 ```sh
 python3 tests/film.py
 python3 tests/film.py --browser chromium --long
+python3 tests/film_sequence.py --browser chromium
 ```
+
+The sequence test compares decoded frames across a split inside a dissolve and at two output rates. It also checks a held key at 0.2 seconds, a sample-aligned audio impulse and a masked shader. Use `--plan-only` for a quick check without FFmpeg. Use `--skip-native --browser webkit` to test Studio alone.
