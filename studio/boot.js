@@ -33,7 +33,7 @@ async function action(key,target) {
     case 'perf': {
       const row=['auto','full','half','draft'].map(v=>['preview-'+v,v===preview?'check':'frame',tr(v)]);
       const stat=lastStats?lastStats.count.toLocaleString(lang)+' · '+canvas.width+' × '+canvas.height:'';
-      popup(menuTarget||byAction('size'),[...row,'-',['engine','scan',engine.kind==='webgl2'?'WebGL 2':'Blood CPU',true],['stats','layers',stat,true]]);
+      popup(menuTarget||byAction('size'),[...row,'-',['engine','scan',cpuStage&&!cpuStage.hidden?'Blood CPU · Auto':engine.kind==='webgl2'?'WebGL 2':'Blood CPU',true],['stats','layers',stat,true]]);
       return;
     }
     case 'focus':
@@ -97,7 +97,7 @@ async function action(key,target) {
     default:
       if(key.startsWith('mod-'))return insertModifier(key.slice(4));
       if(key.startsWith('preview-')) {
-        preview=key.slice(8);pref('preview',preview);qualityScale=1;workload=[];
+        preview=key.slice(8);pref('preview',preview);resetPreview();
         topState();place();
       }
   }
@@ -281,7 +281,8 @@ async function boot() {
     get current(){return sel;},get stats(){return lastStats;},get renderer(){return engine.kind;},
     save:()=>T.serialize(scene,true),open:source=>replaceScene(source,{clean:true}),
     play:start,pause,seek:t=>jump(frameFor(t)),undo:()=>undo(false),redo:()=>undo(true),
-    render:()=>{draw();return lastStats;},get canvas(){return canvas;}
+    render:()=>{draw();return lastStats;},get canvas(){return cpuStage&&!cpuStage.hidden?cpuStage:canvas;},
+    get previewRenderer(){return cpuStage&&!cpuStage.hidden?'software':engine.kind;}
   });
   document.documentElement.dataset.ready='true';
 }

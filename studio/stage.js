@@ -1,5 +1,68 @@
 let viewW=0,viewH=0,warnings='',pendingLost=false,spaceHeld=false;
-let qualityScale=1,workload=[];
+// Measure presentation cadence, not GL command submission. Keep full-quality
+// stills and the exact project clock, even when playback drops frames.
+let qualityScale=1, stamp=0, slow=0, steady=0, alternate=0, cpuStage, cpuPreview;
+function resetPreview(){
+  qualityScale=1;
+  alternate=stamp=slow=steady=0;
+}
+function adaptPreview(){
+  if(preview!=='auto')return;
+  const now=performance.now(),dt=now-stamp,first=!stamp;
+  stamp=now;
+  if(first)return;
+  // A 24 fps scene on a 60 Hz monitor naturally alternates 33 and 50 ms.
+  const budget=Math.max(1000/30,1000/scene.fps);
+  if(dt>budget*1.38){
+    steady=0;
+    if(++slow<2)return;
+    slow=0;
+    if(!alternate && engine.kind==='webgl2' && dt>Math.max(95,budget*2.35)){
+      alternate=compatiblePreview()?1:-1;
+      if(alternate===1){qualityScale=.84;return;}
+    }
+    const next=dt>budget*4?.62:dt>budget*2.35?.74:.84;
+    qualityScale=qualityScale>next?next:qualityScale>.74?.74:qualityScale>.62?.62:.54;
+  } else {
+    slow=0;
+    steady=dt<=budget*1.08?steady+dt:0;
+    if(steady>=1800&&qualityScale<1){
+      qualityScale=qualityScale<.62?.62:qualityScale<.74?.74:qualityScale<.84?.84:1;
+      steady=0;
+    }
+  }
+}
+function compatiblePreview(){
+  return !scene.transparent && !scene.layers.some(l=>l.enabled && (l.shape==='shader'||l.glow>0));
+}
+function previewFrame(t){
+  const dynamic=preview==='auto'&&playing;
+  if(dynamic && alternate===1){
+    try{
+      if(compatiblePreview()){
+        if(!cpuPreview){
+          cpuStage=document.createElement('canvas');
+          cpuStage.hidden=true;
+          cpuStage.setAttribute('aria-hidden','true');
+          cpuPreview=new T.Software(cpuStage);
+          overlay.before(cpuStage);
+        }
+        if(cpuStage.width!==canvas.width)cpuStage.width=canvas.width;
+        if(cpuStage.height!==canvas.height)cpuStage.height=canvas.height;
+        const stats=cpuPreview.render(engine.motion,engine.assets,t,{quality:'auto'});
+        if(!stats.warnings.length){
+          cpuStage.hidden=false;
+          return stats;
+        }
+      }
+    }catch{}
+    alternate=-1;
+  }
+  if(cpuStage)cpuStage.hidden=true;
+  const quality=preview==='draft'||(dynamic&&qualityScale<.6)?'fast':dynamic&&qualityScale<.76?'draft':'auto';
+  const aa=!playing||preview==='full'||(dynamic&&qualityScale>.84&&canvas.width<1350);
+  return engine.render(t,{quality,aa});
+}
 function resizeBuffer() {
   const ratio=devicePixelRatio||1;
   const maxLogical=engine.kind==='webgl2'?1920:1080;
@@ -69,11 +132,9 @@ function drawOverlay() {
 }
 function draw() {
   if(!engine || pendingLost) return;
-  const before=performance.now();
   try {
     resizeBuffer();
-    const quality=preview==='draft'?'fast':preview==='auto' && playing && qualityScale<.76?'draft':'auto';
-    lastStats=engine.render(previewTime(),{quality,aa:!playing || preview==='full' || (preview==='auto' && qualityScale>.84 && canvas.width<1350)});
+    lastStats=previewFrame(previewTime());
     lastPaint=frame;
     const message=lastStats.warnings.map(tr).join(' · ');
     if(message && message!==warnings)status(message,4500);
@@ -83,15 +144,6 @@ function draw() {
     if (warnings!==String(e)) { report(e); warnings=String(e); }
   }
   drawOverlay();
-  if (playing && preview==='auto') {
-    workload.push(performance.now()-before);
-    if(workload.length>=45) {
-      const ms=workload.reduce((a,b)=>a+b)/workload.length;
-      workload=[];
-      if (ms>1000/scene.fps*.84 && qualityScale>.59) qualityScale=Math.max(.56,qualityScale*.82);
-      else if(ms<1000/scene.fps*.35 && qualityScale<1) qualityScale=Math.min(1,qualityScale*1.12);
-    }
-  }
 }
 function inputPointer(e,pressed) {
   const [x,y]=local(e);

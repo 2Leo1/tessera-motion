@@ -229,6 +229,7 @@ async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
   try {
     await engine.open(raw);
     scene=engine.scene;
+    resetPreview();
     setAudio(null);
     clearTimeout(el('status')._t);
     el('status').classList.remove('visible');
@@ -298,6 +299,8 @@ function start() {
   clearKey();
   if (frame>=frames()-1) frame=0;
   playing=true;
+  stamp=slow=steady=0;
+  if(renderRequest){cancelAnimationFrame(renderRequest);renderRequest=0;lastPaint=-1;}
   startSeconds=seconds();
   origin=performance.now();
   playAudio(startSeconds);
@@ -327,6 +330,7 @@ function tick(now) {
   }
   const f=clamp(Math.floor(t*scene.fps),0,frames()-1);
   if (f!==frame || lastPaint<0) {
+    adaptPreview();
     frame=f;
     position();
     draw();
