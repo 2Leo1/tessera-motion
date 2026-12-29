@@ -383,7 +383,10 @@ static void init_window(const char *dir, WebKitWebContext *context) {
         "enable-developer-extras", FALSE, "allow-file-access-from-file-urls", FALSE,
         "allow-universal-access-from-file-urls", FALSE, "javascript-can-open-windows-automatically", FALSE,
         "enable-webrtc", FALSE, "enable-media-stream", FALSE, NULL);
-    WebKitUserScript *script = wk.user_script_new("window.__TesseraDesktop=1;",
+    /* Warm up GStreamer before the export panel first probes WebCodecs.
+     * Debian's WebKitGTK 2.50 can otherwise terminate inside its encoder. */
+    WebKitUserScript *script = wk.user_script_new(
+        "window.__TesseraDesktop=1;document.createElement('video').canPlayType('video/mp4');",
         WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
     wk.user_content_manager_add_script(wk.web_view_get_user_content_manager(app.view), script);
     wk.user_script_unref(script);

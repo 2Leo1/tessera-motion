@@ -73,6 +73,13 @@ static gboolean watchdog(gpointer unused) {
     return G_SOURCE_REMOVE;
 }
 
+static gboolean activate_chooser(gpointer unused) {
+    if (app.opened) return G_SOURCE_REMOVE;
+    if (app.loaded) evaluate(
+        "if (window.chooserReady) {window.chooserReady=false;document.querySelector('#file').click()}", NULL);
+    return G_SOURCE_CONTINUE;
+}
+
 static gboolean prepare_test(void) {
     const char content[] =
         "{\"name\":\"Ночь 42\",\"width\":320,\"height\":180,\"duration\":2,\"fps\":30,"
@@ -82,6 +89,7 @@ static gboolean prepare_test(void) {
     g_autofree char *file = g_build_filename(app.test_dir, input_file, NULL);
     if (!g_file_set_contents(file, content, -1, NULL)) return FALSE;
     g_signal_connect(app.view, "run-file-chooser", G_CALLBACK(choose_test_file), NULL);
+    g_timeout_add(100, activate_chooser, NULL);
     g_timeout_add_seconds(55, watchdog, NULL);
     return TRUE;
 }

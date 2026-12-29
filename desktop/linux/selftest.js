@@ -34,7 +34,7 @@ const click = selector => document.querySelector(selector).click();
 window.tesseraSaves = [];
 // Read a real UTF-8 project through the WebKitFileChooserRequest.
 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())));
-click('#file');
+window.chooserReady=true;
 const current = () => JSON.parse(studio.save());
 await waitFor(() => current().name === 'Ночь 42', 'the file input');
 studio.pause();
