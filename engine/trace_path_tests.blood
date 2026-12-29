@@ -1,0 +1,156 @@
+namespace tessera.trace
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn stamp_checked(inv: f64, radius: f32, instances: [f32], stroke: [f32], mut path: [f32]) -> u32 {
+    stamp_centers(inv,radius,instances,stroke,mut path)
+}
+
+test "time brush interpolates timestamp and tangent between unequal samples" {
+    let m = Vec.filled<f32>(16,0.0)
+    m[3] = 4.0
+    m[7] = 3.0
+    let s: Vec<f32> = [0.0,0.0,0.0,8.0,6.0,0.25,8.0,12.0,1.0]
+    let p = Vec.filled<f32>(4,7.0)
+    assert stamp_checked(0.0,0.0,m,s,mut p)==1
+    assert p[0]==0.125 && p[1]==0.8 && p[2]==0.6 && p[3]==7.0
+}
+
+test "time brush compares distance in projected pixels and includes the radius boundary" {
+    let m = Vec.filled<f32>(16*7,0.0)
+    m[3] = 5.0
+    m[7] = 6.0
+    m[11] = 500.0
+    m[19] = 10.0
+    m[23] = 13.0
+    m[35] = 10.0
+    m[39] = 14.0
+    m[51] = 0.01
+    m[55] = 0.012
+    m[59] = 999.0
+    m[75] = 999.5
+    m[91] = 1000.0
+    m[107] = 1001.0
+    let s: Vec<f32> = [0.0,12.0,0.0,20.0,12.0,1.0]
+    let p = Vec.filled<f32>(22,7.0)
+    assert stamp(0.001,1.0,m,s,mut p)==7
+    assert p[0]==0.5 && p[1]==1.0 && p[2]==0.0 && p[3]==0.5
+    assert p[6]==-1.0 && p[7]==0.0 && p[8]==0.0
+    assert (p[9]-0.5).abs()<0.000001 && p[21]==7.0
+    assert stamp(0.001,0.0,m,s,mut p)==7
+    assert p[6]==0.5
+    for i in 4..7u64 {
+        assert p[3*i]==-1.0 && p[3*i+1]==0.0 && p[3*i+2]==0.0
+    }
+}
+
+test "time brush tap and stationary strokes point up and retain the first sample time" {
+    let m = Vec.filled<f32>(16,0.0)
+    m[3] = -3.0
+    m[7] = -4.0
+    let s: Vec<f32> = [0.0,0.0,0.25,0.0,0.0,0.5,0.0,0.0,1.0]
+    let p = Vec.filled<f32>(3,7.0)
+    assert stamp(0.0,5.0,m,s[0..3],mut p)==1
+    assert p[0]==0.25 && p[1]==0.0 && p[2]==-1.0
+    assert stamp(0.0,4.0,m,s,mut p)==1
+    assert p[0]==-1.0 && p[1]==0.0 && p[2]==0.0
+    assert stamp(0.0,0.0,m,s,mut p)==1
+    assert p[0]==0.25 && p[1]==0.0 && p[2]==-1.0
+}
+
+test "time brush holds at corners preserve elapsed time and the incoming tangent" {
+    let m = Vec.filled<f32>(16*4,0.0)
+    m[19] = 5.0
+    m[35] = 10.0
+    m[51] = 10.0
+    m[55] = 5.0
+    let s: Vec<f32> = [0.0,0.0,0.125,0.0,0.0,0.25,10.0,0.0,0.75,
+                      10.0,0.0,0.875,10.0,10.0,0.875]
+    let p = Vec.filled<f32>(12,0.0)
+    assert stamp_checked(0.0,0.0,m,s,mut p)==4
+    assert p[0]==0.125 && p[1]==1.0 && p[2]==0.0
+    assert p[3]==0.5 && p[4]==1.0 && p[5]==0.0
+    assert p[6]==0.75 && p[7]==1.0 && p[8]==0.0
+    assert p[9]==0.875 && p[10]==0.0 && p[11]==1.0
+}
+
+test "time brush intersections and repeated passes use the earliest time" {
+    let m = Vec.filled<f32>(16,0.0)
+    let p = Vec.filled<f32>(3,0.0)
+    let crossing: Vec<f32> = [-10.0,-10.0,0.0,10.0,10.0,0.25,-10.0,10.0,0.5,10.0,-10.0,1.0]
+    assert stamp(0.0,0.0,m,crossing,mut p)==1
+    assert p[0]==0.125 && p[1]>0.707 && p[1]==p[2]
+    let repeat: Vec<f32> = [-1000000.0,0.0,0.0,1000000.0,0.0,0.5,-1000000.0,0.0,1.0]
+    m[7] = -1000000.0
+    assert stamp(0.0,1000000.0,m,repeat,mut p)==1
+    assert p[0]==0.25 && p[1]==1.0 && p[2]==0.0
+}
+
+test "time brush retracing a tilted line under perspective keeps the first traversal" {
+    let m = Vec.filled<f32>(16,0.0)
+    m[3] = 1.0
+    m[7] = 7.0
+    m[11] = 100.0
+    let s: Vec<f32> = [-7.0,-3.0,0.0,17.0,9.0,0.5,-7.0,-3.0,1.0]
+    let p = Vec.filled<f32>(3,0.0)
+    assert stamp(0.001,0.0,m,s,mut p)==1
+    assert (p[0]-0.225).abs()<0.000001 && p[1]>0.89 && p[2]>0.44
+}
+
+test "time brush covers the last partial group and rejects excess samples" {
+    let m = Vec.filled<f32>(16,0.0)
+    let s = Vec.filled<f32>(3*513,0.0)
+    for i in 0..513u64 {
+        s[3*i] = i.to_f32()
+        s[3*i+2] = i.to_f32()/512.0
+    }
+    let p = Vec.filled<f32>(3,0.0)
+    for n in 2..513u64 {
+        m[3] = n.to_f32()-1.5
+        assert stamp(0.0,0.0,m,s[0..3*n],mut p)==1
+        assert p[0]==m[3]/512.0 && p[1]==1.0 && p[2]==0.0
+    }
+    assert stamp(0.0,0.0,m,s,mut p)==0
+    assert p[0]==510.5/512.0
+}
+
+test "time brush processes the full instance limit without heap allocation" {
+    let m = Vec.filled<f32>(16*65537,0.0)
+    let p = Vec.filled<f32>(3*65537,7.0)
+    let s: Vec<f32> = [1.0,1.0,0.5]
+    assert stamp_checked(0.0,0.0,m[0..16*65536],s,mut p)==65536
+    assert stamp(0.0,0.0,m,s,mut p)==0
+    assert p[0]==0.5 && p[65535*3]==0.5 && p[65536*3]==7.0
+}
+
+test "time brush rejects malformed data before touching the output" {
+    let m = Vec.filled<f32>(32,0.0)
+    let p = Vec.filled<f32>(6,7.0)
+    let s: Vec<f32> = [1.0,0.0,0.75,2.0,1.0,1.0]
+    assert stamp(0.0,-1.0,m,s,mut p)==0
+    assert stamp(0.0,std.f32.NAN,m,s,mut p)==0
+    assert stamp(std.f64.INFINITY,0.0,m,s,mut p)==0
+    assert stamp(0.0,0.0,m,s,mut p[0..5])==0
+    assert stamp(0.0,0.0,m[0..31],s,mut p)==0
+    assert stamp(0.0,0.0,[],s,mut p)==0
+    assert stamp(0.0,0.0,m,[],mut p)==0
+    assert stamp(0.0,0.0,m,s[0..5],mut p)==0
+    m[31] = std.f32.NAN
+    assert stamp(0.0,0.0,m,s,mut p)==0
+    m[31] = 0.0
+    m[27] = 2.0
+    assert stamp(std.f64.MAX,0.0,m,s,mut p)==0
+    for i in 0..6u64 {
+        let v = s[i]
+        s[i] = std.f32.INFINITY
+        assert stamp(0.0,0.0,m,s,mut p)==0
+        s[i] = v
+    }
+    s[2] = -0.5
+    assert stamp(0.0,0.0,m,s,mut p)==0
+    s[2] = 0.5
+    s[5] = 0.25
+    assert stamp(0.0,0.0,m,s,mut p)==0
+    s[5] = 1.25
+    assert stamp(0.0,0.0,m,s,mut p)==0
+    for value in p { assert value==7.0 }
+}

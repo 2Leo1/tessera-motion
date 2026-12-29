@@ -1,0 +1,170 @@
+namespace tessera.trace
+
+// A small stack index bounds eight consecutive segments per box. Shared
+// endpoints belong to both boxes. A single point needs no boxes.
+@derive(Copy)
+priv struct StrokeBox {
+    end: u64 = 0
+    xmin: f64 = 0.0
+    ymin: f64 = 0.0
+    xmax: f64 = 0.0
+    ymax: f64 = 0.0
+}
+
+priv struct StrokeIndex {
+    boxes: [StrokeBox; 64] = [StrokeBox {}; 64]
+    count: u64 = 0
+    start_x: f32 = 0.0
+    start_y: f32 = -1.0
+}
+
+priv fn stamp_index(s: [f32], mut index: StrokeIndex) -> bool {
+    let n = s.len()/3
+    let time = 0.0f32
+    for i in 0..n {
+        let t = s[i*3+2]
+        if !s[i*3].is_finite() || !s[i*3+1].is_finite() ||
+           !t.is_finite() || t<time || t>1.0 { return false }
+        time = t
+    }
+    // A held first point keeps its earliest time but inherits the first
+    // real tangent. A tap or an entirely stationary stroke points up.
+    for i in 1..n {
+        let dx = s[i*3].to_f64()-s[0].to_f64()
+        let dy = s[i*3+1].to_f64()-s[1].to_f64()
+        if dx!=0.0 || dy!=0.0 {
+            let length = (dx*dx+dy*dy).sqrt()
+            index.start_x = (dx/length).to_f32()
+            index.start_y = (dy/length).to_f32()
+            break
+        }
+    }
+    index.count = (n+6)/8
+    for group in 0..index.count {
+        let start = 8*group
+        let x = s[start*3].to_f64()
+        let y = s[start*3+1].to_f64()
+        let end = if start+9<n { start+9 } else { n }
+        let box = StrokeBox { end, xmin:x, ymin:y, xmax:x, ymax:y }
+        for i in start+1..end {
+            let px = s[i*3].to_f64()
+            let py = s[i*3+1].to_f64()
+            box.xmin = box.xmin.min(px)
+            box.ymin = box.ymin.min(py)
+            box.xmax = box.xmax.max(px)
+            box.ymax = box.ymax.max(py)
+        }
+        index.boxes[group] = box
+    }
+    true
+}
+
+priv fn stamp_closest(index: StrokeIndex, s: [f32], x: f64, y: f64,
+                      limit2: f64) -> (f32,f32,f32) {
+    let x0 = x-s[0].to_f64()
+    let y0 = y-s[1].to_f64()
+    let best = x0*x0+y0*y0
+    let time = s[2].to_f64()
+    let edge = 0u64
+    // A few real vertices supply a conservative distance bound even
+    // when the brush covers the whole screen. Never assign time here:
+    // only the ordered segment pass below may decide a tie.
+    let bound = best.min(limit2)
+    if limit2==std.f64.INFINITY {
+        let k = 48u64
+        while k<s.len() {
+            let dx = x-s[k].to_f64()
+            let dy = y-s[k+1].to_f64()
+            bound = bound.min(dx*dx+dy*dy)
+            k += 48
+        }
+    }
+    for group in 0..index.count {
+        if best==0.0 { break }
+        let box = index.boxes[group]
+        let rx = if x<box.xmin { box.xmin-x } else if x>box.xmax { x-box.xmax } else { 0.0f64 }
+        let ry = if y<box.ymin { box.ymin-y } else if y>box.ymax { y-box.ymax } else { 0.0f64 }
+        if rx*rx+ry*ry>bound { continue }
+        let start = group*8
+        for i in start+1..box.end {
+            let k = 3*i
+            let ax = s[k-3].to_f64()
+            let ay = s[k-2].to_f64()
+            let bx = s[k].to_f64()
+            let by = s[k+1].to_f64()
+            let dx = bx-ax
+            let dy = by-ay
+            let vx = x-ax
+            let vy = y-ay
+            let dot = vx*dx+vy*dy
+            // The start vertex already participated in the previous
+            // segment. This also handles a pen paused at one location.
+            if dot<=0.0 { continue }
+            let len2 = dx*dx+dy*dy
+            let dist2 = if dot>=len2 {
+                (x-bx)*(x-bx)+(y-by)*(y-by)
+            } else {
+                // A shared origin makes the distance bit-identical when
+                // the pen traces the same edge in reverse under perspective.
+                let area = (x-(ax+bx)*0.5)*dy-(y-(ay+by)*0.5)*dx
+                area*area/len2
+            }
+            // Scan in stroke order. Equal distances keep the earliest t.
+            if dist2>=best { continue }
+            best = dist2
+            if best<bound { bound = best }
+            edge = k
+            time = s[k+2].to_f64()
+            if dot<len2 {
+                let t0 = s[k-1].to_f64()
+                time = t0+(time-t0)*(dot/len2)
+            }
+        }
+    }
+    if best>limit2 { return (-1.0,0.0,0.0) }
+    if edge==0 { return (time.to_f32(),index.start_x,index.start_y) }
+    let dx = s[edge].to_f64()-s[edge-3].to_f64()
+    let dy = s[edge+1].to_f64()-s[edge-2].to_f64()
+    let length = (dx*dx+dy*dy).sqrt()
+    (time.to_f32(),(dx/length).to_f32(),(dy/length).to_f32())
+}
+
+priv fn stamp_centers(inv: f64, radius: f32, instances: [f32], stroke: [f32], mut path: [f32]) -> u32 {
+    let n = instances.len()/16
+    if !inv.is_finite() || !radius.is_finite() || radius<0.0 ||
+       n==0 || n>65536 || instances.len()%16!=0 || path.len()<n*3 ||
+       stroke.len()==0 || stroke.len()>512*3 || stroke.len()%3!=0 { return 0 }
+    let index = StrokeIndex {}
+    if !stamp_index(stroke,mut index) { return 0 }
+    for value in instances {
+        if !value.is_finite() { return 0 }
+    }
+    for i in 0..n {
+        if !(instances[16*i+11].to_f64()*inv).is_finite() { return 0 }
+    }
+    let r = radius.to_f64()
+    let limit2 = if r==0.0 { std.f64.INFINITY } else { r*r }
+    for i in 0..n {
+        let k = 16*i
+        let w = 1.0-instances[k+11].to_f64()*inv
+        let (t,dx,dy) = if w<0.001 {
+            (-1.0f32,0.0f32,0.0f32)
+        } else {
+            stamp_closest(index,stroke,instances[k+3].to_f64()/w,instances[k+7].to_f64()/w,limit2)
+        }
+        path[i*3] = t
+        path[i*3+1] = dx
+        path[i*3+2] = dy
+    }
+    n.to_u32()
+}
+
+/// Stamp one time brush stroke onto post-camera instance centers. Each
+/// input triple is (centered pixel x, pixel y down, time fraction). The
+/// output is (fraction, tangent x, tangent y) or (-1, 0, 0) off the stroke.
+/// Radius zero reaches all visible centers. Reject malformed input before
+/// modifying the caller's buffer.
+@export("tm_trace_path")
+pub fn stamp(inv: f64, radius: f32, instances: [f32], stroke: [f32], mut path: [f32]) -> u32 {
+    stamp_centers(inv,radius,instances,stroke,mut path)
+}
