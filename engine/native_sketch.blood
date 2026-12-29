@@ -1,0 +1,63 @@
+namespace tessera.native
+
+// The same compact, seekable buffers feed the native and WebAssembly paths.
+// A plan holds the strokes once. Each worker reuses one animated mesh.
+priv struct Sketch {
+    points: Vec<f32> = []
+    ends: Vec<u32> = []
+    cels: Vec<u32> = []
+    flags: u32 = 0
+}
+
+// Inbetweens can combine samples from both strokes, but never exceed the
+// point limit or the larger stroke count. Include the last/first seam only
+// when it can be reached. Held and single-pose drawings need no extra room.
+priv fn sketch_capacity(cels: [tessera.Cel], hold: bool, looped: bool) -> u64 {
+    let longest=0u64
+    let previous=0u64
+    let strokes=0u64
+    let first=0u64
+    for cel in cels {
+        let n=0u64
+        for line in cel.strokes { n+=line.len()/3 }
+        let m=cel.strokes.len()
+        if previous==0 { first=n }
+        let points=if hold { n } else { std.num.min(4096u64,previous+n) }
+        let count=if hold { m } else { std.num.max(strokes,m) }
+        longest=std.num.max(longest,tessera.nib.capacity(points,count))
+        previous=n
+        strokes=m
+    }
+    if cels.len()>1 && looped && !hold {
+        let n=std.num.min(4096u64,previous+first)
+        let m=std.num.max(strokes,cels[0].strokes.len())
+        longest=std.num.max(longest,tessera.nib.capacity(n,m))
+    }
+    longest
+}
+
+priv fn compile_sketch(layer: tessera.Layer, mut a: Allocation) -> Sketch fails { Invalid } {
+    let floats=0u64
+    let strokes=0u64
+    for cel in layer.cels {
+        strokes+=cel.strokes.len()
+        for line in cel.strokes { floats+=line.len() }
+    }
+    retain(mut a,4*(floats+strokes+layer.cels.len()))?
+    a.longest=std.num.max(a.longest,sketch_capacity(layer.cels,layer.hold_cels,layer.loop_cels))
+    let points=Vec.with_capacity<f32>(floats)
+    let ends=Vec.with_capacity<u32>(strokes)
+    let cels=Vec.with_capacity<u32>(layer.cels.len())
+    for cel in layer.cels {
+        for line in cel.strokes {
+            for value in line { points.push(value) }
+            ends.push((points.len()/3).to_u32())
+        }
+        cels.push(ends.len().to_u32())
+    }
+    let flags=0u32
+    if layer.match_strokes { flags+=1 }
+    if layer.hold_cels { flags+=2 }
+    if layer.loop_cels { flags+=4 }
+    Sketch { points:move points, ends:move ends, cels:move cels, flags }
+}

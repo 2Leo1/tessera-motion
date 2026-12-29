@@ -41,6 +41,7 @@ priv struct Plan {
     path2: Vec<f32>
     profile: Vec<f32>
     profile_closed: bool
+    sketch: Sketch
     trace: Vec<f32>
     trace_loop: bool
     warp: Vec<f32>
@@ -340,6 +341,9 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
             if layer.links != "none" { lines = std.num.max(lines, n * 2) }
         }
         let end = if layer.end == 0.0 { project.duration } else { layer.end }
+        let sketch=if layer.shape=="sketch" && active.render[i] {
+            compile_sketch(layer,mut a)?
+        } else { Sketch {} }
         let ranges: Vec<f32> = []
         let model = if layer.shape == "solid" && active.render[i] {
             let at=models.len()
@@ -384,6 +388,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
             base: tessera.initial(layer), tracks: move tracks, mods: move mods,
             path: move layer.path, path2: move layer.path2,
             profile: move layer.profile, profile_closed: layer.profile_closed,
+            sketch: move sketch,
             trace: move layer.trace, trace_loop: layer.trace_loop,
             warp: move layer.warp, warp_free: layer.warp_free,
         })
@@ -519,9 +524,16 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
         else if used > 16 * 1024 { 3 }
         else if used > 16 * 96 { 0 }
         else { 1 }
-    if b.values[tessera.P_SHAPE] == 24.0 || b.values[tessera.P_SHAPE] == 25.0 {
-        let closed=if plan.profile_closed { 1u32 } else { 0u32 }
-        let n=tessera.mesh.profile_layer(b.values,plan.profile,closed,mut b.animated)
+    let shape=b.values[tessera.P_SHAPE]
+    if shape==24.0 || shape==25.0 || shape==27.0 {
+        let n=if shape==27.0 {
+            tessera.sketch.draw(b.values,plan.sketch.points,plan.sketch.ends,plan.sketch.cels,
+                                plan.sketch.flags,mut b.animated)
+        } else {
+            let closed=if plan.profile_closed { 1u32 } else { 0u32 }
+            tessera.mesh.profile_layer(b.values,plan.profile,closed,mut b.animated)
+        }
+        if n.to_u64()*8>b.animated.len() { return false }
         if n==0 { b.values[tessera.P_SIZE]=0.0 }
         return paint_batch(scene,plan,b.values,instances,b.links.view_of()[0..length],opacity,
             b.animated.view_of()[0..n.to_u64()*8],level,mut image,mut mask,luma)

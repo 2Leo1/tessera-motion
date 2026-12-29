@@ -149,6 +149,27 @@ priv fn layer_issue(layer: Layer) -> str {
     if !layer.end.is_finite() || layer.end > 1000000000.0 || (layer.end != 0.0 && layer.end <= layer.start) {
         return "end must be 0 or later than start"
     }
+    if layer.cels.len()>32 || (layer.shape=="sketch" && layer.cels.is_empty()) {
+        return "cels must contain 1 to 32 drawings for a sketch"
+    }
+    let ink_points=0u64
+    for i in 0..layer.cels.len() {
+        let cel=layer.cels[i]
+        if cel.strokes.is_empty() || cel.strokes.len()>128 {
+            return "cels[$i].strokes must contain 1 to 128 strokes"
+        }
+        let count=0u64
+        for j in 0..cel.strokes.len() {
+            let line=cel.strokes[j]
+            count+=line.len()/3
+            if count>4096 { return "cels[$i] exceeds 4096 points" }
+            if !sketch.valid_points(line) {
+                return "cels[$i].strokes[$j] expects x,y in -1..1 and pressure in 0..1"
+            }
+        }
+        ink_points+=count
+        if ink_points>32768 { return "cels exceed 32768 points" }
+    }
     if layer.contours.len()>4096 || (layer.shape=="solid" && layer.contours.is_empty()) {
         return "a solid requires 1 to 4096 contours"
     }

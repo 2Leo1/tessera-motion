@@ -1,0 +1,156 @@
+namespace tessera.native
+
+priv fn ink_layer() -> tessera.Layer {
+    tessera.Layer {
+        id:"ink", shape:"sketch", size:76.0, nib:0.16, loop_cels:true,
+        cels:[
+            tessera.Cel { strokes:[[-0.8,-0.5,1.0,0.8,-0.5,1.0]] },
+            tessera.Cel { strokes:[[-0.8,0.5,1.0,0.8,0.5,1.0],[0.0,0.0,0.8]] },
+        ],
+        keys:[
+            tessera.Key { field:"pose",time:0.0,value:1.0,ease:"linear" },
+            tessera.Key { field:"pose",time:2.0,value:3.0,ease:"linear" },
+        ],
+    }
+}
+
+priv fn ink_scene() -> tessera.Project {
+    tessera.Project { width:128,height:96,projection:"ortho",transparent:true,layers:[ink_layer()] }
+}
+
+priv fn covered(r: Renderer, y: u64) -> bool { pixels(r)[4*(128*y+64)+3]>0 }
+
+test "native ink survives a compact scene and out-of-order exact random seeks" {
+    let source=ink_scene()
+    let packed=tessera.compact.project(source)?
+    let loaded=parse(packed)?
+    assert loaded.layers[0].cels[1].strokes[1][2]==0.8
+    assert loaded.layers[0].match_strokes && !loaded.layers[0].hold_cels
+    let r=init(move loaded,Options {})?
+    assert r.graph.alloc.longest==tessera.nib.capacity(5,2)
+    assert r.surface.batch.animated.len()==r.graph.alloc.longest
+    let plan=r.graph.scenes[0].plans[0].sketch
+    assert plan.points.len()==15 && plan.flags==5
+    assert plan.ends.len()==3 && plan.ends[0]==2 && plan.ends[1]==4 && plan.ends[2]==5
+    assert plan.cels.len()==2 && plan.cels[0]==1 && plan.cels[1]==3
+    seek(mut r,0.0)
+    assert covered(r,29) && !covered(r,48) && !covered(r,67)
+    let first=r.surface.image.pixels.clone()
+    seek(mut r,1.0)
+    assert !covered(r,29) && covered(r,48) && covered(r,67)
+    seek(mut r,0.5)
+    assert !covered(r,29) && covered(r,48) && !covered(r,67)
+    seek(mut r,1.5)
+    assert !covered(r,29) && covered(r,48) && !covered(r,67)
+    seek(mut r,2.0)
+    assert pixels(r)==first.view_of()
+}
+
+test "a held hidden drawing can expose a matte without a visible duplicate" {
+    let p=ink_scene()
+    p.layers[0].enabled=false
+    p.layers[0].match_strokes=false
+    p.layers[0].hold_cels=true
+    p.layers.push(tessera.Layer { shape:"rect",size:180.0,matte:"ink",color:"#00ff00" })
+    let r=init(move p,Options {})?
+    assert r.graph.alloc.longest==tessera.nib.capacity(3,2)
+    seek(mut r,0.875)
+    assert covered(r,29) && !covered(r,48) && !covered(r,67)
+    assert pixels(r)[4*(128*29+64)+1]==255
+    seek(mut r,1.0)
+    assert !covered(r,29) && covered(r,48) && covered(r,67)
+    seek(mut r,2.0)
+    assert covered(r,29) && !covered(r,48) && !covered(r,67)
+}
+
+test "native ink budgets the last to first seam and all packed data once" {
+    let layer=ink_layer()
+    layer.cels[1]=tessera.Cel { strokes:[[0.0,0.0,1.0]] }
+    layer.cels.push(tessera.Cel { strokes:[[0.0,0.5,0.5],[1.0,0.5,1.0,0.0,0.75,0.8]] })
+    assert sketch_capacity(layer.cels,true,true)==tessera.nib.capacity(3,2)
+    assert sketch_capacity(layer.cels,false,false)==tessera.nib.capacity(4,2)
+    let budget=Allocation {}
+    let packed=compile_sketch(layer,mut budget)?
+    assert budget.longest==tessera.nib.capacity(5,2)
+    assert budget.bytes==4*(18+4+3)
+    assert packed.flags==5 && packed.points.len()==18
+    let full=Allocation { bytes:536870912-4*(18+4+3)+1 }
+    assert (try compile_sketch(layer,mut full)).is_err()
+}
+
+test "strict cel parsing and typed validation reject malformed nested drawings" {
+    assert (try parse(r#"{"layers":[{"cels":[],"cels":[]}]}"#)).is_err()
+    assert (try parse(r#"{"layers":[{"cels":[{}]}]}"#)).is_err()
+    assert (try parse(r#"{"layers":[{"cels":[{"strokes":[]}]}]}"#)).is_err()
+    assert (try parse(r#"{"layers":[{"cels":[{"strokes":[[]]}]}]}"#)).is_err()
+    assert (try parse(r#"{"layers":[{"cels":[{"strokes":[[0,0]]}]}]}"#)).is_err()
+    assert (try parse(r#"{"layers":[{"cels":[{"strokes":[[0,0,1]],"strokes":[[0,0,0]]}]}]}"#)).is_err()
+    let p=ink_scene()
+    p.layers[0].cels[0].strokes[0][1]=1.01
+    assert tessera.validate(p)!=""
+    p.layers[0].cels[0].strokes[0][1]=0.0
+    p.layers[0].cels[0].strokes[0][2]=-0.1
+    assert tessera.validate(p)!=""
+    p.layers[0].cels[0].strokes[0][2]=std.f32.NAN
+    assert tessera.validate(p)!=""
+    p.layers[0].cels[0].strokes[0]=[0.0,1.0]
+    assert tessera.validate(p)!=""
+    p.layers[0].cels[0].strokes=[]
+    assert tessera.validate(p)!=""
+    p.layers[0].cels=[]
+    assert tessera.validate(p)!=""
+    p.layers[0].shape="disc"
+    assert tessera.validate(p)==""
+}
+
+test "typed and streamed ink limits apply per stroke, per pose and across a layer" {
+    let p=ink_scene()
+    p.layers[0].cels=[]
+    let tap=tessera.Cel { strokes:[[0.0,0.0,1.0]] }
+    for _i in 0..32u64 { p.layers[0].cels.push(tap.clone()) }
+    assert tessera.validate(p)==""
+    p.layers[0].cels.push(tap.clone())
+    assert tessera.validate(p)!=""
+    assert (try parse(tessera.compact.project(p)?)).is_err()
+    p.layers[0].cels=[tap.clone()]
+    for _i in 1..128u64 { p.layers[0].cels[0].strokes.push([0.0,0.0,1.0]) }
+    assert tessera.validate(p)==""
+    p.layers[0].cels[0].strokes.push([0.0,0.0,1.0])
+    assert tessera.validate(p)!=""
+    assert (try parse(tessera.compact.project(p)?)).is_err()
+    p.layers[0].cels=[tessera.Cel { strokes:[Vec.filled<f32>(4096*3,0.0)] }]
+    assert tessera.validate(p)==""
+    p.layers[0].cels[0].strokes.push([0.0,0.0,1.0])
+    assert tessera.validate(p)!=""
+    assert (try parse(tessera.compact.project(p)?)).is_err()
+    p.layers[0].cels=[]
+    for _i in 0..8u64 {
+        p.layers[0].cels.push(tessera.Cel { strokes:[Vec.filled<f32>(4096*3,0.0)] })
+    }
+    assert tessera.validate(p)==""
+    let bytes=tessera.compact.project(p)?
+    assert parse(bytes)?.layers[0].cels.len()==8
+    p.layers[0].cels.push(move tap)
+    assert tessera.validate(p)!=""
+    assert (try parse(tessera.compact.project(p)?)).is_err()
+}
+
+test "empty ink never leaks a previous exposure and static taps keep a small budget" {
+    let source=ink_scene()
+    source.layers[0]=tessera.Layer {
+        shape:"sketch",size:72.0,nib:0.4,loop_cels:true,pose:33.0,
+        cels:[tessera.Cel { strokes:[[0.0,0.0,1.0]] }],
+        keys:[
+            tessera.Key { field:"growth",time:0.0,value:1.0 },
+            tessera.Key { field:"growth",time:1.0,value:0.0 },
+        ],
+    }
+    let r=init(move source,Options {})?
+    assert r.graph.alloc.longest==tessera.nib.capacity(1,1)
+    seek(mut r,0.0)
+    assert covered(r,48)
+    seek(mut r,1.0)
+    for x in pixels(r) { assert x==0 }
+    seek(mut r,0.0)
+    assert covered(r,48)
+}

@@ -18,6 +18,40 @@ priv fn cap_items(move values: std.json.Cursor, limit: u64, stride: u64, message
     account(mut used,count*stride)?
 }
 
+// Bound all three vector levels before decoding a drawing. A cel can
+// contain many short strokes, or one continuous path of 4096 samples.
+priv fn cap_cels(move cels: std.json.Cursor, mut used: u64) fails { Invalid, std.json.Bad } {
+    let count=0u64
+    let total=0u64
+    while cels.next_elem()? is .Some(item) {
+        count+=1
+        if count>32 { fail Invalid { message:"maximum 32 cels per layer" } }
+        let cel=item
+        let n=0u64
+        let data=0u64
+        while cel.next_field()? is .Some(field) {
+            if !field.key_eq("strokes") { continue }
+            if n>0 { fail Invalid { message:"duplicate strokes array" } }
+            let lines=field.value
+            while lines.next_elem()? is .Some(points) {
+                n+=1
+                if n>128 { fail Invalid { message:"maximum 128 strokes per cel" } }
+                let before=data
+                cap_items(move points,3*4096,4,"cel exceeds 4096 points",mut data)?
+                if data>12*4096 { fail Invalid { message:"cel exceeds 4096 points" } }
+                if data==before || (data-before)%12!=0 {
+                    fail Invalid { message:"a stroke requires one or more x,y,pressure triples" }
+                }
+            }
+            if n==0 { fail Invalid { message:"empty strokes array" } }
+        }
+        if n==0 { fail Invalid { message:"a cel requires a strokes array" } }
+        total+=data
+        if total>12*32768 { fail Invalid { message:"cels exceed 32768 points" } }
+        account(mut used,std.mem.size_of<tessera.Cel>()+n*std.mem.size_of<Vec<f32>>()+data)?
+    }
+}
+
 priv fn preflight(move root: std.json.Cursor, mut used: u64) fails { Invalid, std.json.Bad } {
     let listed = false
     while root.next_field()? is .Some(field) {
@@ -30,6 +64,7 @@ priv fn preflight(move root: std.json.Cursor, mut used: u64) fails { Invalid, st
                 n += 1
                 if n > 1024 { fail Invalid { message:"maximum 1024 layers" } }
                 account(mut used,std.mem.size_of<tessera.Layer>())?
+                let has_cels = false
                 let obj = item
                 while obj.next_field()? is .Some(f) {
                     if f.key_eq("keys") {
@@ -38,6 +73,10 @@ priv fn preflight(move root: std.json.Cursor, mut used: u64) fails { Invalid, st
                         cap_items(move f.value,1024,std.mem.size_of<tessera.Binding>(),"too many bindings",mut used)?
                     } else if f.key_eq("mods") {
                         cap_items(move f.value,16,std.mem.size_of<tessera.Modifier>(),"too many modifiers",mut used)?
+                    } else if f.key_eq("cels") {
+                        if has_cels { fail Invalid { message:"duplicate cels array" } }
+                        has_cels = true
+                        cap_cels(move f.value,mut used)?
                     } else if f.key_eq("contours") {
                         let contours=f.value
                         let count=0u64

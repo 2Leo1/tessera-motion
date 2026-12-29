@@ -1,0 +1,112 @@
+namespace tessera.sketch
+
+// Absolute exclusive endpoints allow a random seek without decoding a
+// previous pose. Local stroke endpoints are small enough to live on stack.
+@derive(Copy)
+priv struct Span {
+    start: u64
+    end: u64
+    count: u64
+}
+
+priv fn select(index: u64, ends: [u32], cels: [u32], mut local: [u32]) -> Span {
+    let first=if index==0 { 0u64 } else { cels[index-1].to_u64() }
+    let last=cels[index].to_u64()
+    let base=if first==0 { 0u32 } else { ends[first-1] }
+    for i in first..last { local[i-first]=ends[i]-base }
+    Span { start:3*base.to_u64(), end:3*ends[last-1].to_u64(), count:last-first }
+}
+
+@inline(never)
+priv fn tween(a: [f32], ae: [u32], b: [f32], be: [u32], mix: f32, auto: bool,
+              width: f32, growth: f32, taper: f32, mut out: [f32]) -> u32 {
+    let points=[0.0f32;12288]
+    let ends=[0u32;128]
+    let n=tessera.inbetween.draw(a,ae,b,be,mix,auto,mut points,mut ends).to_u64()
+    if n==0 || n>128 || ends[n-1]>4096 { return 0 }
+    let floats=3*ends[n-1].to_u64()
+    tessera.nib.draw(points[0..floats],ends[0..n],width,growth,taper,mut out)
+}
+
+priv fn compose(values: [f32], points: [f32], ends: [u32], cels: [u32], flags: u32,
+                mut out: [f32]) -> u32 {
+    let pose=values[tessera.P_POSE]
+    if !pose.is_finite() || pose<1.0 || pose>33.0 { return 0 }
+    let width=values[tessera.P_NIB]
+    let taper=values[tessera.P_POINTED]
+    let growth=values[tessera.P_GROWTH]
+    if !(growth>0.0 && growth<=1.0) { return 0 }
+    // sample() deliberately skips the global size gesture on ink. Change
+    // the reveal clock here, keeping the diameter of the nib independent.
+    if values[tessera.P_MOTION]==26.0 {
+        let cycle=values[tessera.P_PHASE]+values[tessera.P_PROGRESS]*values[tessera.P_SPEED]
+        if !cycle.is_finite() || !values[tessera.P_AMOUNT].is_finite() { return 0 }
+        growth*=tessera.draw_on(cycle,values[tessera.P_AMOUNT])
+        if growth<=0.0 { return 0 }
+    }
+    // A sampled f32 key can sit one representable value to either side
+    // of an integer. Snap before choosing the source of a held exposure.
+    let snap=pose.round()
+    let u=(if (pose-snap).abs()<=0.000004 { snap } else { pose })-1.0
+    let at=u.floor().to_u32_sat().to_u64()
+    let auto=flags%2==1
+    let hold=flags/2%2==1
+    let looped=flags>=4
+    let count=cels.len()
+    let i=if looped { at%count } else { std.num.min(at,count-1) }
+    let j=if looped { (i+1)%count } else { std.num.min(i+1,count-1) }
+    let mix=u-at.to_f32()
+    let ae=[0u32;128]
+    let a=select(i,ends,cels,mut ae)
+    if i==j || mix==0.0 || hold {
+        return tessera.nib.draw(points[a.start..a.end],ae[0..a.count],width,growth,taper,mut out)
+    }
+    let be=[0u32;128]
+    let b=select(j,ends,cels,mut be)
+    tween(points[a.start..a.end],ae[0..a.count],points[b.start..b.end],be[0..b.count],
+          mix,auto,width,growth,taper,mut out)
+}
+
+/// A stroke, or packed group of strokes. Coordinates are normalized and
+/// the third component is pressure, including zero for an invisible sample.
+pub fn valid_points(points: [f32]) -> bool {
+    if points.is_empty() || points.len()%3!=0 || points.len()>3*32768 { return false }
+    for i in 0..points.len()/3 {
+        let x=points[3*i]
+        let y=points[3*i+1]
+        let p=points[3*i+2]
+        if !(x>=-1.0 && x<=1.0 && y>=-1.0 && y<=1.0 && p>=0.0 && p<=1.0) { return false }
+    }
+    true
+}
+
+/// Sample keyed control values and produce xyz/normal/uv vertices. The
+/// packed tables end strokes in points and poses in strokes, both exclusive.
+/// Flags are 1 for matching by geometry, 2 for hold and 4 for loop. Return
+/// the vertex count even on a short buffer, or zero for invalid/empty ink.
+pub fn draw(values: [f32], points: [f32], ends: [u32], cels: [u32], flags: u32,
+           mut out: [f32]) -> u32 {
+    if values.len()<tessera.WIDTH || values[tessera.P_SHAPE]!=27.0 || flags>7 ||
+       ends.len()>4096 || cels.is_empty() || cels.len()>32 { return 0 }
+    let start=0u64
+    let last=0u64
+    for cel in cels {
+        let until=cel.to_u64()
+        if until<=start || until>ends.len() || until-start>128 { return 0 }
+        let base=last
+        for i in start..until {
+            let at=ends[i].to_u64()
+            if at<=last || at-base>4096 { return 0 }
+            last=at
+        }
+        start=until
+    }
+    if start!=ends.len() || last*3!=points.len() || !valid_points(points) { return 0 }
+    compose(values,points,ends,cels,flags,mut out)
+}
+
+@export("tm_sketch")
+pub fn api(values: [f32], points: [f32], ends: [u32], cels: [u32], flags: u32,
+           mut out: [f32]) -> u32 {
+    draw(values,points,ends,cels,flags,mut out)
+}
