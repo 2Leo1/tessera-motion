@@ -36,7 +36,10 @@
     lines.forEach((s,i) => g.fillText(s,width/2,(i+.78)*height));
     return c;
   }
-  async function imageData(data) {
+  function imageData(data) {
+    return decodeImage(data);
+  }
+  async function decodeImage(data,reserve=null) {
     const img = new Image();
     img.decoding = 'async';
     await new Promise((ok,fail) => {
@@ -47,7 +50,9 @@
     const w=img.naturalWidth,h=img.naturalHeight;
     if (!w || !h || w*h>64000000) throw new RangeError('Image exceeds 64 megapixels');
     const scale = Math.min(1,4096/Math.max(w,h));
-    const out = canvas(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+    const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
+    if(reserve)reserve(width*height*4);
+    const out=canvas(width,height);
     out.getContext('2d').drawImage(img,0,0,out.width,out.height);
     return out;
   }
@@ -58,36 +63,63 @@
   class Assets {
     constructor() {
       this.files = new Map();
+      this.decodedBytes=0;
+      this.revision=0;
       this.labels = new Map();
       this.labelPixels=0;
       this.titles=new Map();
       this.atlases=new Map();
     }
     load(scene,motion) {
-      const current = new Map(), pending=[];
-      for (const asset of scene.assets) {
-        const cached = this.files.get(asset.id);
-        if (cached && cached.data === asset.data && cached.kind === asset.kind) {
-          current.set(asset.id,cached);
-          if (cached.promise) pending.push(cached.promise);
-        } else {
-          const row = {kind:asset.kind,data:asset.data};
-          if (asset.kind === 'image') {
-            row.promise = imageData(asset.data).then(image => {
-              row.image = image;
-              row.promise = null;
-            });
-            pending.push(row.promise);
-          } else {
-            if (!T.decodeObj) throw new Error('OBJ module unavailable');
-            row.mesh = T.decodeObj(asset.data,motion);
-          }
-          current.set(asset.id,row);
+      const revision=++this.revision, current=new Map(), pending=[];
+      const cache={image:new Map(),obj:new Map()},used=new Set();
+      // IDs and names stay in the document. Immutable content can be shared,
+      // including when a second file picker supplies an already loaded image.
+      for(const row of this.files.values()){
+        if(!cache[row.kind].has(row.data))cache[row.kind].set(row.data,row);
+      }
+      let bytes=0;
+      const reserve=n=>{
+        bytes+=n;
+        if(bytes>256*1024*1024){
+          const ru=globalThis.document?.documentElement?.lang==='ru';
+          throw new RangeError(ru?'Изображения и модели после загрузки превышают 256 МиБ':
+            'Decoded images and models exceed 256 MiB');
+        }
+      };
+      for(const {id,kind,data} of scene.assets){
+        const row=cache[kind].get(data)||{kind,data};
+        current.set(id,row);
+        if(used.has(row))continue;
+        used.add(row);
+        cache[kind].set(data,row);
+        if(kind==='image'){
+          if(row.image)reserve(row.image.width*row.image.height*4);
+          else pending.push(row);
+        }else{
+          if(!T.decodeObj)throw new Error('OBJ module unavailable');
+          if(!row.mesh)row.mesh=T.decodeObj(data,motion);
+          reserve(row.mesh.byteLength);
         }
       }
-      this.prepareType(scene,motion);
-      this.files = current;
-      return pending.length ? Promise.all(pending) : Promise.resolve();
+      const commit=()=>{
+        if(revision!==this.revision)return;
+        this.prepareType(scene,motion);
+        this.files=current;
+        this.decodedBytes=bytes;
+      };
+      // A cached edit has to throw synchronously for Studio's undo transaction.
+      if(!pending.length){commit();return Promise.resolve();}
+      // Keep at most one original full-resolution decode in flight before
+      // resizing. A failed or superseded load leaves the current map intact.
+      const decode=async()=>{
+        for(const row of pending){
+          if(revision!==this.revision)return;
+          row.image=await decodeImage(row.data,reserve);
+        }
+        commit();
+      };
+      return decode();
     }
     prepareType(scene,motion) {
       const current=new Map(),atlases=new Map();
