@@ -146,7 +146,7 @@ details[open] summary{padding-bottom:5px}
 #status{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);max-width:90%;padding:9px 16px;background:#303238;box-shadow:0 12px 30px #0006;border:1px solid #ffffff0c;opacity:0;pointer-events:none;border-radius:9px;transition:opacity .15s;z-index:30}
 #status.visible{opacity:1}
 #popover,dialog{color:var(--text);background:var(--bar);border:1px solid #45474d;border-radius:12px;box-shadow:0 12px 46px #0008;z-index:15}
-#popover{position:fixed;width:226px;max-height:min(480px,95vh);overflow:auto;padding:5px}
+#popover{position:fixed;width:226px;max-height:calc(100dvh - 16px);overflow:auto;padding:5px}
 #popover button{display:flex;justify-content:flex-start;gap:9px;width:100%;min-height:32px;padding:0 10px;font-weight:400;color:var(--text)}
 #popover button svg{color:var(--soft)}
 #popover hr{height:1px;border:none;margin:5px 3px;background:var(--line)}
@@ -507,3 +507,8 @@ body.recording #performance-hint::before{background:#ff657d}
 @media(max-width:410px){#tools #gpu-status{max-width:36px;font-size:10px;overflow:hidden}}
 @media(max-width:360px){#tools [data-go=zoomOut],#tools [data-go=zoomIn]{display:none}}
 @media(pointer:coarse){#handles button{width:29px;height:29px}#handles .corner::after{width:11px;height:11px}}
+#gallery-new,#gallery-open{font-size:12px;flex-shrink:0;gap:6px}
+@media(max-width:640px){#gallery-open span{display:none}}
+@media(max-width:510px){#gallery-new span{display:none}}
+@keyframes teach{0%,55%{outline-color:#ffa95380;background:#ffb36b16}100%{outline-color:transparent}}
+#inspector .teaching{border-radius:4px;outline:1px solid transparent;outline-offset:3px;animation:teach 4s ease-out}

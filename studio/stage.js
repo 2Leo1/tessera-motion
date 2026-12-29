@@ -174,6 +174,7 @@ function inputPointer(e,pressed) {
 }
 function stageDown(e,g) {
   if(!e.target.closest('#matte')||!el('preview-limit').hidden)return false;
+  if(organizer){closeOrganizer();return false;}
   const [x,y]=local(e);
   g.point=g.here=[x,y];
   if(tool==='hand'||e.button===1||spaceHeld) {

@@ -195,6 +195,7 @@ function edit(fn,{keep=false}={}) {
   }
 }
 async function restore(s) {
+  closeOrganizer();
   busy=true;
   pause();
   try {
@@ -226,6 +227,7 @@ async function undo(redo=false) {
 }
 async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
   if (busy) return;
+  closeOrganizer();
   commit();
   const old=snapshot();
   const resume=playing;
@@ -259,6 +261,7 @@ async function replaceScene(raw,{clean=false,play=false,remember=true}={}) {
   } finally { busy=false; }
 }
 function select(id,show=false) {
+  closeOrganizer();
   if (sel!==id) { commit(); clearKey(); sel=id; }
   if(show && compact()) document.body.classList.add('props');
   inspect();

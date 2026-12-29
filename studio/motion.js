@@ -374,7 +374,8 @@
         }
       };
       for (const row of this.byId.values()) {
-        if(!row.layer.enabled || row.layer.shape==='camera')continue;
+        // Isolated previews keep parent, brush, matte and camera input.
+        if(row.layer.shape==='camera'||!row.layer.enabled||(this.only&&!this.only.has(row.layer.id)))continue;
         if(!row.mask||!masks){paint(row);continue;}
         this.input(t);
         if(!this.channels(row,t,this.valuesAt))continue;

@@ -93,6 +93,7 @@
     for (const k of numeric) control(a[k], path + k, k);
     for (const k of selectors) pick(a[k], path + k, C[C.selectors[k]]);
     for (const k of ['name','id','font','shader','parent','matte','contact','asset','decal']) word(a[k], path+k);
+    word(a.folder,path+'folder',120);
     word(a.text,path+'text',16384);
     number(a.extrusion,path+'extrusion',.01,2);
     number(a.tracking,path+'tracking',-.06,1);

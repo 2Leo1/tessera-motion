@@ -17,6 +17,7 @@ pub struct Layer {
     pub color: str = "#ff663d"
     pub end_color: str = "#ffe991"
     pub name: str = "Layer"
+    pub folder: str = ""
     pub enabled: bool = true
     pub seed: u32 = 1
     pub start: f64 = 0.0

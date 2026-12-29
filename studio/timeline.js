@@ -306,7 +306,8 @@ function timeHeader(){
   const count=scene.layers.length;
   const label=large?reading:tr('layers')+(compactHeader&&count>=100?' ':' · ')+count;
   const help=large?fit+' · Shift Z · '+scale:focus+' · Z';
-  el('tracks').innerHTML='<button data-time="toggle" class="'+(large?'magnified':'')+'" title="'+help+'" aria-label="'+help+'">'+
+  const action=large?'data-time="toggle" class="magnified" title="'+help+'" aria-label="'+help+'"':'data-go="organize" '+attr('organize');
+  el('tracks').innerHTML='<button data-caption="browse" '+action+'>'+
     (large?icon('reset',12):'')+'<span>'+label+'</span></button><div class="cluster">'+
     '<button data-go="linkMode" class="'+(autoKey?'active':'')+'" aria-pressed="'+autoKey+'" '+attr('linkMode')+'>'+icon('diamond',13,autoKey)+'</button>'+
     '<button data-time="detail" title="'+focus+' · Z" aria-label="'+focus+'">'+icon('scan',13)+'</button>'+

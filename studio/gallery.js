@@ -9,8 +9,14 @@ function gallery(insert=null){
   const hints={
     'Kingfisher':L('Open Motion pins → Animate picture, then move an arrow on either wing.',
       'Открой «Точки движения» → «Оживить картинку» и передвинь стрелку на крыле.'),
-    'Golden current':L('Select a water layer and adjust Contact trail to change the koi’s wake.',
-      'Выбери слой воды. В «Следе влияния» можно изменить шлейф за рыбой.'),
+    'Golden current':L('Gilding · Set Trail to 0.6 s for a shorter wake behind the koi.',
+      'Gilding · Поставь «След, с» на 0,6, чтобы золотой след за карпом стал короче.'),
+    'Undercurrent':L('Crest · Change the motion speed to see the two tides drift apart.',
+      'Crest · Измени скорость движения, чтобы волны разошлись.'),
+    'Synapse':L('Strands · Change the stroke width of the connections.',
+      'Strands · Попробуй другую толщину линий.'),
+    'Aeolian engine':L('String 2 · Try Influence in Physics to compare the motion.',
+      'String 2 · Измени «Влияние» в разделе «Физика» и проследи за струной.'),
     'China blue':L('Porcelain · Try 12 copies in Geometry.','Porcelain · Измени число копий на 12.'),
     'Cathode':L('Replace SIGNAL with your own word.','Замени SIGNAL своим словом.'),
     'Signal mono':L('Headline · Edit the 3D title in Text.','Headline · Замени заголовок в разделе «Текст».'),
@@ -22,6 +28,22 @@ function gallery(insert=null){
     'Solar silk':L('Ribbon · Try a different pattern.','Ribbon · Попробуй другую раскладку частиц.'),
     'Pollen press':L('Butterfly · Drag a diamond to retime the flight.','Butterfly · Сдвинь ромб на дорожке, чтобы изменить время полёта.')
   };
+  // Land directly on an editable layer instead of the last decorative mark.
+  const lesson={
+    'Golden current':['Gilding','contactTitle','contact_time'],
+    'Kingfisher':['Wingbeat','warpTitle','warpEditor'],
+    'Undercurrent':['Crest','motion','speed'],
+    'Synapse':['Strands','links','stroke'],
+    'China blue':['Porcelain','geometry','count'],
+    'Solar silk':['Ribbon','layout','layout'],
+    'Cathode':['SIGNAL','text','text'],
+    'Signal mono':['Headline','text','text'],
+    'Shift register':['Headline','text','text'],
+    'Aeolian engine':['String 2','physics','lab_mix'],
+    'Snow line':['Paper en','masking','mask_mix'],
+    'Moon jelly':['Pressure wave','motion','amount'],
+    'Deep listening':['Corona','geometry','size']
+  };
   const count=n=>n+' '+L(n===1?'layer':'layers',n%100>=11&&n%100<=14?'слоёв':n%10===1?'слой':n%10>=2&&n%10<=4?'слоя':'слоёв');
   cardsDialog(insert?L('Add a scene','Добавь сцену'):tr('songs'),LIBRARY.map(raw=>({name:raw.name,model:T.project(raw),offset:raw.name==='Golden current'?.1375:raw.name==='Aeolian engine'?.45625:raw.name==='Snow line'?.60875:raw.name==='Moon jelly'?.21875:.18,note:kind[raw.name]||tr('physics'),detail:count(raw.layers.length)})),{
     caption:insert?L('Adds a new clip after the selection.','Новый клип появится после выделенного.'):null,
@@ -29,9 +51,24 @@ function gallery(insert=null){
       const project=LIBRARY[i];
       if(insert)return insert(project,i);
       await replaceScene(project,{play:true});
-      if(hints[project.name])status(hints[project.name],4500);
+      if(lesson[project.name])revealLesson(...lesson[project.name]);
+      if(hints[project.name])status(hints[project.name],5500);
     }
   });
+}
+function revealLesson(name,section,prop){
+  const l=scene.layers.find(row=>row.name===name);
+  if(!l)return;
+  expanded.add(section);
+  select(l.id);revealLayer();
+  const group=panel.querySelector('[data-group="'+section+'"]');
+  const item=group?.querySelector('[data-row="'+prop+'"],[data-go="'+prop+'"],[data-meta="'+prop+'"]');
+  if(item){
+    if(!hiddenMotion)item.classList.add('teaching');
+    const d=item.getBoundingClientRect(),r=panel.getBoundingClientRect();
+    if(d.bottom>r.bottom-24||d.top<r.top+45)
+      panel.scrollTop+=group.getBoundingClientRect().top-r.top-44;
+  }
 }
 const autumn=['#ff7041','#ffe9b0','#8ee9f2','#fe799a','#e1b4ff','#9baafe','#faead7','#e8ff7e'];
 const themes=[
@@ -95,21 +132,14 @@ function removeLayer(l) {
   if(!l||l.locked)return;
   const i=scene.layers.indexOf(l);
   edit(()=>{
-    scene.layers.splice(i,1);
-    for(const child of scene.layers){
-      if(child.parent===l.id)child.parent='';
-      if(child.matte===l.id)child.matte='';
-      if(child.contact===l.id){child.contact='';child.contact_pin=0;}
-    }
+    T.dropLayers(scene,[l.id]);
     sel=scene.layers[Math.max(0,i-1)]?.id||'';
     selectedKey=null;
-    for(const id of [l.asset,l.decal])if(id && !scene.layers.some(q=>q.asset===id||q.decal===id))
-      scene.assets=scene.assets.filter(a=>a.id!==id);
   });
 }
 function quickGuide() {
   const sections=lang==='ru'?[
-    ['Начни со сцены','Открой «Сцены», выбери пример и нажми пробел. Меняй число копий, раскладку и движение. Все изменения можно отменить.'],
+    ['Начни со сцены','Открой «Сцены», выбери пример. Пробел включает и останавливает просмотр. Меняй число копий, раскладку и движение. Все изменения можно отменить.'],
     ['Работай на холсте','Нажми E. Потяни угол, чтобы изменить размер, или используй круглые ручки для поворота и наклона. Стрелки сдвигают на пиксель. Shift удерживает ось, Ctrl или ⌘ отключает привязку. V убирает рамку.'],
     ['Создай движение','Выбери слой и поставь ромб рядом с параметром. Перемести оранжевый указатель и измени значение. Нажми ромб на шкале для настройки кривой.'],
     ['Работай с кадрами','Z приблизит кадры у указателя, Shift+Z покажет всё. Ctrl или ⌘ с колесом меняет масштаб, а со стрелками влево и вправо переходит между событиями.'],
@@ -119,7 +149,7 @@ function quickGuide() {
     ['Сыграй сцену','В Moon jelly нажми I, затем нажми на холст и води курсором. Пробел завершит запись движения и нажатий. Для движения одного слоя используй R.'],
     ['Сохрани результат','Проект .tessera можно редактировать. Для готового видео открой «Экспорт». Выбери HTML, если движение должно реагировать на курсор.']
   ]:[
-    ['Start from a scene','Open Scenes, choose a study and press Space. Try changing the copies, pattern and motion. Each edit can be undone.'],
+    ['Start from a scene','Open Scenes and choose an example. Space toggles playback. Try changing the copies, pattern and motion. Each edit can be undone.'],
     ['Work on the canvas','Press E. Drag a corner to scale, or use the round handles to rotate and tilt. Arrows nudge by a pixel. Hold Shift to lock an axis, Ctrl or ⌘ to bypass snapping. V hides the handles.'],
     ['Animate a parameter','Click a diamond beside a value. Move the orange playhead and change the value. Click a diamond on the timeline to edit its easing.'],
     ['Zoom into frames','Z zooms to frames at the playhead. Shift+Z fits the timeline. Ctrl or ⌘ with the wheel zooms at the cursor. Hold it with the left or right arrow to step between events.'],

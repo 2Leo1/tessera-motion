@@ -1,0 +1,69 @@
+/* The organizer replaces the inspector. On a phone the stage stays above it. */
+#organizer{
+  position:absolute;inset:var(--header) 0 0 auto;width:var(--rail);z-index:11;
+  background:var(--panel);border-left:1px solid var(--line);display:grid;
+  grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
+}
+#organizer:not([hidden])+#showInspector{display:none}
+#organizer header{height:var(--top);gap:8px;padding:0 10px 0 16px}
+#organizer header strong{font-size:14px}
+#org-count,.org-number{font:11px/1.35 var(--mono);color:var(--dim)}
+.org-fields{padding:1px 12px 9px;border-bottom:1px solid var(--line)}
+.org-input{display:flex;align-items:center;gap:8px;background:var(--field);border-radius:var(--r);padding-left:10px;color:var(--dim)}
+.org-input:focus-within{outline:1px solid var(--amber)}
+#org-query{flex:1;background:none;outline:0;padding:0 6px 0 0;height:33px;color:var(--text)}
+#org-query::placeholder{color:var(--dim)}
+.org-filters{display:flex;align-items:center;gap:5px;margin:6px -2px 0 -7px}
+.org-filters .select{flex:1;min-width:0}
+#org-filter{width:100%;font-size:12px}
+#organizer label{width:32px;display:grid;place-items:center;align-self:stretch;cursor:pointer}
+#organizer input[type=checkbox]{width:15px;height:15px;margin:0;padding:0;accent-color:var(--amber)}
+#org-scroll{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#55575f transparent;position:relative}
+#org-list{position:relative}
+.org-no{text-align:center;padding:20px 10px}
+.org-item{display:flex;position:absolute;inset:auto 0 auto 0;height:50px;align-items:center;padding:0 11px 0 5px}
+.org-item.editing{box-shadow:inset 2px 0 var(--amber)}
+.org-item:hover,.org-item:focus-within,#organizer:has(#org-query:focus) .org-item.current{background:#ffffff09}
+.org-item[aria-selected="true"]{background:#ffb36b10}
+.org-item[aria-selected="true"]:hover,#organizer:has(#org-query:focus) .org-item[aria-selected="true"].current{background:var(--selected)}
+.org-item.invisible .org-label{opacity:.6}
+.org-label{min-width:0;flex:1}
+.org-item .org-label button{width:100%;justify-content:start;padding:0 4px;gap:9px;min-height:43px;background:none;color:var(--text);text-align:left}
+.org-label button span{display:grid;gap:1px;min-width:0}
+.org-label b,.org-label bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500;min-width:0}
+.org-label small{display:flex;align-items:center;gap:4px;color:var(--dim);font-size:11.5px;min-width:0}
+.org-label bdi{font-weight:400}
+.org-number{display:flex;color:var(--dim);gap:3px;align-items:center;pointer-events:none}
+.org-number span{min-width:17px;text-align:right}
+#organizer footer{border-top:1px solid var(--line);padding:4px 11px 10px;background:var(--bar)}
+#organizer footer .row{min-height:29px;gap:3px;padding-left:4px}
+#organizer footer small{font-size:11.5px;color:var(--soft)}
+#organizer [data-org="none"]{min-width:25px;min-height:24px;padding:0}
+.org-actions{display:grid;grid-template-columns:auto auto repeat(4,1fr);gap:2px}
+.org-actions button{min-width:27px;font-size:12px;gap:5px;padding:0 5px;min-height:33px}
+.org-actions button:is([data-org="folder"],[data-org="solo"]){background:var(--field)}
+.org-actions button.on[data-org="solo"]{background:var(--selected)}
+.org-actions button:is([data-org="folder"],[data-org="solo"]):not(:disabled):hover{background:#ffffff18}
+.org-actions button[data-org="remove"]:not(:disabled):hover{color:#ff9797}
+@media(max-width:1100px){
+  #organizer footer{padding-left:7px;padding-right:7px}
+  .org-actions button{gap:4px;padding:0 4px}
+}
+@media(max-width:840px),(max-height:500px){
+  #organizer{width:min(300px,92vw);box-shadow:-10px 0 40px #0005}
+}
+@media(max-width:640px) and (min-height:501px){
+  #organizer{inset:auto 0 0;width:100%;height:min(64%,540px);max-height:calc(100% - var(--header));border-radius:14px 14px 0 0;border:1px solid var(--line);box-shadow:0 -4px 32px #0008}
+  #organizer footer{padding-bottom:max(9px,env(safe-area-inset-bottom))}
+  .org-actions button{min-height:37px;min-width:35px}
+  .org-actions{grid-template-columns:1.75fr 2fr repeat(4,1fr)}
+}
+@media(max-height:500px){
+  #organizer header{height:31px}
+  #org-query{height:28px}
+  .org-fields{padding-bottom:4px}
+  .org-filters{margin-top:3px}
+  #organizer footer{padding:1px 7px 4px}
+  #organizer footer .row{min-height:23px}
+  .org-actions button{min-height:28px}
+}

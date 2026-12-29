@@ -3,6 +3,7 @@ async function action(key,target) {
   if (menuClick) closePop();
   if (key==='close')return dismiss();
   if (busy || performanceTake) return;
+  if(organizer&& !['play','loop','previous','next','start','organize','close'].includes(key))closeOrganizer();
   const l=selected();
   switch(key) {
     case 'menu': return popup(target,[
@@ -15,6 +16,7 @@ async function action(key,target) {
     case 'cancelSource':return finishSource(false);
     case 'restoreFilm':return openStory(pref(filmDraft),true);
     case 'perform':return interactionDialog();
+    case 'organize':return organizer?closeOrganizer(true):browseLayers();
     case 'find':return commandSearch();
     case 'ideas':return ideas();
     case 'newContact':return contactIdeas();
@@ -154,6 +156,8 @@ document.addEventListener('keydown',e=>{
   let key=e.key.toLowerCase();
   const mod=e.ctrlKey||e.metaKey;
   if(!/^[a-z]$/.test(key) && /^Key[A-Z]$/.test(e.code))key=e.code.slice(-1).toLowerCase();
+  if(organizer&&key==='escape'){e.preventDefault();closeOrganizer(true);return;}
+  if(organizer&&['backspace','delete'].includes(key)&&!e.target.matches('input,textarea')){e.preventDefault();return;}
   if((key==='enter'||key===' ') && e.target.matches('button.key')) {
     e.preventDefault();
     select(e.target.closest('[data-id]').dataset.id);
@@ -250,7 +254,7 @@ document.addEventListener('keydown',e=>{
     jump(frame+(key==='arrowright'?1:-1)*(e.shiftKey?10:1));return;
   }
   if(key==='end'){jump(frames()-1);e.preventDefault();return;}
-  const k=({home:'start',g:'scenes',v:'select',e:'handles',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
+  const k=({home:'start',g:'scenes',v:'select',l:'organize',e:'handles',h:'hand',r:'take',i:'perform',b:'story',p:'pen',t:'text',f:'focus',m:'cue',
     '?':'help',a:'linkMode','=':'zoomIn','+':'zoomIn','-':'zoomOut','0':'zoomReset'})[key];
   if(k&&!e.repeat){e.preventDefault();go(k);}
 });

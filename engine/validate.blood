@@ -126,6 +126,7 @@ priv fn layer_issue(layer: Layer) -> str {
     if rgb(layer.end_color).is_none() { return "end_color must be #RRGGBB" }
     if !fits(layer.name, 512) { return "name exceeds 512 characters" }
     if !fits(layer.id, 512) { return "id exceeds 512 characters" }
+    if !fits(layer.folder, 120) { return "folder exceeds 120 characters" }
     if !fits(layer.contact, 512) { return "contact exceeds 512 characters" }
     if !fits(layer.matte, 512) { return "matte exceeds 512 characters" }
     if !fits(layer.parent, 512) { return "parent exceeds 512 characters" }

@@ -1,14 +1,14 @@
 // Search includes the other language and the exact names used by the SDK.
 function commandSearch() {
   const commands=[];
-  const normalize=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[_./·—|]+/g,' ').replace(/\s+/g,' ').trim();
+  const normalize=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[_./·—|…]+/g,' ').replace(/\s+/g,' ').trim();
   const add=(name,group,sym,fn,aliases='',hotkey='')=>{
     commands.push({name,group,sym,fn,hotkey,titles:aliases.split('|').map(normalize),terms:normalize([name,group,aliases].join(' '))});
   };
   const make=L('Create','Создать'),actions=L('Project','Проект'),accent=L('Add effect','Добавить эффект');
   const basic=['newType','newLetters','newShape','new3d','newParticles','newLab','newContact','newCamera','newLines','newShader','newFilter','newSvg','newMesh','newImage','newPins'];
   const layer=selected();
-  const ops=['ideas','scenes','story','filmDemo','take','perform','handles','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
+  const ops=['ideas','scenes','story','filmDemo','take','perform','handles','organize','pen','sculpt',...basic,'importAudio','captions','cue','settings','open','save','export','perf','fresh',
     'linkMode','time','focus','zoomReset','language','help'];
   if(layer) {
     ops.push('copy',layer.locked?'unlock':'lock','visibility');
@@ -20,10 +20,11 @@ function commandSearch() {
     if(T.canMap(layer)&&!layer.locked)ops.push('decalImage');
     if(['text','letters'].includes(layer.shape)&&!layer.locked)ops.push('typeIdeas');
   }
-  const glyphs={newPins:'pins',newContact:'spark',newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
+  const glyphs={organize:'layers',newPins:'pins',newContact:'spark',newLab:'orbit',mattes:'layers',newType:'text',newLetters:'letters',newShape:'circle',new3d:'box',newParticles:'spark',newCamera:'camera',newLines:'line',newMesh:'box',
     newSvg:'path',newImage:'image',newShader:'shader',ideas:'spark',scenes:'scenes',importAudio:'music',captions:'text',sculpt:'flower'};
-  const aliases={newPins:'photo|animate new image|motion pins|living photo|оживить картинку|фото|анимация картинки|живое изображение',
-    warpEditor:'pins|anchors|puppet|animate picture|warp|morph|motion pins|точки движения|оживить фото|кукла|деформация|анимация изображения',
+  const aliases={organize:'layers|find layers|solo|folders|слои|найти слои|соло|папки|список слоев',
+    newPins:'photo|animate new image|motion pins|living photo|оживить фото|фото|анимация картинки|живое изображение',
+    warpEditor:'pins|anchors|puppet|animate picture|warp|morph|motion pins|точки движения|оживить картинку|кукла|деформация|анимация изображения',
     handles:'scale|rotate|3D|snap|align|привязка|масштаб|вращение|повернуть|выровнять',
     alignBoth:'center|centre|центр|по центру|выровнять',
     newContact:'interaction|trail|contact|brush|след влияния|реакция|контакт|кисть|взаимодействие',
@@ -86,7 +87,7 @@ function commandSearch() {
       select(l.id,true);
       revealLayer();
       if(seconds()<l.start||seconds()>=(l.end||scene.duration))jump(frameFor(l.start));
-    },l.id);
+    },l.id+' '+layerKeywords(l));
   }
   const placeholder=L('Try “camera”, “size” or “SVG”','Например, «камера», «размер» или SVG');
   modal(tr('find'),'<input type="search" autocomplete="off" id="searchBox" aria-label="'+esc(tr('find'))+
@@ -100,6 +101,8 @@ function commandSearch() {
     const score=item=>{
       if(!query)return 0;
       const title=normalize(item.name);
+      if(layer?.shape==='image'&&item.name===tr('warpEditor')&&
+        (title===query||item.titles.includes(query)))return -3;
       if(item.group===make && (title===query||item.titles.includes(query)))return -2;
       if(title===query && item.group===tr('layer'))return -1;
       return title===query||item.titles.includes(query)?0:title.startsWith(query)?1:title.includes(query)?2:item.terms.includes(' '+query+' ')?3:4;

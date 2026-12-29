@@ -31,7 +31,17 @@ function cardsDialog(title,items,{info='',tag='example',tabs='',activate,caption
       demo.title=tr('filmDemo')+' · Signal garden';
       demo.setAttribute('aria-label',demo.title);
       demo.onclick=()=>{dismiss(false);go('filmDemo');};
-      dialog.querySelector('.heading button').before(demo);
+      const blank=document.createElement('button');
+      blank.id='gallery-new';blank.type='button';blank.className='soft';
+      blank.innerHTML=icon('plus',15)+'<span>'+esc(L('Blank scene','Пустая сцена'))+'</span>';
+      blank.title=tr('fresh');blank.setAttribute('aria-label',tr('fresh'));
+      blank.onclick=()=>{dismiss(false);go('fresh');};
+      const open=document.createElement('button');
+      open.id='gallery-open';open.type='button';open.className='soft';
+      open.innerHTML=icon('open',15)+'<span>'+esc(L('Open','Открыть'))+'</span>';
+      open.title=tr('open');open.setAttribute('aria-label',tr('open'));
+      open.onclick=()=>{dismiss();go('open');};
+      dialog.querySelector('.heading button').before(blank,open,demo);
     }
   }
   const buttons=$all('.cards button',dialog),queue=[];

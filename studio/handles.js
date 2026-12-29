@@ -31,7 +31,7 @@ function screenXY(target,x,y){
   target.style.left=x+'px';target.style.top=y+'px';
 }
 function paintHandles(){
-  if(tool!=='handles'||playing||performanceTake||pendingLost||document.body.classList.contains('focus'))return hideGrips();
+  if(organizer||tool!=='handles'||playing||performanceTake||pendingLost||document.body.classList.contains('focus'))return hideGrips();
   const measure=measureSelected();
   if(!measure)return hideGrips();
   const [x0,y0,x1,y1]=measure.box;

@@ -168,7 +168,7 @@ function inspect() {
   lastInspectorId=l.id;
   const header='<div class="title row"><div class="cluster"><span class="icon" style="color:'+l.color+'">'+icon(glyph(l),16)+'</span>'+
     '<button data-go="rename" '+attr('rename')+'><span>'+esc(l.name)+'</span></button></div><div class="cluster">'+
-    (l.locked?btn('unlock','lock',14):'')+btn('more','more')+btn('collapse','close')+'</div></div>';
+    btn('organize','layers',16)+(l.locked?btn('unlock','lock',14):'')+btn('more','more')+btn('collapse','close')+'</div></div>';
   const type=l.shape==='text'||l.shape==='letters',shader=l.shape==='shader';
   if (type) expanded.add('text');
   if (shader) expanded.add('shader');

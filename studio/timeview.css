@@ -4,9 +4,9 @@
 #ruler b.last-time{transform:translateX(-100%)}
 #ruler #gestureline,#ruler #waveform{right:auto}
 #tracks{padding-left:10px}
-#tracks [data-time="toggle"]{display:flex;justify-content:start;padding:0 3px;min-width:0;gap:4px;font-size:11.5px}
-#tracks [data-time="toggle"] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-#tracks [data-time="toggle"].magnified{color:var(--amber);font-variant-numeric:tabular-nums}
+#tracks [data-caption="browse"]{display:flex;justify-content:start;padding:0 3px;min-width:0;gap:4px;font-size:11.5px}
+#tracks [data-caption="browse"] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#tracks [data-caption="browse"].magnified{color:var(--amber);font-variant-numeric:tabular-nums}
 #tracks button:hover:not(:disabled){color:var(--text)}
 #tracks .cluster{flex-shrink:0}
 .clip.clipped-left{border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
@@ -24,5 +24,5 @@
 .time-guide.at-end b{left:auto;right:4px}
 @media(max-width:1120px){
   #tracks{gap:2px;padding:0 4px}
-  #tracks [data-time="toggle"]{font-size:11px;gap:3px;padding:0 1px}
+  #tracks [data-caption="browse"]{font-size:11px;gap:3px;padding:0 1px}
 }
