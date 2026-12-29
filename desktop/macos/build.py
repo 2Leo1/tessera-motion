@@ -76,6 +76,7 @@ def build(studio, output, test):
             "-target", "arm64-apple-macos15.0", "-module-cache-path", output / "swiftcache",
             "-Xfrontend", "-file-prefix-map", "-Xfrontend", f"{HERE}=Sources",
             *sorted(HERE.glob("*.swift")), "-o", binary)
+        run("xcrun", "strip", "-S", "-x", binary)
         run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
         run("codesign", "--verify", "--strict", app)
         if test:

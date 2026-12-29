@@ -14,6 +14,7 @@ import io
 import json
 from pathlib import Path
 import posixpath
+import plistlib
 import re
 import stat
 import struct
@@ -25,6 +26,8 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "tools"))
+import window_manifest as shell
 from native_artifacts import HOSTS, executable_host, check_library, libraries
 
 NATIVE_KIT = ("bindings/c/tessera.h", "bindings/c/hello.c", "bindings/python/tessera.py",
@@ -62,6 +65,8 @@ def sha(data):
 def safe_name(name):
     """Accept the same paths in USTAR, ZIP, Finder and Windows Explorer."""
     check(0 < len(name) <= 100, f"Bad path length for {name!r}")
+    if name.startswith("Tessera/") and name[len("Tessera/"):] in shell.MAC_FILES:
+        return
     for part in name.split("/"):
         check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part) and not part.endswith(".")
               and not re.fullmatch(r"CON|PRN|AUX|NUL|COM\d|LPT\d", part.split(".")[0], re.I),
@@ -88,7 +93,8 @@ def public(name, data):
 
 
 def mode(name):
-    return 0o755 if name in ("tessera", "Tessera/tessera") else 0o644
+    return 0o755 if name in ("tessera", "Tessera/tessera", "Tessera/tessera-studio",
+                             "Tessera/" + shell.BINARY) else 0o644
 
 
 def normalized_tar(files):
@@ -300,6 +306,56 @@ def common_files(root):
     return {name: public(name, data) for name, data in files.items()}
 
 
+def apple_app(payload, studio):
+    files = {}
+    with zipfile.ZipFile(io.BytesIO(payload)) as app:
+        for info in app.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename
+            check(name in shell.MAC_FILES and name not in files, "Unexpected app content")
+            check(info.file_size <= 16 * 1024 * 1024, "Oversized app content")
+            check(stat.S_ISREG(info.external_attr >> 16), "Unexpected app item type")
+            files[name] = public(name, app.read(info))
+    check(set(files) == set(shell.MAC_FILES), "Incomplete Mac app")
+    meta = plistlib.loads(files[shell.APP + "Info.plist"])
+    check(meta["CFBundleExecutable"] == "Tessera" and meta["CFBundleIdentifier"] == "studio.tessera.motion",
+          "Unexpected Mac app")
+    check(executable_host(files[shell.BINARY]) == shell.MAC, "Unexpected Mac app architecture")
+    page = files[shell.APP + "Resources/Tessera.html"]
+    tag = rb'<meta http-equiv="Content-Security-Policy" content="[^"]+">'
+    original, count = re.subn(tag, b"", page)
+    check(count == 1 and original == studio, "App contains a different Studio version")
+    return {name: files[name] for name in shell.MAC_FILES}
+
+
+def window_files(root, directory, target, commit, studio):
+    folder = unlinked(directory / ("studio-" + target))
+    info = json.loads(read(folder, "window.json", 16384))
+    check(info["commit"] == commit and info["target"] == target and info["studio"] == sha(studio),
+          "Wrong desktop commit, platform or editor")
+    names = shell.WINDOW_FILES[target]
+    check(set(info["sha256"]) == set(names), "Unexpected window manifest")
+    files = {name: read(folder, name) for name in names}
+    for name, data in files.items():
+        check(sha(data) == info["sha256"][name], "Window checksum mismatch")
+    if target == shell.MAC:
+        files = apple_app(files[names[0]], studio)
+        host = "macos"
+    else:
+        binary = public(names[0], files[names[0]])
+        check(executable_host(binary) == target, "Wrong desktop executable")
+        if target == WINDOWS:
+            check(b"WebView2" in files[names[1]], "Missing WebView2 notices")
+            host = "windows"
+        else:
+            check(files[names[1]] == read(root, "desktop/assets/Tessera.png"), "Stale icon")
+            check(sha(studio).encode() in binary, "Wrong editor embedded in Linux host")
+            host = "linux"
+    files["docs/desktop.md"] = read(root, "desktop/" + host + "/README.md")
+    return {name: public(name, data) for name, data in files.items()}
+
+
 def first_steps(target, version, files):
     platforms = {
         "macos-arm64": ("Apple silicon • macOS 15+ • CLI is not notarized",
@@ -366,6 +422,12 @@ CLI поддерживает сцены, монтаж, объёмный текс
 шрифтов, других форматов картинок, GLSL и свечения отдельных слоёв
 используй студию.
 """
+    if "docs/desktop.md" in files:
+        launch = {shell.MAC: "Tessera Studio.app", WINDOWS: "TesseraStudio.exe"}.get(target, "./tessera-studio")
+        prefix = (f"Extract the complete folder and open {launch}.\n"
+                  f"Распакуй папку целиком и открой {launch}.\n"
+                  "Browser option / В браузере — Tessera.html\n\n")
+        text = prefix + text
     return text.replace("\n", "\r\n").encode("utf-8-sig")
 
 
@@ -403,7 +465,7 @@ def inspect_archive(path, files):
 
 
 def bundle(folder, version, target, shared, native):
-    payload = {"START-HERE.txt": first_steps(target, version, shared), **shared, **native}
+    payload = {"START-HERE.txt": first_steps(target, version, {**shared, **native}), **shared, **native}
     files = {f"Tessera/{name}": data for name, data in payload.items()}
     for name in files:
         safe_name(name)
@@ -421,15 +483,17 @@ def bundle(folder, version, target, shared, native):
     }
 
 
-def package(directory, commit, version, output, root=ROOT):
+def package(directory, commit, version, output, root=ROOT, desktop=None):
     check(re.fullmatch(r"[a-f0-9]{40}", commit), "Expected a full lowercase commit SHA")
     check(re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", version, re.ASCII), "Expected version MAJOR.MINOR.PATCH")
     shared = common_files(root)
     builds = native_builds(directory, commit, version)
     kit = {"native/" + Path(name).name: public(name, read(root, name)) for name in NATIVE_KIT}
     check(len(kit) == len(NATIVE_KIT), "Conflicting SDK filenames")
-    for native in builds.values():
+    for host, native in builds.items():
         native.update(kit)
+        if desktop is not None:
+            native.update(window_files(root, unlinked(desktop), host, commit, shared["Tessera.html"]))
     unlinked(output).parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         stage = Path(temp) / "dist"
@@ -459,12 +523,13 @@ def package(directory, commit, version, output, root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory with the four downloaded Tessera CI artifacts")
+    parser.add_argument("--desktop", type=Path, help="directory with desktop.yml artifacts for the same commit")
     parser.add_argument("--commit", required=True, help="expected full commit ID from the trusted run")
     parser.add_argument("--version", default=VERSION, help="expected CLI version (default %(default)s)")
     parser.add_argument("--output", type=Path, default=Path("dist"), help="new or empty folder (default dist)")
     args = parser.parse_args()
     try:
-        report = package(args.directory, args.commit, args.version, args.output)
+        report = package(args.directory, args.commit, args.version, args.output, desktop=args.desktop)
     except (AssertionError, KeyError, TypeError, ValueError, OSError, EOFError,
             struct.error, tarfile.TarError, zipfile.BadZipFile, zlib.error) as error:
         parser.error(str(error))

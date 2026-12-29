@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          sudo apt-get -qq update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -qq update
           sudo apt-get -qq install --no-install-recommends -y libwebkit2gtk-4.1-dev libgtk-3-dev gcc pkg-config xvfb xauth dbus-x11 fonts-dejavu-core
           xvfb-run -a dbus-run-session -- python3 desktop/linux/build.py --studio portable/Tessera.html --output build --self-test --allow-portable
 
@@ -72,7 +72,10 @@ jobs:
         run: |
           set -eu
           python3 desktop/macos/build.py --studio portable/Tessera.html --output build --self-test
-          ditto -c -k --keepParent 'build/Tessera Studio.app' 'build/Tessera-macOS.zip'
+          ditto -c -k --norsrc --noextattr --keepParent 'build/Tessera Studio.app' 'build/Tessera-macOS.zip'
+
+      - name: Record window checksums
+        run: python tools/window_manifest.py
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -80,6 +83,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           path: |
+            build/window.json
             build/TesseraStudio.exe
             build/WebView2-Notices.txt
             build/windows-desktop.png

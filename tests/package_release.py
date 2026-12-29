@@ -7,6 +7,8 @@ import hashlib
 import io
 import json
 import os
+import plistlib
+import stat
 from pathlib import Path
 import struct
 import sys
@@ -122,6 +124,40 @@ def write_ci(directory, host, *, binary=None, mode=0o755, extra=None):
     put(folder / "desktop.png", "never include")
 
 
+def write_windows(source, directory, commit):
+    shell = release.shell
+    studio = source / "portable/Tessera.html"
+    for host, names in shell.WINDOW_FILES.items():
+        folder = directory / ("studio-" + host)
+        exe = fake_executable(host)
+        if host == shell.MAC:
+            app = {name: b"app resource" for name in shell.MAC_FILES}
+            app[shell.BINARY] = exe
+            app[shell.APP + "Info.plist"] = plistlib.dumps({
+                "CFBundleExecutable": "Tessera", "CFBundleIdentifier": "studio.tessera.motion",
+            })
+            tag = b'<meta http-equiv="Content-Security-Policy" content="default-src none">'
+            app[shell.APP + "Resources/Tessera.html"] = tag + studio.read_bytes()
+            folder.mkdir(parents=True)
+            with zipfile.ZipFile(folder / names[0], "w") as archive:
+                for name, data in app.items():
+                    entry = zipfile.ZipInfo(name)
+                    entry.external_attr = (stat.S_IFREG | 0o644) << 16
+                    archive.writestr(entry, data)
+            platform = "macos"
+        elif host == shell.WINDOWS:
+            put(folder / names[0], exe)
+            put(folder / names[1], "WebView2 Notices")
+            platform = "windows"
+        else:
+            put(folder / names[0], exe + digest(studio.read_bytes()).encode())
+            put(source / "desktop/assets/Tessera.png", "icon")
+            put(folder / names[1], "icon")
+            platform = "linux"
+        put(source / "desktop" / platform / "README.md", "Launch Studio")
+        put(folder / "window.json", json.dumps(shell.manifest(host, commit, folder, studio)))
+
+
 def inspect(test, destination, source, artifacts, commit):
     report = json.loads((destination / "release.json").read_bytes())
     test.assertEqual(report["commit"], commit)
@@ -147,7 +183,9 @@ def inspect(test, destination, source, artifacts, commit):
                 files = {}
                 for item in archive:
                     test.assertTrue(item.isfile())
-                    test.assertEqual(item.mode, 0o755 if item.name == "Tessera/tessera" else 0o644)
+                    runnable = {"Tessera/tessera", "Tessera/tessera-studio",
+                                "Tessera/Tessera Studio.app/Contents/MacOS/Tessera"}
+                    test.assertEqual(item.mode, 0o755 if item.name in runnable else 0o644)
                     test.assertEqual((item.uid, item.gid, item.mtime), (0, 0, 0))
                     with archive.extractfile(item) as src:
                         files[item.name] = src.read()
@@ -198,6 +236,41 @@ class ReleaseTests(unittest.TestCase):
 
     def build(self, output=None):
         return release.package(self.artifacts, COMMIT, release.VERSION, output or self.output, self.source)
+
+    def test_desktop(self):
+        windows = self.artifacts.parent / "windows"
+        write_windows(self.source, windows, COMMIT)
+        report = release.package(self.artifacts, COMMIT, release.VERSION, self.output, self.source, windows)
+        inspect(self, self.output, self.source, self.artifacts, COMMIT)
+        for package in report["archives"]:
+            target = package["target"]
+            names = {item["path"] for item in package["files"]}
+            self.assertEqual("Tessera/docs/desktop.md" in names, target != "Portable")
+            if target == "Portable":
+                continue
+            components = release.shell.WINDOW_FILES[target]
+            if target == release.shell.MAC:
+                components = release.shell.MAC_FILES
+            self.assertTrue(all("Tessera/" + name in names for name in components))
+
+    def test_mixed_desktop(self):
+        windows = self.artifacts.parent / "windows"
+        write_windows(self.source, windows, COMMIT)
+        host = "linux-x86_64"
+        page = (self.source / "portable/Tessera.html").read_bytes()
+        for commit, studio in [(COMMIT, page + b" "), ("a" * 40, page)]:
+            with self.assertRaisesRegex(ValueError, "Wrong desktop"):
+                release.window_files(self.source, windows, host, commit, studio)
+        put(windows / ("studio-" + host) / "tessera-studio", "damaged")
+        with self.assertRaisesRegex(ValueError, "Window checksum"):
+            release.window_files(self.source, windows, host, COMMIT, page)
+        app = windows / "studio-macos-arm64/Tessera-macOS.zip"
+        with self.assertRaisesRegex(ValueError, "different Studio"):
+            release.apple_app(app.read_bytes(), page + b" ")
+        with zipfile.ZipFile(app, "a") as archive:
+            archive.writestr("../foreign", "bad")
+        with self.assertRaisesRegex(ValueError, "Unexpected app content"):
+            release.apple_app(app.read_bytes(), page)
 
     def test_roundtrip(self):
         self.output.mkdir()
@@ -322,6 +395,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path)
     parser.add_argument("--commit", help="expected full commit ID for the optional integration run")
+    parser.add_argument("--desktop", type=Path, help="directory with the matching desktop artifacts")
     args = parser.parse_args()
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(ReleaseTests)
     if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
@@ -333,7 +407,7 @@ def main():
             folder = Path(temp)
             checksums = []
             for name in ("first", "second"):
-                release.package(args.directory, commit, release.VERSION, folder / name)
+                release.package(args.directory, commit, release.VERSION, folder / name, desktop=args.desktop)
                 checksums.append(inspect(unittest.TestCase(), folder / name, ROOT, args.directory, commit))
             if checksums[0] != checksums[1]:
                 raise AssertionError("Rebuilt packages differ")
