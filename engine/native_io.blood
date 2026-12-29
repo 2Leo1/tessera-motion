@@ -196,7 +196,7 @@ pub fn Sequence.save(movie: Sequence, path: str) needs { std.sys.Fs }
         let issue = tessera.validate(movie.sources[i].project)
         if issue != "" { fail tessera.native.Invalid { message:"sources[$i].project: $issue" } }
     }
-    let encoded = std.json.encode(movie)
+    let encoded = tessera.compact.sequence(movie)?
     if encoded.len() > 134217728 { fail tessera.native.Invalid { message:"project exceeds 128 MiB" } }
     std.sys.Fs.write_atomic(path,encoded)?
 }

@@ -48,7 +48,7 @@ pub fn Layer.target_point(mut layer: Layer, x: f32, y: f32, z: f32) {
 pub fn Project.save(project: Project, path: str) needs { std.sys.Fs } fails { native.Invalid, std.sys.IoError } {
     let issue = validate(project)
     if issue != "" { fail native.Invalid { message: move issue } }
-    let encoded = std.json.encode(project)
+    let encoded = compact.project(project)?
     if encoded.len() > 134217728 { fail native.Invalid { message: "project exceeds 128 MiB" } }
     std.sys.Fs.write_atomic(path, encoded)?
 }

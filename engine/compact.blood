@@ -1,0 +1,130 @@
+namespace tessera.compact
+
+@derive(Copy)
+priv struct Member {
+    token: [u8]
+    prefix: u64
+}
+
+// The default layer comes from exactly the same derived writer as each
+// authored layer. Its value tokens include the delimiter to distinguish
+// numeric prefixes such as 1, 10 and 1.01.
+priv fn template(raw: [u8], mut table: Vec<Member>) fails { std.json.Bad } {
+    let cursor = std.json.Cursor.new(raw)
+    let first = 1u64
+    while cursor.next_field()? is .Some(field) {
+        let end = cursor.offset()
+        table.push(Member {
+            token:raw[first..end+1],
+            prefix:end-first-field.value.raw()?.len(),
+        })
+        first = end+1
+    }
+}
+
+@derive(Copy)
+priv struct Cut {
+    start: u64
+    end: u64
+}
+
+// A cut removes a contiguous run of unchanged fields. Keep only the
+// comma immediately before each surviving field except the first one.
+// Return a whole row length, or zero to fall back to the original row.
+priv fn layer(raw: [u8], base: u64, table: [Member], mut cuts: Vec<Cut>) -> u64
+             fails { std.json.Bad } {
+    let at = 1u64
+    let kept = 1u64
+    for member in table {
+        let end = at+member.token.len()
+        if end <= raw.len() && raw[at..end] == member.token {
+            at = end
+            continue
+        }
+        let value = at+member.prefix
+        if value >= raw.len() || raw[at..value] != member.token[0..member.prefix] { return 0 }
+        let next = value
+        std.json.skip_value_at(raw,mut next,1)?
+        if next >= raw.len() || raw[next] != member.token[member.token.len()-1] { return 0 }
+        let start = if kept == 1 { at } else { at-1 }
+        if kept < start { cuts.push(Cut { start:base+kept,end:base+start }) }
+        kept = next
+        at = next+1
+    }
+    if kept < at-1 { cuts.push(Cut { start:base+kept,end:base+at-1 }) }
+    at
+}
+
+priv fn scene(raw: [u8], root: std.json.Cursor, base: u64, table: [Member], mut cuts: Vec<Cut>)
+             fails { std.json.Bad } {
+    let start = root.field("layers")?.offset()
+    if start >= raw.len() || raw[start] != '[' { return }
+    let at = start+1
+    while at < raw.len() && raw[at] == '{' {
+        let before = cuts.len()
+        let n = layer(raw[at..],base+at,table,mut cuts)?
+        if n == 0 {
+            // Different field order or optional keys in a future schema.
+            cuts.truncate(before)
+            std.json.skip_value_at(raw,mut at,2)?
+        } else { at += n }
+        if at >= raw.len() || raw[at] != ',' { break }
+        at += 1
+    }
+}
+
+priv fn sources(root: std.json.Cursor, table: [Member], mut cuts: Vec<Cut>)
+               fails { std.json.Bad } {
+    let list = root.field("sources")?
+    while list.next_elem()? is .Some(item) {
+        let source = item.raw()?
+        let base = list.offset()-source.len()
+        scene(source,item.field("project")?,base,table,mut cuts)?
+    }
+}
+
+// Adjacent cuts are already coalesced, in input order. Reuse the writer's
+// owned storage so even a large embedded asset needs no second buffer.
+priv fn remove(move raw: str, cuts: [Cut]) -> Vec<u8> {
+    let bytes = std.bytes.Bytes.into_vec(std.text.into_bytes(move raw))
+    let dst = 0u64
+    let src = 0u64
+    for cut in cuts {
+        let count = cut.start-src
+        bytes.copy_within(dst,src,count)
+        dst += count
+        src = cut.end
+    }
+    let tail = bytes.len()-src
+    bytes.copy_within(dst,src,tail)
+    bytes.truncate(dst+tail)
+    bytes
+}
+
+priv fn compact_encoded(move raw: str, film: bool) -> Vec<u8> fails { tessera.native.Invalid } {
+    let source = std.json.encode(tessera.Layer {})
+    let table: Vec<Member> = []
+    let cuts: Vec<Cut> = []
+    try {
+        template(source,mut table)?
+        if table.is_empty() { return remove(move raw,cuts) }
+        let root = std.json.Cursor.new(raw)
+        if film { sources(root,table,mut cuts)? }
+        else { scene(raw,root,0,table,mut cuts)? }
+    } catch {
+        std.json.Bad { expected, .. } => {
+            fail tessera.native.Invalid { message: "unable to write JSON, expected $expected" }
+        },
+    }
+    remove(move raw,cuts)
+}
+
+/// Encode an in-memory scene. Use Project.save for validation and atomic output.
+pub fn project(p: tessera.Project) -> Vec<u8> fails { tessera.native.Invalid } {
+    compact_encoded(std.json.encode(p),false)?
+}
+
+/// Encode an in-memory edit. Use Sequence.save for validation and atomic output.
+pub fn sequence(film: tessera.edit.Sequence) -> Vec<u8> fails { tessera.native.Invalid } {
+    compact_encoded(std.json.encode(film),true)?
+}

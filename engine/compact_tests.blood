@@ -1,0 +1,97 @@
+namespace tessera.compact
+
+test "save and save_cli keep the scene header and omit only default layer fields" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let p = tessera.Project {}
+        let file = "scene.tessera"
+        p.save(file)?
+        assert std.bytes.to_str(std.sys.Fs.read(file)?)? == std.json.encode(p)
+        p.layers.push(tessera.Layer {})
+        p.layers.push(tessera.Layer { id:"x" })
+        p.save(file)?
+        let initial = std.sys.Fs.read(file)?
+        let root = std.json.Cursor.new(initial)
+        assert root.field("version")?.as_u64()? == 1
+        assert root.field("name")?.as_str()? == p.name
+        assert root.field("width")?.as_u64()? == 1920
+        assert root.field("height")?.as_u64()? == 1080
+        assert root.field("fps")?.as_u64()? == 60
+        let rows = root.field("layers")?
+        assert std.bytes.to_str(rows.raw()?)? == r#"[{},{"id":"x"}]"#
+        assert p.save_cli(file) == 0
+        assert std.sys.Fs.read(file)? == initial
+        let copy = tessera.native.open_project(file)?
+        assert std.json.encode(copy) == std.json.encode(p)
+        copy.save(file)?
+        assert std.sys.Fs.read(file)? == initial
+    }
+}
+
+test "compact layers preserve exact numbers, escapes and nested data" {
+    let line = tessera.Layer {
+        name:"", text:"", enabled:false, lab_auto:false, seed:10, locked:true,
+        folder:"✨\n\t\"Снег\\大阪\"", source:r#"{"layers":[{"text":"\\\"}"}],"keys":[1,2]}"#,
+        start:0.000000000123, end:3.000000000000001, scale:10.0, count:100.0,
+        x:std.f32.from_bits(0x3f800001), y:-0.0, warp_phase:0.012345679,
+        trace:[0.5,0.0,-1.0], trace_loop:true, mods:[tessera.Modifier {}],
+    }
+    line.key("x",0.000000000123,123.456789012345,"sine")
+    line.bind("size","beat",0.123456789)
+    line.point(0.0,1.0,-1.0)
+    line.target_point(1.0,-1.0,0.0)
+    let p = tessera.Project {
+        name:r#"A "layers":[{}] B"#, cues:[0.0,0.000123456789123],
+        layers:[move line,tessera.Layer { text:"HELLO, \"path\":[]\n" }],
+    }
+    let full = std.json.encode(p)
+    let saved = project(p)?
+    let loaded = std.json.decode_bytes<tessera.Project>(saved)?
+    assert full == std.json.encode(loaded)
+    assert project(loaded)? == saved
+    assert std.json.encode(p) == full
+}
+
+test "editing a film compacts both source scenes and preserves the edit" {
+    provide { std.sys.MemFs } {
+        let film = tessera.edit.Sequence {
+            width:64, height:36, fps:60,
+            sources:[
+                tessera.edit.Source { id:"a", project:tessera.Project { layers:[tessera.Layer {}] } },
+                tessera.edit.Source { id:"b", project:tessera.Project {
+                    layers:[tessera.Layer { seed:100 },tessera.Layer { shape:"rect" }],
+                } },
+            ],
+            clips:[
+                tessera.edit.Clip { id:"p", source:"a", frames:48 },
+                tessera.edit.Clip { id:"q", source:"b", frames:48, transition:"iris", overlap:16 },
+            ],
+        }
+        let file = "edit.tessera"
+        film.save(file)?
+        let initial = std.sys.Fs.read(file)?
+        let root = std.json.Cursor.new(initial)
+        let list = root.field("sources")?
+        let first = list.index(0)?.field("project")?.field("layers")?
+        let second = list.index(1)?.field("project")?.field("layers")?
+        assert std.bytes.to_str(first.raw()?)? == "[{}]"
+        assert std.bytes.to_str(second.raw()?)? == r#"[{"seed":100},{"shape":"rect"}]"#
+        let copy = tessera.native.open_sequence(file)?
+        assert std.json.encode(film) == std.json.encode(copy)
+        copy.save(file)?
+        assert std.sys.Fs.read(file)? == initial
+    }
+}
+
+test "unrecognized layer schemas are preserved whole with their neighbors" {
+    let raw = r#"{"version":1,"layers":[{"shape":"disc","layout":"line","future":{"k":[0,1]}},{"shape":"disc"},{}],"tail":42}"#
+    assert std.bytes.to_str(compact_encoded(raw.clone(),false)?)? == raw
+}
+
+test "the maximum layer count reloads with the generated defaults" {
+    let p = tessera.Project {}
+    for _i in 0..1024 { p.layers.push(tessera.Layer {}) }
+    let packed = project(p)?
+    let full = std.json.encode(p)
+    assert packed.len()*100 < full.len()
+    assert std.json.encode(tessera.native.parse(packed)?) == full
+}
