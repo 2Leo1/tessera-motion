@@ -123,8 +123,39 @@ function fitInkKeys(layer,n){
   const fit=v=>1+(v-1)*scale;
   return {pose:fit(layer.pose),keys:layer.keys.map(k=>k.field==='pose'?{...k,value:fit(k.value)}:k)};
 }
-function inkPad(target=null){
+// One closed drawing per open document. Compilation and local edits keep
+// the same scene object, while opening another project creates a fresh one.
+// In particular matching names and layer IDs do not authorize a restore.
+const inkDrafts=new WeakMap();
+const inkRestoreLabel=()=>L('Restore drawing','Вернуть рисунок');
+function inkOrigin(l){
+  if(!l)return '';
+  const timing=k=>k.field==='growth'||k.field==='pose';
+  return JSON.stringify([l.start,l.end,l.color,l.nib,l.pointed,l.match_strokes,l.pose,l.growth,
+    l.hold_cels,l.loop_cels,l.motion,l.keys.filter(timing),l.bindings.filter(timing)]);
+}
+function inkCompatible(l,cels,origin){
+  return !l||(!l.locked&&l.shape==='sketch'&&scene.layers.includes(l)&&
+    l.cels===cels&&inkOrigin(l)===origin);
+}
+function inkDraft(){
+  const d=inkDrafts.get(scene);
+  return d&&inkCompatible(d.target,d.source,d.origin)?d:null;
+}
+function resumeInk(){
+  if(busy||performanceTake||montage.open)return;
+  const d=inkDraft();
+  if(!d){
+    status(L('The original drawing is no longer available.','Исходный рисунок сейчас недоступен.'));
+    return;
+  }
+  closeOrganizer();
+  inkPad(d.target,d);
+}
+function inkPad(target=null,resume=null){
   if(target&&(target.locked||target.shape!=='sketch'))return;
+  const owner=scene,origin=inkOrigin(target);
+  let applied=false;
   const old=target?.cels;
   const hasBackdrop=scene.layers.some(l=>l!==target&&l.enabled&&l.shape!=='camera');
   let reference=false;
@@ -154,7 +185,7 @@ function inkPad(target=null){
   const starter=(which,title)=>'<button type="button" data-study="'+which+'"><canvas width="96" height="96"></canvas>'+
     '<span>'+esc(title)+'</span></button>';
   const check=(id,title,val)=>checkField('ipad-'+id,title,val);
-  const title=L('Animate a drawing','Оживить рисунок');
+  const title=resume&&target?L('Drawing','Рисунок')+' · '+(target.name||optionLabel('shapes','sketch')):L('Animate a drawing','Оживить рисунок');
   modal(title,'<div class="ipad-tools">'+
     button('pen',L('Brush','Кисть'),'nib')+button('pull',L('Pull','Потянуть'),'pull')+
     button('erase',L('Eraser','Ластик'),'erase')+'<span class="divider"></span>'+
@@ -189,7 +220,7 @@ function inkPad(target=null){
         .filter(k=>target||!['keep','fit'].includes(k)).map(k=>option(k,modes[k],k===(target?'keep':'write'))).join('')+'</select></label>'+
       range('loops',L('Cycles','Повторы'),1,16,1,clamp(Math.round(scene.duration/2.5),1,16))+
       check('match',L('Match by shape','Подбирать по форме'),target?.match_strokes??true)+
-      (!target&&hasBackdrop?check('full',L('Fit entire stage','Весь кадр'),false):'')+
+      (!target&&(hasBackdrop||resume?.full)?check('full',L('Fit entire stage','Весь кадр'),false):'')+
       '<p id="ipad-hint"></p></div>'+
       '<div class="ipad-block ipad-studies"><span>'+L('Try a study','Попробовать этюд')+'</span><div>'+
         starter('wings',L('Wings','Крылья'))+starter('tide',L('Tide','Прилив'))+starter('lace',L('Lace','Кружево'))+
@@ -197,6 +228,7 @@ function inkPad(target=null){
     '<div class="ipad-footer"><span id="ipad-info" aria-live="polite"></span><span class="spacer"></span>'+
       '<button data-go="close" type="button" class="soft">'+tr('cancel')+'</button>'+
       button('apply',target?tr('ok'):L('Add layer','Добавить слой'),'','primary')+'</div>',true,()=>{
+      if(!applied&&scene===owner)rememberPad();
       stopped=true;stripFit.disconnect();cancelAnimationFrame(raf);document.removeEventListener('keydown',shortcuts,true);
       if(view){
         const gl=view.backend.gl;
@@ -205,6 +237,17 @@ function inkPad(target=null){
     });
   dialog.classList.add('ipad-dialog');
   const get=id=>el('ipad-'+id),value=id=>+get(id).value;
+  if(el('ink-reopen')){
+    el('ink-reopen').remove();
+    el('status').classList.remove('visible');
+  }
+  const pending=!resume&&inkDraft();
+  if(pending&&(!target||target===pending.target)){
+    dialog.querySelector('.heading button').insertAdjacentHTML('beforebegin',button('restore',inkRestoreLabel(),'reset'));
+    const b=get('restore');
+    b.title+=' · '+(pending.target?.name||L('New layer','Новый слой'));
+    b.onclick=()=>{if(!gesture&&!past.length&&!future.length)resumeInk();};
+  }
   const draw=get('draw'),strip=get('strip'),mode=get('mode');
   const stripFit=new ResizeObserver(()=>{if(!stopped)reveal(shown());});
   stripFit.observe(strip);
@@ -218,6 +261,7 @@ function inkPad(target=null){
   const seconds=Math.max(1e-8,(target?.end||scene.duration)-offset);
   // Local time is retained when travelling from preview to the drawing table.
   let position=clamp((previewTime()-offset)/seconds,0,1);
+  const beforePad=snapshotPad();
   const sceneTime=u=>offset+Math.min(seconds-1e-9,seconds*u);
   const info=(text,error=false)=>{
     get('info').textContent=text;
@@ -483,6 +527,37 @@ function inkPad(target=null){
     return {cels:cels.slice(),index,position:preview?.u??position,mode:mode.value,action,colour:get('color').value,match:get('match').checked,
       nib:value('nib'),pointed:value('pointed'),loops:value('loops')};
   }
+  function rememberPad(){
+    // Keep unsaved poses, including a blank sheet after a finished one,
+    // and both undo stacks. The stroke arrays are immutable snapshots.
+    const pad=snapshotPad();
+    pad.index=shown();
+    if(!resume&&!past.length&&!future.length&&
+       ['mode','nib','pointed','colour','match'].every(k=>pad[k]===beforePad[k]))return;
+    const mark=pad.cels[pad.index].strokes.length?pad.cels[pad.index]:
+      pad.cels.find(c=>c.strokes.length)||[...past,...future].reverse().map(s=>s.cels[s.index]).find(c=>c.strokes.length);
+    if(!mark&&!target)return;
+    inkDrafts.set(owner,{target,source:old,origin,pad,past,future,ghost,reference,
+      full:get('full')?.checked,smooth:value('smooth'),radius:value('radius')});
+    status('',6500);
+    const box=el('status');
+    box.innerHTML='<button type="button" id="ink-reopen"><canvas aria-hidden="true" width="72" height="72"></canvas>'+
+      icon('reset',16)+esc(inkRestoreLabel())+'</button>';
+    const thumb=box.querySelector('canvas');
+    thumb.style.background=swatch();
+    if(mark)miniature(thumb,mark,pad.colour);
+    el('ink-reopen').onclick=resumeInk;
+  }
+  function recoverPad(d){
+    past.push(...d.past);future.push(...d.future);
+    ghost=d.ghost;
+    get('smooth').value=d.smooth;
+    get('radius').value=toolRadius=d.radius;
+    if(get('full'))get('full').checked=d.full;
+    applySnapshot(d.pad);
+    if(d.reference&&hasBackdrop)togglePaper(true);
+    get(action).focus({preventScroll:true});
+  }
   function applySnapshot(s){
     cels=s.cels.slice();index=s.index;position=s.position;mode.value=s.mode;action=s.action;
     get('color').value=s.colour;get('match').checked=s.match;
@@ -491,6 +566,7 @@ function inkPad(target=null){
     refreshBook();
   }
   function save(before=snapshotPad()){
+    get('restore')?.remove();
     past.push(before);
     if(past.length>64)past.shift();
     future.length=0;
@@ -760,18 +836,25 @@ function inkPad(target=null){
     }
   }
   get('apply').onclick=()=>{
-    if(gesture||!complete())return;
+    if(busy||gesture||!complete())return;
     try{
+      if(owner!==scene||!inkCompatible(target,old,origin)){
+        throw new Error(L('The original scene has changed.','Исходная сцена изменилась.'));
+      }
       const data=settings();
       const config=target?T.layer({...target,...data}):T.layer({...data,
         name:L('Ink drawing','Рисунок от руки'),size:paperSize(),
         screen:!!engine.motion.cameras.length});
       if(!target&&scene.layers.length>=1024)throw new Error(L('Layer limit reached','Все 1024 слоя заняты'));
       const run=preview?.run??(target?wasPlaying:mode.value!=='fixed');
+      applied=true;
+      if(inkDrafts.get(scene)?.target===target)inkDrafts.delete(scene);
       dismiss(false);
       edit(()=>{
-        if(target)Object.assign(target,config);
-        else addLayer(config);
+        if(target){
+          Object.assign(target,config);
+          if(sel!==target.id){sel=target.id;clearKey();}
+        }else addLayer(config);
         if(mode.value!=='keep'){
           clearKey();frame=frameFor(config.start);
         }
@@ -786,6 +869,6 @@ function inkPad(target=null){
     view=new T.Engine(draw,{layers:[]},{software:engine.kind==='software',preserve:true});
     if(view.kind==='software')view.resize(620,620);
     get('touch').hidden=true;
-    refreshBook();
+    if(resume)recoverPad(resume);else refreshBook();
   }catch(err){info(err.message,true);}
 }

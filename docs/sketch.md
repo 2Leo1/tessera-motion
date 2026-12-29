@@ -18,6 +18,12 @@ Choose **Duplicate** to create the next pose with the **Pull** tool ready. Hold 
 
 Open [Night watch](../examples/ink/Night-watch.tessera), a three-layer scene drawn in Studio. Pause it. Double-click the whale's outline and turn on **Underlay**. You'll see the other layers at the current time. The reference accounts for position, rotation and perspective of the first copy. Drag the time slider to see where a wave meets the whale’s tail. Click **Back to drawing** to add droplets. The underlay can update less often during playback. Scrubbing or pausing brings it to the exact time on the slider. When adding a new layer, enable **Fit entire stage** to reach the corners of a wide shot. The reference and onion skins stay out of exports.
 
+## Reopen a closed drawing
+
+Closed the drawing window by accident? Click **Restore drawing** next to its thumbnail. If the hint has already faded, press <kbd>K</kbd> and choose **Restore drawing** at the top before making another mark. You can continue from an unfinished pose and still undo earlier strokes. For a drawing on an existing layer, check its name at the top. Changes go back to that layer when you click **Done**.
+
+Studio remembers the latest unfinished drawing in this tab. You can edit other layers. Restore the drawing before changing the original layer, undoing a scene edit, opening another project or reloading the page. To keep the work, apply the drawing and save the project.
+
 ## Timing
 
 | Mode | Result |

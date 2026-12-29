@@ -4,6 +4,18 @@ dialog.wide.ipad-dialog{
   padding:13px 17px 0;
 }
 .ipad-dialog [hidden]{display:none!important}
+.ipad-dialog .heading h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ipad-restore{margin-left:auto;color:var(--amber);font-size:12px}
+#ink-reopen{gap:7px;padding:0;min-height:32px}
+#ink-reopen canvas{width:34px;height:34px;border-radius:5px;margin-right:5px}
+#status:not(.visible) #ink-reopen{display:none}
+@media(max-width:425px){
+  .ipad-dialog .heading h2{font-size:14px}
+  #ipad-restore{padding:0 3px;gap:4px}
+}
+@media(max-width:359px){
+  #ipad-restore svg{display:none}
+}
 .ipad-tools,.ipad-footer,.ipad-colours,.ipad-transport,.ipad-list,.ipad-actions,.ipad-studies>div,#ipad-strip{
   display:flex;align-items:center;min-width:0;gap:6px
 }
