@@ -199,7 +199,11 @@
     }
     if (shape === 18 || shape === 19) {
       const canvas = assets.sprite(layer);
-      if (canvas) motion.e.tm_aspect(canvas.width/canvas.height, motion.ptr+motion.dstAt,16*count);
+      if (canvas) {
+        const ratio=canvas.width/canvas.height;
+        motion.e.tm_aspect(ratio,motion.ptr+motion.dstAt,16*count);
+        if(shape===19&&layer.warp.length)return motion.sheet(layer,ratio,count);
+      }
     }
     if (shape === 21) return assets.vertices(layer.asset);
     if (shape === 23) return T.animateType(motion,assets.title(layer),values);

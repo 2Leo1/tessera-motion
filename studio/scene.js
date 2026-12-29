@@ -110,6 +110,10 @@
       check(points.length%3 === 0, path+which, 'XYZ triples');
       a[which] = points.map(n => number(n, path+which, -1e6, 1e6));
     }
+    const pins=list(a.warp,path+'warp',64*7);
+    check(pins.length%7===0,path+'warp','expected [u, v, du, dv, radius, phase, z] per pin');
+    a.warp=pins.map((n,i)=>number(n,path+'warp['+i+']',
+      [0,0,-1,-1,.01,-10,-1][i%7],[1,1,1,1,2,10,1][i%7]));
     a.mods=list(a.mods,path+'mods',16).map((obj,i)=>modifier(obj,path+'mods['+i+'].'));
     a.keys = list(a.keys, path+'keys', 262144).map((obj,i) => {
       const p = path+'keys['+i+'].';

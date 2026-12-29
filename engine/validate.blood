@@ -144,6 +144,20 @@ priv fn layer_issue(layer: Layer) -> str {
     if !layer.end.is_finite() || layer.end > 1000000000.0 || (layer.end != 0.0 && layer.end <= layer.start) {
         return "end must be 0 or later than start"
     }
+    if layer.warp.len()%7 != 0 || layer.warp.len()>64*7 {
+        return "warp expects up to 64 pins with seven values each"
+    }
+    for i in 0..layer.warp.len() {
+        let v = layer.warp[i]
+        let bad = match i%7 {
+            0 => v<0.0 || v>1.0,
+            1 => v<0.0 || v>1.0,
+            4 => v<0.01 || v>2.0,
+            5 => v.abs()>10.0,
+            _ => v.abs()>1.0,
+        }
+        if bad || !v.is_finite() { return "warp pin value out of range" }
+    }
     if layer.path.len() % 3 != 0 || layer.path.len() > 3 * 65536u64 {
         return "path must contain up to 65,536 xyz triples"
     }

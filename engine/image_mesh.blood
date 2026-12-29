@@ -1,0 +1,24 @@
+namespace tessera
+
+/// A sheet is shared by all copies of the picture. Reuse the lettering
+/// workspace in the native renderer and the mesh arena in WebAssembly.
+pub fn image_mesh_capacity() -> u64 {
+    let n = warp.detail(1).to_u64()
+    n*n*48
+}
+
+/// Evaluate all pins at an absolute layer phase. The host supplies the
+/// aspect correction, then submits the returned count of XYZ + N + UV vertices.
+pub fn image_mesh(p: [f32], pins: [f32], ratio: f32, free: u32,
+                  count: u32, mut out: [f32]) -> u32 {
+    if p.len() < WIDTH || p[P_SHAPE] != 19.0 || count == 0 || count > 65536 || free > 1 { return 0 }
+    let kind = p[P_WARP_MODE].to_u32_sat()
+    if kind > 4 || p[P_WARP_MODE] != kind.to_f32() { return 0 }
+    let turns = p[P_PROGRESS]*p[P_WARP_RATE]+p[P_WARP_PHASE]
+    warp.mesh(pins,ratio,turns,p[P_WARP_MIX],kind+8*free,warp.detail(count),mut out)
+}
+@export("tm_image_mesh")
+pub fn image_mesh_api(p: [f32], pins: [f32], ratio: f32, free: u32,
+                      count: u32, mut out: [f32]) -> u32 {
+    image_mesh(p,pins,ratio,free,count,mut out)
+}

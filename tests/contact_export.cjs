@@ -37,6 +37,8 @@ for(const transition of T.transitions){
   const film=T.cutList([plate('#ff2000',.87),plate('#0077ff',.23)],{fps:24,overlap:12,transition});
   scenes.push([JSON.parse(T.serialize(film)),18/24]);
 }
+const pictureStart=scenes.length;
+scenes.push(...require('./pin-scenes.js').frames(T));
 const decode=buf=>PNG.sync.read(buf).data;
 function err(a,b){
   assert.equal(a.length,b.length);
@@ -57,6 +59,8 @@ const refs=scenes.map(([scene,time],i)=>{
 });
 assert.ok(refs[0].some((v,i)=>i%4===3&&v>0&&v<255),'test needs partial alpha');
 assert.ok(refs.slice(1,6).every(b=>err(refs[0],b).mean>.1),'each response must affect the native scene');
+assert.ok(refs.slice(pictureStart+1,pictureStart+5).every(b=>err(refs[pictureStart],b).mean>.1),
+  'the five pin modes must be distinct');
 async function check(browser){
   const b=await pw[browser].launch({args:browser==='chromium'?['--enable-unsafe-swiftshader']:[]});
   const p=await b.newPage({viewport:{width:1366,height:858},reducedMotion:'reduce'});
@@ -112,14 +116,23 @@ async function check(browser){
       if(process.env.DEBUG_CONTACT)console.log(errors);
       // A Canvas2D backing store may round each channel when associating
       // and unassociating color. Bound every pixel on the software path.
-      assert.ok(api?v<1.5:errors.every(item=>item.largest<=1.5),JSON.stringify(errors));
+      // A 55 px sheet ends on two pixel-center rows. GL and the native
+      // top-left convention may include opposite edges (2 × 83 pixels).
+      // The 14 small cards shrink a fine 96 px pattern by ~3×. GL uses
+      // mipmaps there, unlike native bilinear filtering. All software bytes
+      // above still have to match before either display tolerance applies.
+      errors.forEach(({mean,largest},i)=>{
+        const id=i-pictureStart;
+        const tolerance=id===8?1.5+255*2*83/(w*h):id===9?4:1.5;
+        assert.ok(api?mean<tolerance:largest<=1.5,JSON.stringify({browser,api,i,mean,largest}));
+      });
     }
     await p.evaluate(async ([s,t])=>{await Tessera.studio.open(s);Tessera.studio.seek(t);},scenes[0]);
     await p.click('[data-go=export]');await p.selectOption('#format','png');
     const [download]=await Promise.all([p.waitForEvent('download'),p.click('#form button[type=submit]')]);
     assert.ok(err(refs[0],decode(fs.readFileSync(await download.path()))).largest<=1.5);
     assert.deepEqual(faults,[]);
-    console.log('PASS',browser,'software PNG workflow and six transparent transitions');
+    console.log('PASS',browser,'software PNG workflow, six transparent transitions and motion pins');
   }finally{await b.close();}
 }
 (async()=>{for(const n of process.argv.slice(2).length?process.argv.slice(2):['chromium'])await check(n);})()

@@ -38,6 +38,8 @@ priv struct Plan {
     tracks: Vec<f64>
     path: Vec<f32>
     path2: Vec<f32>
+    warp: Vec<f32>
+    warp_free: bool
     mods: Vec<f32>
 }
 
@@ -289,6 +291,9 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
                     unsupported: true,
                 }
             }
+            if layer.shape == "image" && !layer.warp.is_empty() {
+                longest = std.num.max(longest,tessera.image_mesh_capacity())
+            }
             let n = capacity(layer)
             count = std.num.max(count, n)
             if layer.links != "none" { lines = std.num.max(lines, n * 2) }
@@ -322,7 +327,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
         if run >= run_at { retain(mut a,runs[run].samples.len()*4)? }
         let tracks = compile_tracks(layer)
         let mods = tessera.compile_modifiers(layer.mods)
-        retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+mods.len())*4)?
+        retain(mut a,tracks.len()*8+(ranges.len()+layer.path.len()+layer.path2.len()+layer.warp.len()+mods.len())*4)?
         plans.push(Plan {
             matte: active.index[i], brush: brushes[i], brush_pin: layer.contact_pin,
             brush_depth: if layer.contact_depth { 1 } else { 0 },
@@ -331,6 +336,7 @@ priv fn prepare_scene(move project: tessera.Project, output: Size, options: Opti
             visible_from: layer.start, visible_to: end, parent: parents[i], pin: layer.pin,
             base: tessera.initial(layer), tracks: move tracks, mods: move mods,
             path: move layer.path, path2: move layer.path2,
+            warp: move layer.warp, warp_free: layer.warp_free,
         })
         i += 1
     }
@@ -457,6 +463,15 @@ priv fn paint_layer(scene: Scene, plan: Plan, time: f64, opacity: f32, detail: u
         else if used > 16 * 1024 { 3 }
         else if used > 16 * 96 { 0 }
         else { 1 }
+    if mapped && !plan.warp.is_empty() && b.values[tessera.P_SHAPE] == 19.0 {
+        let bitmap = scene.textures[plan.texture]
+        let ratio = bitmap.width.to_f32()/bitmap.height.to_f32()
+        let free = if plan.warp_free { 1u32 } else { 0u32 }
+        let n = tessera.image_mesh(b.values,plan.warp,ratio,free,(used/16).to_u32(),mut b.animated)
+        if n == 0 { return false }
+        return paint_batch(scene,plan,b.values,instances,b.links.view_of()[0..length],opacity,
+            b.animated.view_of()[0..n.to_u64()*8],level,mut image,mut mask,luma)
+    }
     if !plan.ranges.is_empty() && b.values[tessera.P_TYPESET] < 1.0 {
         let src = scene.models[plan.model].view_of()
         if tessera.lettering.apply(b.values[tessera.P_LETTERING].to_u32_sat(), b.values[tessera.P_TEXT_UNIT].to_u32_sat(),

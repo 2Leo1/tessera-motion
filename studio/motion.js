@@ -83,6 +83,7 @@
       this.viewAt = chunk(inst*4);
       this.poseAt = chunk(inst*4);
       this.grabAt = chunk(6*4);
+      this.warpAt = chunk(64*7*4);
       this.boundsAt = chunk(4*4);
       this.snapAt = chunk((1024*4+8)*4);
       this.contactTimesAt = chunk(26*8);
@@ -185,6 +186,15 @@
       const mods=T.stack(layer.mods);
       row.modLen=mods.length;
       this.f32.set(mods,row.mods/4);
+    }
+    sheet(layer,ratio,count) {
+      const pins=layer.warp;
+      if(pins.length>448)throw new T.SceneError(layer.name,'Up to 64 motion pins');
+      this.f32.set(pins,this.warpAt/4);
+      const n=this.e.tm_image_mesh(this.ptr+this.valuesAt,WIDTH,this.ptr+this.warpAt,pins.length,
+        ratio,+layer.warp_free,count,this.ptr+this.meshAt,limit*8);
+      if(!n)throw new T.SceneError(layer.name,'Invalid motion pins');
+      return this.f32.subarray(this.meshAt/4,this.meshAt/4+n*8);
     }
     mesh(shape, detail = 1) {
       const id = typeof shape === 'string' ? T.catalog.shapes.indexOf(shape) : shape;
