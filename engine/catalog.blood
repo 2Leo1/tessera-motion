@@ -54,6 +54,7 @@ pub struct Layer {
     pub path2: Vec<f32> = []
     pub profile: Vec<f32> = []
     pub profile_closed: bool = false
+    pub shared_depth: bool = false
     pub trace: Vec<f32> = []
     pub trace_mode: str = "spring"
     pub trace_loop: bool = false
