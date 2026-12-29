@@ -1,5 +1,5 @@
 let viewW=0,viewH=0,warnings='',pendingLost=false,spaceHeld=false;
-let currentDistance=1,qualityScale=1,workload=[];
+let qualityScale=1,workload=[];
 function resizeBuffer() {
   const ratio=devicePixelRatio||1;
   const maxLogical=engine.kind==='webgl2'?1920:1080;
@@ -11,7 +11,7 @@ function resizeBuffer() {
   engine.resize(w,h);
 }
 function place() {
-  const gap=small()?10:24;
+  const gap=innerHeight<=500?6:small()?10:24;
   const fit=Math.max(.005,Math.min((matte.clientWidth-2*gap)/scene.width,(matte.clientHeight-2*gap)/scene.height));
   viewW=Math.max(1,Math.round(scene.width*fit*zoom));
   viewH=Math.max(1,Math.round(scene.height*fit*zoom));
@@ -23,7 +23,6 @@ function place() {
   const ow=Math.max(1,Math.round(viewW*scale)),oh=Math.max(1,Math.round(viewH*scale));
   if(overlay.width!==ow)overlay.width=ow;
   if(overlay.height!==oh)overlay.height=oh;
-  currentDistance=Math.max(scene.width,scene.height)*1.6;
   resizeBuffer();
   invalidate();
 }

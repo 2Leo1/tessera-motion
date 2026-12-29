@@ -7,7 +7,7 @@ const byAction=key=>document.querySelector('[data-go="'+key+'"]');
 const canvas=el('canvas'), overlay=el('overlay'), ink=overlay.getContext('2d');
 const matte=el('matte'),view=el('view'),timeline=el('timeline'),sheet=el('sheet'),panel=el('inspector'),dialog=el('dialog'),pop=el('popover');
 const hiddenMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const compact=()=>matchMedia('(max-width:840px)').matches;
+const compact=()=>matchMedia('(max-width:840px),(max-height:500px)').matches;
 const small=()=>matchMedia('(max-width:640px)').matches;
 const finite=(x,def=0)=>Number.isFinite(+x)?+x:def;
 const uid=prefix=>prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);

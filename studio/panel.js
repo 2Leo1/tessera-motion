@@ -181,7 +181,13 @@ function updateControls() {
     const curve=l.keys.some(k=>k.field===name);
     const active=curve&&!!keyAt(l,name);
     const value=curve&&v?+v[P[name]].toFixed(4):l[name];
-    if (document.activeElement!==bar) bar.value=String(value);
+    if (document.activeElement!==bar) {
+      // Keep sub-step values visible after precision edits and key interpolation.
+      if (value<+bar.min || value>+bar.max) [bar.min,bar.max]=rangeFor(name,value);
+      const step=C.controls[name][3],ticks=(value-(+bar.min))/step;
+      bar.step=Math.abs(ticks-Math.round(ticks))<1e-6 ? String(step) : 'any';
+      bar.value=String(value);
+    }
     progress(bar,value);
     if (document.activeElement!==input) input.value=String(value);
     input.classList.toggle('marked',active);

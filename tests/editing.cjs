@@ -43,6 +43,10 @@ async function test(name) {
     const base={name:'Trial <&> / frame',width:960,height:540,duration:3,fps:30,layers:[
       {id:'dot',shape:'disc',size:102,color:'#ffffcc'}]};
     await open(base);
+    step='fractional precision';
+    await set('input.value[data-field="size"]',1.73);
+    assert.ok(Math.abs((await get('input.range[data-field="size"]').inputValue())-1.73)<.0001);
+    await open(base);
     step='move on stage';
     await drag('#view',[.5,.5],[.7,.3]);
     const moved=await current();
@@ -145,6 +149,9 @@ async function test(name) {
     assert.ok(!await player.evaluate(()=>window.injected));
     await player.close();
     step='mobile layouts';
+    await p.setViewportSize({width:844,height:390});
+    await p.waitForFunction(()=>document.querySelector('#view').offsetHeight>=165);
+    await shot('landscape');
     for (const width of [320,375,430,810,1024,1440]) {
       await p.setViewportSize({width,height:750});
       const result=await p.evaluate(()=>[document.body.scrollWidth,innerWidth]);

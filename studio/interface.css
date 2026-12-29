@@ -180,11 +180,11 @@ body.focus #workspace{grid-template-rows:var(--top) minmax(0,1fr)}
   .rightActions button:not(.primary) span{display:none}
 }
 @media(max-height:775px){
-  :root{--timeline:196px;--header:49px;--row:33px;--control:44px;--top:40px}
+  :root{--timeline:207px;--header:49px;--row:33px;--control:44px;--top:40px}
   .control{min-height:33px}
   details[open]{padding-bottom:7px}
 }
-@media(max-width:840px) {
+@media(max-width:840px),(max-height:500px) {
   main{grid-template-columns:1fr}
   :root{--track-label:160px}
   #inspector{position:absolute;inset:var(--header) 0 auto auto;width:var(--rail);max-height:calc(100% - var(--header));z-index:10;box-shadow:-10px 0 40px #0005;display:none}
@@ -329,4 +329,19 @@ kbd{font:12px var(--mono);border-radius:4px;background:var(--field);border:1px s
 .modRow .select{grid-column:span 2}
 .modContent>.select{margin-bottom:6px}
 .screen-check{display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer}
-.screen-check input{accent-color:var(--accent)}
+.screen-check input{accent-color:var(--amber)}
+@media (max-height:500px) {
+  :root{--timeline:121px;--control:37px;--header:40px;--top:35px;--row:27px}
+  #tools,#top{padding-inline:8px}
+  #top button,#tools button{min-height:28px}
+  .track.head{height:25px}
+  .clip{top:2px;bottom:2px}
+  #inspector{inset:var(--header) 0 auto auto;width:min(290px,86vw);height:calc(100% - var(--header));border-radius:0}
+  body.props #timeline{display:grid}
+  body.props #workspace{grid-template-rows:var(--top) minmax(0,1fr) min(var(--timeline),45%)}
+  #showInspector{bottom:calc(min(var(--timeline),40%) + 6px);right:6px;min-height:27px}
+  #showInspector span{display:none}
+}
+@media (max-height:355px) {
+  :root{--timeline:92px;--header:35px;--top:33px;--control:35px}
+}
