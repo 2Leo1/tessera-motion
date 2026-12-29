@@ -1,0 +1,28 @@
+/* A short lens control doubles as a way back to the full project. */
+#sheet{overflow-anchor:none}
+#ruler b.first-time{transform:none}
+#ruler b.last-time{transform:translateX(-100%)}
+#ruler #gestureline,#ruler #waveform{right:auto}
+#tracks{padding-left:10px}
+#tracks [data-time="toggle"]{display:flex;justify-content:start;padding:0 3px;min-width:0;gap:4px;font-size:11.5px}
+#tracks [data-time="toggle"] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#tracks [data-time="toggle"].magnified{color:var(--amber);font-variant-numeric:tabular-nums}
+#tracks button:hover:not(:disabled){color:var(--text)}
+#tracks .cluster{flex-shrink:0}
+.clip.clipped-left{border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+.clip.clipped-right{border-right:0;border-top-right-radius:0;border-bottom-right-radius:0}
+@media(max-width:1120px){#tracks{padding-left:5px}}
+@media(max-width:640px){
+  #tracks{justify-content:space-between}
+  .track.head #tracks .cluster{display:flex}
+  #tracks .cluster button[data-go="linkMode"],#tracks .cluster button[data-time="detail"]{display:none}
+  #tracks .cluster button{min-width:20px}
+}
+.time-guide{position:absolute;height:100%;top:0;width:1px;z-index:1;background:var(--amber);pointer-events:none}
+.time-guide b{display:block;position:absolute;left:4px;top:50%;transform:translateY(-50%);white-space:nowrap;line-height:1;
+  background:var(--amber);color:var(--black);padding:4px 6px;border-radius:4px;font-size:10px;font-weight:600;font-variant-numeric:tabular-nums}
+.time-guide.at-end b{left:auto;right:4px}
+@media(max-width:1120px){
+  #tracks{gap:2px;padding:0 4px}
+  #tracks [data-time="toggle"]{font-size:11px;gap:3px;padding:0 1px}
+}

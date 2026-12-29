@@ -102,6 +102,8 @@ function quickGuide() {
   const sections=lang==='ru'?[
     ['Начни со сцены','Открой «Сцены», выбери пример и нажми пробел. Меняй число копий, раскладку и движение. Все изменения можно отменить.'],
     ['Создай движение','Выбери слой и поставь ромб рядом с параметром. Перемести оранжевый указатель и измени значение. Нажми ромб на шкале для настройки кривой.'],
+    ['Работай с кадрами','Z приблизит кадры у указателя, Shift+Z покажет всё. Ctrl или ⌘ с колесом меняет масштаб, а со стрелками влево и вправо переходит между событиями.'],
+    ['Собери фильм','Нажми B. Кнопка «Добавить сцену» в монтаже откроет галерею. S разрежет клип. У второго клипа выбери входящий переход.'],
     ['Попробуй рисунок','Перо рисует траекторию. Если выбран одиночный объект, он пойдёт по линии. Для сложной группы появится новая комета. В меню «Слой» есть «Морфинг частиц…» для перехода между словами.'],
     ['Привяжи ритм','Кнопка с волной открывает локальное аудио и субтитры. Кликни правой кнопкой по параметру, чтобы связать его с басом, курсором или метками.'],
     ['Сыграй сцену','В Moon jelly нажми I, затем нажми на холст и води курсором. Пробел завершит запись движения и нажатий. Для движения одного слоя используй R.'],
@@ -109,6 +111,8 @@ function quickGuide() {
   ]:[
     ['Start from a scene','Open Scenes, choose a study and press Space. Try changing the copies, pattern and motion. Each edit can be undone.'],
     ['Animate a parameter','Click a diamond beside a value. Move the orange playhead and change the value. Click a diamond on the timeline to edit its easing.'],
+    ['Zoom into frames','Z zooms to frames at the playhead. Shift+Z fits the timeline. Ctrl or ⌘ with the wheel zooms at the cursor. Hold it with the left or right arrow to step between events.'],
+    ['Assemble a film','Press B to open Montage. Add a scene and choose a transition on the second clip. Split at the playhead with S.'],
     ['Draw motion','Use the pen to draw a path for a single shape. On a group it creates a new comet. Choose Layer → Particle morph… to turn one word into another.'],
     ['Sync a beat','The waveform button opens local audio and captions. Right-click a parameter to link it to bass, pointer movement or markers.'],
     ['Perform a scene','Open Moon jelly and press I. Click and move on the canvas. Space ends the take and keeps the motion and presses. Press R to animate a single layer.'],

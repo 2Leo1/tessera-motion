@@ -37,15 +37,17 @@ function rangeFor(k,value) {
   return [Math.max(low,Math.min(a,value)),Math.min(high,Math.max(b,value))];
 }
 function keyAt(l,field,f=frame) {
-  if(!playing&&selectedKey && frameFor(selectedKey.time)===f && l.keys.includes(selectedKey))
-    return l.keys.findLast(k=>k.field===field && k.time===selectedKey.time);
-  return l.keys.findLast(k=>k.field===field && Math.abs(k.time-f/scene.fps)<.5/scene.fps-1e-10);
+  const idx=indexKeys(l);
+  if(!idx.fields.has(field))return;
+  if(!playing&&selectedKey&&frameFor(selectedKey.time)===f&&idx.index(selectedKey)>=0)
+    return idx.find(field,selectedKey.time,0);
+  return idx.find(field,f/scene.fps,.5/scene.fps-1e-10);
 }
 function currentValue(l,k) {
   const here=keyAt(l,k);
   if(here)return here.value;
   const p=engine.motion.at(l.id,previewTime(),true);
-  return p && l.keys.some(q=>q.field===k) ? T.adjust(k,+p[P[k]].toFixed(5)) : l[k];
+  return p && indexKeys(l).fields.has(k) ? T.adjust(k,+p[P[k]].toFixed(5)) : l[k];
 }
 function slider(k,caption=tr(k)) {
   const value=selected()[k], [a,b]=rangeFor(k,value),[,low,high,step]=C.controls[k];
@@ -243,7 +245,7 @@ function updateControls() {
     }
     const bar=row.querySelector('.range'), input=row.querySelector('.value'),knot=row.querySelector('.knot');
     if (!bar || !input || !knot) continue;
-    const curve=l.keys.some(k=>k.field===name);
+    const curve=indexKeys(l).fields.has(name);
     const here=curve?keyAt(l,name):null;
     const active=!!here;
     const value=+(here?here.value:curve&&v?v[P[name]]:l[name]).toFixed(4);

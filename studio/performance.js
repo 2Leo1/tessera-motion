@@ -219,26 +219,3 @@ window.addEventListener('blur',()=>{if(performanceTake)finishPerformance(!perfor
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&performanceTake)finishPerformance(!performanceTake.running);
 });
-// The ruler remains a single seek target, regardless of the event count.
-function gestureLine(){
-  const data=scene.performance, c=el('gestureline');
-  c.width=clamp(Math.round(el('ruler').clientWidth),1,8192);
-  c.height=scene.analyzer.length?4:11;
-  const ctx=c.getContext('2d'), n=data.length;
-  const x=i=>data[i]*c.width/scene.duration;
-  ctx.fillStyle=scene.analyzer.length?'#ffb36bba':'#ffb36b65';
-  let pressed=-1;
-  for(let i=0;i<n&&data[i]<scene.duration;i+=4){
-    if(pressed<0&&data[i+3])pressed=x(i);
-    if(pressed>=0&&!data[i+3]){
-      ctx.fillRect(pressed,0,Math.max(1,x(i)-pressed),c.height);
-      pressed=-1;
-    }
-  }
-  if(pressed>=0)ctx.fillRect(pressed,0,c.width-pressed,c.height);
-  ctx.strokeStyle='#ffb36bc0';ctx.lineWidth=1;
-  ctx.beginPath();
-  const step=Math.max(1,Math.floor(n/4/c.width/2))*4;
-  for(let i=0;i<n;i+=step){ctx.lineTo(x(i),c.height*(.5+.43*data[i+2]));if(data[i]>scene.duration)break;}
-  ctx.lineTo(x(n-4),c.height*(.5+.43*data[n-2]));ctx.stroke();
-}
